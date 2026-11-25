@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/._*
+**/.DS_Store
+mobile/android
+mobile/ios
+admin
+desktop
+.git

@@ -138,8 +138,8 @@ services:
 
   mobile:
     build:
-      context: ../frontend/mobile
-      dockerfile: Dockerfile
+      context: ../frontend
+      dockerfile: mobile/Dockerfile
     container_name: pulse-mobile
     depends_on:
       - pulse-api

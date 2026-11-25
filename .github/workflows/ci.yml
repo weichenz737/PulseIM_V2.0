@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-test-only
+        ports: ['5432:5432']
+        options: --health-cmd="pg_isready -U postgres" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      PULSE_WALLET_TEST_URL: jdbc:postgresql://127.0.0.1:5432/postgres
+      PULSE_WALLET_TEST_USER: postgres
+      PULSE_WALLET_TEST_PASSWORD: ci-test-only
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test and package backend
+        run: mvn --batch-mode --no-transfer-progress verify
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/mobile/package-lock.json
+      - run: npm ci
+      - run: node --test tests/*.test.mjs
+      - run: npm run build
+      - name: Build H5 image from clean checkout
+        working-directory: .
+        run: docker build -f frontend/mobile/Dockerfile -t pulse-mobile:ci frontend
+
+  admin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/admin/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  production-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject development credentials in production compose
+        shell: bash
+        run: |
+          set -eu
+          if grep -En 'pulse123|change-me|pulse-turn-2026-secret|SMS_DEV_FIXED_CODE: [^"[:space:]]' deploy/docker-compose.prod.yml; then
+            echo 'Development credential found in production compose.' >&2
+            exit 1
+          fi
+      - name: Validate production compose
+        env:
+          DB_PASSWORD: ci-only-long-random-database-password
+          JWT_SECRET: ci-only-long-random-jwt-secret-value-123456789
+          TURN_CREDENTIAL: ci-only-long-random-turn-password
+          CORS_ALLOWED_ORIGINS: https://chat.example.com,https://localhost
+        run: docker compose -f deploy/docker-compose.prod.yml config --quiet

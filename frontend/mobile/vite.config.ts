@@ -78,7 +78,7 @@ export default defineConfig(({ mode }) => {
         },
       },
       '/ws': {
-        target: 'ws://localhost:9001',
+        target: env.PULSE_LOCAL_IM_TARGET || 'ws://localhost:9001',
         ws: true,
       },
     },

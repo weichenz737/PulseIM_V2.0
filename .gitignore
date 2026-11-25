@@ -51,8 +51,6 @@ scan-blue.ps1
 PROD_TEST_REPORT.md
 tools/stress-test/im-dump*.txt
 
-# CI workflow is kept locally until the GitHub credential has workflow scope
-.github/workflows/ci.yml
 .env.local
 
 # Docker volumes leftovers
