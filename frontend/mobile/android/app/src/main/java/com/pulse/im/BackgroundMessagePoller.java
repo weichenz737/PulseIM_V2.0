@@ -12,18 +12,38 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 
-/** REST fallback independent of WebView timers. Runs only while the app is backgrounded. */
+/** REST fallback independent of WebView timers. Unread delivery is background-only; call cleanup also runs while visible. */
 final class BackgroundMessagePoller {
     private static final AtomicBoolean polling = new AtomicBoolean();
+    private static volatile BackgroundMessagePoller servicePoller;
     private volatile boolean stopped;
+    private ScheduledFuture<?> nextPoll;
+    private long nextUnreadAt;
     private final Context context;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     BackgroundMessagePoller(Context context) { this.context = context; }
-    void start() { worker.scheduleWithFixedDelay(this::poll, 2, 8, TimeUnit.SECONDS); }
+    void start() { servicePoller=this;scheduleNext(2); }
+    private synchronized void scheduleNext(int seconds) {
+        if(stopped) return;
+        if(nextPoll!=null) nextPoll.cancel(false);
+        nextPoll=worker.schedule(()->{try { poll(); } finally { scheduleNext(hasCallAlerts()?1:8); }},seconds,TimeUnit.SECONDS);
+    }
+    static void wakeForCalls() {
+        BackgroundMessagePoller current=servicePoller;
+        if(current!=null) current.scheduleNext(1);
+    }
+    private boolean hasCallAlerts() {
+        NotificationManager manager=context.getSystemService(NotificationManager.class);
+        if(manager==null)return false;
+        for(var active:manager.getActiveNotifications()) {
+            if(Notification.CATEGORY_CALL.equals(active.getNotification().category))return true;
+        }
+        return false;
+    }
     void once(Runnable finished) {
         worker.execute(() -> { try { poll(); } finally { finished.run(); } });
     }
-    void stop() { stopped = true; worker.shutdownNow(); }
+    void stop() { stopped = true;if(servicePoller==this)servicePoller=null;worker.shutdownNow(); }
     private boolean shouldPoll() { return !stopped && !PulseKeepAliveService.isVisible(context); }
     private JSONObject request(String origin, String path, String token, boolean post) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(origin + path).openConnection();
@@ -49,7 +69,7 @@ final class BackgroundMessagePoller {
         } finally { connection.disconnect(); }
     }
     private void poll() {
-        if (!shouldPoll() || !polling.compareAndSet(false, true)) return;
+        if (stopped || (!shouldPoll() && !hasCallAlerts()) || !polling.compareAndSet(false, true)) return;
         try { checkUnread(); }
         finally { polling.set(false); }
     }
@@ -67,6 +87,12 @@ final class BackgroundMessagePoller {
                     token = refreshed;
                 }
             }
+            if(hasCallAlerts()) {
+                try { reconcileCallAlerts(origin,user,token,prefs); }
+                catch(Exception ignored) { /* Native expiry still bounds the alert; unread delivery remains independent. */ }
+            }
+            if(!shouldPoll() || android.os.SystemClock.elapsedRealtime()<nextUnreadAt)return;
+            nextUnreadAt=android.os.SystemClock.elapsedRealtime()+8000;
             String since = prefs.getString("since", "");
             boolean localMode = prefs.getBoolean("localMode", false);
             if (localMode && since.isEmpty()) return;
@@ -77,6 +103,31 @@ final class BackgroundMessagePoller {
                 publish(rows, prefs, user);
             }
         } catch (Exception ignored) { /* Retry on the next check; keep the previous unread state. */ }
+    }
+
+    /** Cancel an existing alert without relying on a running WebView. Never creates a new call notification. */
+    private void reconcileCallAlerts(String origin,String user,String token,SharedPreferences prefs) throws Exception {
+        JSONObject data=request(origin,"/api/v1/calls/pending",token,false).optJSONObject("data");
+        if(data==null || !data.has("invitations"))return; // Older servers are bounded by the native alert timeout.
+        JSONArray invitations=data.getJSONArray("invitations");
+        java.util.Set<String> pendingCalls=new java.util.HashSet<>();
+        for(int i=0;i<invitations.length();i++)pendingCalls.add(invitations.getJSONObject(i).optString("callId"));
+        synchronized(prefs) {
+            if(stopped || !sameSession(prefs,origin,user,token))return;
+            NotificationManager manager=context.getSystemService(NotificationManager.class);
+            for(var alert:manager.getActiveNotifications()) {
+                Notification notification=alert.getNotification();
+                if(!Notification.CATEGORY_CALL.equals(notification.category))continue;
+                String call=notification.extras.getString("pulseCallId","");
+                if(call.isEmpty())continue;
+                boolean owner=user.equals(notification.extras.getString("pulseCallUser",""))
+                    && origin.equals(notification.extras.getString("pulseCallServer",""));
+                if(!owner || !pendingCalls.contains(call)) {
+                    manager.cancel(alert.getTag(),alert.getId());
+                    PulseNotificationsPlugin.callAlertEnded(call);
+                }
+            }
+        }
     }
 
     private boolean sameSession(SharedPreferences prefs, String origin, String user, String token) {

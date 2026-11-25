@@ -10,6 +10,11 @@ import android.media.AudioManager;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Bundle;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.ConcurrentHashMap;
 import android.system.Os;
 import androidx.core.content.FileProvider;
 import java.io.File;
@@ -26,6 +31,39 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "PulseNotifications")
 public class PulseNotificationsPlugin extends Plugin {
     private static final String CALL_CHANNEL = "pulse_calls";
+    private static WeakReference<PulseNotificationsPlugin> active = new WeakReference<>(null);
+    @Override public void load() { super.load();active=new WeakReference<>(this); }
+    static void callAlertEnded(String callId) {
+        PulseNotificationsPlugin plugin=active.get();
+        if(plugin!=null) plugin.notifyListeners("callAlertEnded",new JSObject().put("callId",callId),true);
+    }
+    private static final long MAX_CALL_ALERT_MS = 45_000L;
+    private final Handler callAlertHandler = new Handler(Looper.getMainLooper());
+    private final ConcurrentHashMap<Integer,Runnable> callAlertTimeouts = new ConcurrentHashMap<>();
+
+    private void cancelCallAlert(int id) {
+        Runnable timeout=callAlertTimeouts.remove(id);
+        if(timeout!=null) callAlertHandler.removeCallbacks(timeout);
+        getContext().getSystemService(NotificationManager.class).cancel(id);
+    }
+
+    private void expireCallAlert(int id,long remaining) {
+        Runnable timeout=new Runnable() {
+            @Override public void run() {
+                if(callAlertTimeouts.remove(id,this)) getContext().getSystemService(NotificationManager.class).cancel(id);
+            }
+        };
+        Runnable previous=callAlertTimeouts.put(id,timeout);
+        if(previous!=null) callAlertHandler.removeCallbacks(previous);
+        callAlertHandler.postDelayed(timeout,remaining);
+    }
+
+    @PluginMethod public void clearCall(PluginCall call) {
+        Integer id=call.getInt("id");
+        if(id!=null) cancelCallAlert(id);
+        call.resolve();
+    }
+
     private static final String LEGACY_INCOMING_CHANNEL = "pulse_incoming_calls";
     private static final String INCOMING_CHANNEL = "pulse_personal_calls";
 
@@ -116,6 +154,8 @@ public class PulseNotificationsPlugin extends Plugin {
         Integer id = call.getInt("id");
         if (id == null) { call.reject("Missing call notification ID"); return; }
         boolean incoming = Boolean.TRUE.equals(call.getBoolean("incoming"));
+        long remaining=Math.max(0L,Math.min(MAX_CALL_ALERT_MS,call.getLong("timeoutMs",MAX_CALL_ALERT_MS)));
+        if(incoming && remaining==0L) { cancelCallAlert(id);call.resolve();return; }
         NotificationManager manager = getContext().getSystemService(NotificationManager.class);
         Uri sound = Settings.System.DEFAULT_NOTIFICATION_URI;
         String channel = CALL_CHANNEL;
@@ -129,6 +169,13 @@ public class PulseNotificationsPlugin extends Plugin {
                 sound = Settings.System.DEFAULT_NOTIFICATION_URI;
             }
         }
+        Bundle callMetadata=new Bundle();
+        JSObject extra=call.getObject("extra");
+        if(extra!=null) {
+            callMetadata.putString("pulseCallId",extra.optString("callId"));
+            callMetadata.putString("pulseCallUser",extra.optString("userId"));
+            callMetadata.putString("pulseCallServer",extra.optString("server"));
+        }
         NotificationCompat.Builder builder = new NotificationCompat.Builder(getContext(), channel)
             .setSmallIcon(R.drawable.ic_stat_pulse).setContentTitle(call.getString("title"))
             .setContentText(call.getString("body")).setAutoCancel(true)
@@ -136,18 +183,21 @@ public class PulseNotificationsPlugin extends Plugin {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setSound(sound, AudioManager.STREAM_NOTIFICATION)
-            .setTimeoutAfter(incoming ? 90_000L : 0L)
+            .addExtras(callMetadata).setOnlyAlertOnce(true)
+            .setTimeoutAfter(incoming ? remaining : 0L)
             .setContentIntent(callAction(call, id, "tap"));
         if (incoming && call.getString("actionTypeId") != null) {
             builder.addAction(0, "接听", callAction(call, id, "answer"));
             builder.addAction(0, "拒绝", callAction(call, id, "reject"));
         }
         Notification alert = builder.build();
-        if (incoming) alert.flags |= Notification.FLAG_INSISTENT;
+        // FLAG_INSISTENT makes Android repeat the vibration indefinitely on some OEM systems.
+        // Keep a finite alert and independently bound notification lifetime in native code.
         try {
             // Stop the looping incoming alert before replacing it on the missed-call channel.
-            if (!incoming) manager.cancel(id);
+            if (!incoming) cancelCallAlert(id);
             manager.notify(id, alert);
+            if(incoming) { expireCallAlert(id,remaining);BackgroundMessagePoller.wakeForCalls(); }
             call.resolve();
         } catch (SecurityException e) { call.reject("Notification permission unavailable", e); }
     }

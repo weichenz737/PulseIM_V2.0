@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { startCallRecovery } from '@/im/callRecovery'
 import { accountIdentity, sameAccount, type AccountIdentity } from '@/im/accountIdentity'
-import { clearCallNotification } from '@/native/callNotification'
+import { clearCallNotification, onNativeCallAlertEnded } from '@/native/callNotification'
 import { showToast } from 'vant'
 import { localUnreadTotal } from '@/localMessages/repository'
 import { startLocalMessageSync } from '@/localMessages/sync'
@@ -77,6 +77,7 @@ watch(() => userStore.isLoggedIn ? userStore.userId : '', userId => {
   startLocalMessageSync(userId)
   if (userId) void prefetchCallRingtones()
 }, { immediate: true })
+let nativeCallAlertListener: { remove(): Promise<void> } | null = null
 let stopRecovery: (() => void) | null = null
 let pendingCallAction: { callId: string; group: boolean; actionId: string; identity: AccountIdentity } | null = null
 function applyPendingCallAction() {
@@ -455,6 +456,8 @@ onMounted(() => {
   }
   void checkForUpdate()
   if (isNativeApp) {
+    void onNativeCallAlertEnded(() => window.dispatchEvent(new Event('pulse:call-recover')))
+      .then(handle => { nativeCallAlertListener = handle }).catch(() => {})
     // Android 13+ 的通知权限必须在前台申请；放在启动时申请，
     // 避免后台收到消息时才请求（系统不允许后台弹权限框）导致一直收不到通知。
     void ensureNotificationPermission().catch(() => {})
@@ -530,6 +533,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopRecovery?.()
+  void nativeCallAlertListener?.remove()
   window.removeEventListener('pulse:call-recovery-ready', applyPendingCallAction)
   if (commonRouteWarmTimer !== null) window.clearTimeout(commonRouteWarmTimer)
   if (updateCheckTimer !== null) window.clearInterval(updateCheckTimer)

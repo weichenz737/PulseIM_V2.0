@@ -1,5 +1,5 @@
 import { accountIdentity, sameAccount } from '@/im/accountIdentity'
-import { registerPlugin } from '@capacitor/core'
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { Channel } from '@capacitor/local-notifications'
 import {
   cancelNotifications,
@@ -52,10 +52,13 @@ interface CallNotice {
   mediaType?: 'audio' | 'video'
   group?: boolean
   title?: string
+  timeoutMs?: number
 }
 const alerts = registerPlugin<{ postCall(options: {
-  id: number; title: string; body: string; incoming: boolean; ringtoneKey?: string; actionTypeId?: string; extra: object
-}): Promise<void> }>('PulseNotifications')
+  id: number; title: string; body: string; incoming: boolean; ringtoneKey?: string; actionTypeId?: string; extra: object; timeoutMs?: number
+}): Promise<void>
+  clearCall(options: { id: number }): Promise<void>
+  addListener(event: 'callAlertEnded', listener: (event: { callId: string }) => void): Promise<PluginListenerHandle> }>('PulseNotifications')
 
 const pending = new Map<number, Promise<void>>()
 function replaceNotice(id: number, work: (current: () => boolean) => Promise<void>): Promise<void> {
@@ -68,6 +71,7 @@ function replaceNotice(id: number, work: (current: () => boolean) => Promise<voi
 
 async function post(options: CallNotice, incoming: boolean) {
   if (!isNativeApp) return
+  const requestedAt = Date.now()
   const identity = accountIdentity()
   const group = !!options.group
   const id = callNotificationId(options.callId, group)
@@ -76,11 +80,13 @@ async function post(options: CallNotice, incoming: boolean) {
     if (!settings.callNotify || !await ensureNotificationPermission()) return
     const [, ringtoneKey] = await Promise.all([ensureChannel(), incoming ? incomingRingtoneKey() : undefined])
     if (!current() || !sameAccount(identity)) return
+    const timeoutMs = Math.max(0, Math.min(45_000, options.timeoutMs ?? 45_000) - (Date.now() - requestedAt))
+    if (incoming && timeoutMs <= 0) return
     const kind = (group ? '群' : '') + (options.mediaType === 'video' ? '视频' : '语音')
     const body = incoming ? group ? `${options.nickname || '群成员'}邀请你加入${kind}` : `邀请你${kind}通话`
       : `未接${kind}通话`
     await alerts.postCall({
-      id, title: options.title || options.nickname || 'Pulse', body, incoming, ringtoneKey,
+      timeoutMs, id, title: options.title || options.nickname || 'Pulse', body, incoming, ringtoneKey,
       actionTypeId: incoming && settings.callQuick ? CALL_QUICK_ACTION_TYPE : undefined,
       extra: { userId: identity.userId, server: identity.server, callId: options.callId, mediaType: options.mediaType || 'audio', group },
     })
@@ -91,7 +97,10 @@ export function notifyMissedCall(options: CallNotice) { return post(options, fal
 export async function clearCallNotification(callId: string, group = false) {
   if (!isNativeApp) return
   const id = callNotificationId(callId, group)
+  // Stop a native alert immediately even if an earlier notification bridge call is still pending.
+  const nativeClear = Promise.resolve().then(() => alerts.clearCall({ id })).catch(() => {})
   return replaceNotice(id, async () => {
+    await nativeClear
     await cancelNotifications([{ id }])
     await removeDeliveredNotifications([{ id, title: '', body: '' }])
   })
@@ -99,3 +108,5 @@ export async function clearCallNotification(callId: string, group = false) {
 export function isCallNotification(id: number) {
   return id >= CALL_NOTIFICATION_BASE && id < CALL_NOTIFICATION_BASE + CALL_NOTIFICATION_SPAN
 }
+
+export const onNativeCallAlertEnded = (listener: (event: { callId: string }) => void) => alerts.addListener('callAlertEnded', listener)

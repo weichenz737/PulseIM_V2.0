@@ -440,11 +440,11 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     }, 1_000)
   }
 
-  function alertIncomingGroup() {
+  function alertIncomingGroup(timeoutMs = 45_000) {
     if (state.value !== 'incoming') return
     if (isNativeApp) {
       void notifyIncomingCall({ callId: callId.value, nickname: inviter.value?.nickname || '群成员',
-        mediaType: mediaType.value, group: true, title: groupTitle.value || '群聊' })
+        mediaType: mediaType.value, group: true, title: groupTitle.value || '群聊', timeoutMs })
     } else {
       unlockCallRingtoneAudio()
       void startCallRingtone()
@@ -823,7 +823,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
         upsert(inviter.value, 'ringing')
         incomingTimer = setTimeout(() => { if (callId.value === sid && state.value === 'incoming') reject() }, invitationRemaining(raw))
         state.value = 'incoming'
-        alertIncomingGroup()
+        alertIncomingGroup(invitationRemaining(raw))
       }
       signal(from, 'CALL_GROUP_RINGING')
       return

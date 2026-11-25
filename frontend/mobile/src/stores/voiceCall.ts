@@ -943,7 +943,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       refreshPeerDisplayName(sid, fromUserId)
       statusText.value = mt === 'video' ? '邀请你视频通话' : '邀请你语音通话'
       // 来电弹系统通知：锁屏/后台也能看到来电提醒
-      void notifyIncomingCall({ callId: sid, nickname: peerInfo.nickname, mediaType: mt })
+      void notifyIncomingCall({ callId: sid, nickname: peerInfo.nickname, mediaType: mt, timeoutMs: invitationRemaining(raw) })
       if (!isNativeApp) {
         unlockCallRingtoneAudio()
         void startCallRingtone()
