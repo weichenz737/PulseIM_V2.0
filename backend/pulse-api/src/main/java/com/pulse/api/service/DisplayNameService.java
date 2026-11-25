@@ -48,6 +48,20 @@ public class DisplayNameService {
         return targetUserId == null ? "未知用户" : ("用户" + targetUserId);
     }
 
+    public java.util.Map<Long,String> displayNames(Long viewerId,java.util.Collection<Long> userIds) {
+        if(userIds.isEmpty())return java.util.Map.of();
+        var args=new java.util.ArrayList<Object>(); args.add(viewerId);args.add(viewerId);args.add(viewerId);args.addAll(userIds);
+        var rows=jdbcTemplate.queryForList("""
+                SELECT u.id,COALESCE(CASE WHEN u.id<>? THEN NULLIF(TRIM(i.custom_nickname),'') END,
+                    CASE WHEN u.id<>? THEN NULLIF(TRIM(f.remark),'') END,NULLIF(TRIM(u.nickname),''),'用户'||u.id) AS name
+                FROM sys_user u LEFT JOIN im_friend f ON f.friend_id=u.id AND f.user_id=?
+                LEFT JOIN LATERAL (SELECT x.custom_nickname FROM sys_default_friend_item x JOIN sys_default_friend_config c ON c.id=1
+                    WHERE c.enabled AND x.friend_user_id=u.id AND x.nickname_mode='custom' AND NULLIF(TRIM(x.custom_nickname),'') IS NOT NULL LIMIT 1) i ON TRUE
+                WHERE u.id IN (
+                """+String.join(",",java.util.Collections.nCopies(userIds.size(),"?"))+")",args.toArray());
+        var names=new java.util.HashMap<Long,String>();rows.forEach(row->names.put(((Number)row.get("id")).longValue(),String.valueOf(row.get("name"))));return names;
+    }
+
     private String customerServiceNickname(Long friendUserId) {
         List<String> names = jdbcTemplate.query("""
                 SELECT i.custom_nickname

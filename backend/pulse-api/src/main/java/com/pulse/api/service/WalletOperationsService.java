@@ -21,6 +21,48 @@ public class WalletOperationsService {
     private final WalletAmountConfigService amountConfig;
     private final WalletChangePublisher walletChanges;
 
+    /** The request lock, debit and saved response share the caller's transaction. */
+    private Map<String,Object> once(long user, String kind, UUID request, String fingerprint,
+                                    java.util.function.Supplier<Map<String,Object>> work) {
+        if (request == null) throw new BizException("缺少交易请求号，请刷新后重试");
+        jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,7041155040))", Object.class,
+                user+":"+kind+":"+request);
+        var existing=jdbc.queryForList("SELECT fingerprint,result FROM wallet_operation_request WHERE user_id=? AND kind=? AND request_id=?",user,kind,request);
+        if (!existing.isEmpty()) {
+            if (!fingerprint.equals(existing.get(0).get("fingerprint"))) throw new BizException("请求号已用于其他交易，请重新确认");
+            try { return new com.fasterxml.jackson.databind.ObjectMapper().readValue((String)existing.get(0).get("result"),new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>() {}); }
+            catch(java.io.IOException e) { throw new IllegalStateException(e); }
+        }
+        Map<String,Object> result=work.get();
+        try {
+            jdbc.update("INSERT INTO wallet_operation_request(user_id,kind,request_id,fingerprint,result) VALUES(?,?,?,?,?)",user,kind,request,fingerprint,new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result));
+        } catch(com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
+        return result;
+    }
+    private String fingerprint(Object... fields) {
+        try {
+            byte[] data=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(fields);
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(data));
+        } catch(Exception e) { throw new IllegalStateException(e); }
+    }
+    @Transactional
+    public Map<String,Object> qrTransfer(long from,long to,long amount,String remark,String password,UUID request) {
+        return once(from,"QR_TRANSFER",request,fingerprint(to,amount,trim(remark,128)),()->qrTransfer(from,to,amount,remark,password));
+    }
+    @Transactional
+    public Map<String,Object> requestWithdrawalFromAccount(long user,long amount,String channel,String password,UUID request) {
+        jdbc.queryForObject("SELECT id FROM sys_user WHERE id=? FOR UPDATE",Long.class,user);
+        String method=accountChannel(channel);
+        var account=jdbc.queryForList("SELECT account_name,card_number,receipt_image,receipt_content_type FROM wallet_withdrawal_account WHERE user_id=? AND channel=? FOR SHARE",user,method);
+        if(account.isEmpty()) throw new BizException("请先填写收款信息");
+        var row=account.get(0);
+        return once(user,"WITHDRAWAL",request,fingerprint(amount,method,row.get("account_name"),row.get("card_number"),row.get("receipt_image"),row.get("receipt_content_type")),()->requestWithdrawalFromAccount(user,amount,channel,password));
+    }
+    @Transactional
+    public Map<String,Object> requestWithdrawal(long user,long amount,String channel,String name,String card,byte[] image,String type,String password,UUID request) {
+        return once(user,"WITHDRAWAL",request,fingerprint(amount,accountChannel(channel),name,card,image,type),()->requestWithdrawal(user,amount,channel,name,card,image,type,password));
+    }
+
     public Map<String, Object> recipient(long receiverId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id,nickname,pulse_id FROM sys_user WHERE id=?", receiverId);

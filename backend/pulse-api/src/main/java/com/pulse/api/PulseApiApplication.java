@@ -5,6 +5,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
+@org.springframework.context.annotation.Import(com.pulse.common.call.CallStateService.class)
 @SpringBootApplication
 @ConfigurationPropertiesScan
 @MapperScan("com.pulse.api.mapper")

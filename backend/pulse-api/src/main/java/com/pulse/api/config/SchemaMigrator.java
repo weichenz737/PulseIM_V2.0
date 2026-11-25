@@ -16,7 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Order(1)
 @RequiredArgsConstructor
 public class SchemaMigrator implements ApplicationRunner {
-    private static final int CURRENT_VERSION = 95;
+    private static final int CURRENT_VERSION = 96;
     private static final long MIGRATION_LOCK_ID = 7_041_155_019L;
 
     private final JdbcTemplate jdbcTemplate;
@@ -73,6 +73,11 @@ public class SchemaMigrator implements ApplicationRunner {
         // requests fail with a generic 500.
         createWalletSchema();
         createWalletOperationsSchema();
+        if (installedVersion == null || installedVersion < 96) {
+            try { jdbcTemplate.execute(new org.springframework.core.io.ClassPathResource("db/call-recovery.sql")
+                    .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)); }
+            catch (java.io.IOException e) { throw new IllegalStateException("Cannot read v96 schema",e); }
+        }
         createAccountDeletionSchema();
         // Auto-delete settings were introduced after some databases had already
         // reached the current marker. Keep this repair idempotent so those
@@ -111,6 +116,11 @@ public class SchemaMigrator implements ApplicationRunner {
         if (installedVersion != null && installedVersion == 94) {
             jdbcTemplate.update("INSERT INTO pulse_schema_version(version) VALUES (95) ON CONFLICT (version) DO NOTHING");
             log.info("Schema version advanced from v94 to v95");
+            return;
+        }
+        if (installedVersion != null && installedVersion == 95) {
+            jdbcTemplate.update("INSERT INTO pulse_schema_version(version) VALUES (96) ON CONFLICT (version) DO NOTHING");
+            log.info("Schema version advanced from v95 to v96 (call recovery and transaction identity)");
             return;
         }
         if (installedVersion != null && installedVersion >= CURRENT_VERSION) {

@@ -898,6 +898,9 @@ public class AdminUserService {
         if (pendingWithdrawals != null && pendingWithdrawals > 0) {
             throw new BizException("该用户有待处理提现申请，请先完成或驳回后再删除账号");
         }
+        Long pendingRecharges = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM wallet_recharge WHERE user_id=? AND status='PENDING'", Long.class, id);
+        if (pendingRecharges != null && pendingRecharges > 0) throw new BizException("该用户有待处理充值申请，请先处理资金事项后再删除账号");
         boolean deleteCommunities = Boolean.TRUE.equals(deleteOwnedCommunities);
         List<AdminOwnedCommunityVO> ownedCommunities = listOwnedCommunities(id);
         if (!ownedCommunities.isEmpty() && !deleteCommunities) {

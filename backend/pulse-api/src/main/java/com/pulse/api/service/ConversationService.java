@@ -48,6 +48,7 @@ import java.util.Set;
 public class ConversationService {
     private static final SecureRandom GROUP_PULSE_RANDOM = new SecureRandom();
 
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     private final ImConversationMapper conversationMapper;
     private final ImConversationMemberMapper memberMapper;
     private final ImFriendMapper friendMapper;
@@ -703,6 +704,8 @@ public class ConversationService {
             throw new BizException("对方不是你好友，无法发起聊天");
         }
 
+        jdbcTemplate.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,7041155031))", Object.class,
+                Math.min(userId,peerUserId)+":"+Math.max(userId,peerUserId));
         Long sharedId = memberMapper.findSharedPrivateConversationId(userId, peerUserId);
         if (sharedId != null) {
             ensurePrivateMemberRow(sharedId, userId, peerUserId);

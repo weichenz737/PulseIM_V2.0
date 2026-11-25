@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class SessionManager {
+    public static final AttributeKey<Boolean> CALL_RECOVERY = AttributeKey.valueOf("callRecovery");
     public static final AttributeKey<Long> USER_ID = AttributeKey.valueOf("userId");
     public static final AttributeKey<String> DEVICE_ID = AttributeKey.valueOf("deviceId");
     public static final AttributeKey<Boolean> AUTHED = AttributeKey.valueOf("authed");

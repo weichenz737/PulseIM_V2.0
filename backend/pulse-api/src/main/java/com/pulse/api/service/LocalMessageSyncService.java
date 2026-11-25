@@ -64,19 +64,20 @@ public class LocalMessageSyncService {
             """, (rs, n) -> new Row(rs.getLong(1),rs.getString(2),rs.getLong(3),rs.getString(4)),cursor,high,since,userId,size);
         List<Change> changes = new ArrayList<>();
         Set<Long> ids = new LinkedHashSet<>();
-        Map<String, MessageVO> resolved = new HashMap<>();
-        Set<String> missing = new HashSet<>();
+        Map<String,MessageVO> resolved=new HashMap<>();
+        Map<Long,Set<String>> byConversation=new LinkedHashMap<>();
+        for(Row row:rows) if("message".equals(row.kind()) && row.mid()!=null) byConversation.computeIfAbsent(row.cid(),ignored->new LinkedHashSet<>()).add(row.mid());
+        byConversation.forEach((cid,mids)->{
+            try { social.getMessages(userId,cid,mids).forEach((mid,message)->resolved.put(cid+":"+mid,message)); }
+            catch(BizException unavailable) { /* removed memberships never restore messages */ }
+        });
         for (Row row : rows) {
             ids.add(row.cid());
             MessageVO message = null;
             String kind = row.kind();
             if ("message".equals(kind) && row.mid()!=null) {
                 String key = row.cid()+":"+row.mid();
-                if (resolved.containsKey(key)) message=resolved.get(key);
-                else if (!missing.contains(key)) {
-                    try { message=social.getMessage(userId,row.cid(),row.mid()); resolved.put(key,message); }
-                    catch (BizException unavailable) { missing.add(key); }
-                }
+                message=resolved.get(key);
                 if (message==null) kind="delete";
             }
             changes.add(new Change(Long.toString(row.id()),kind,Long.toString(row.cid()),row.mid(),message,
@@ -109,11 +110,8 @@ public class LocalMessageSyncService {
         if (member==null || member==0) throw new BizException("无法查看该会话");
         int size=Math.min(100,Math.max(1,limit));
         List<Map<String,Object>> rows=jdbc.queryForList("SELECT id,msg_id FROM im_message WHERE conversation_id=? AND send_time<? AND id<? ORDER BY id DESC LIMIT ?",cid,since,before==null?Long.MAX_VALUE:before,size);
-        List<MessageVO> messages=new ArrayList<>();
-        for (var row:rows) {
-            try { messages.add(social.getMessage(userId,cid,String.valueOf(row.get("msg_id")))); }
-            catch (BizException unavailable) { /* private/deleted/expired messages are never restored */ }
-        }
+        var resolved=social.getMessages(userId,cid,rows.stream().map(row->String.valueOf(row.get("msg_id"))).toList());
+        List<MessageVO> messages=rows.stream().map(row->resolved.get(String.valueOf(row.get("msg_id")))).filter(Objects::nonNull).toList();
         String next=rows.isEmpty()?String.valueOf(before==null?Long.MAX_VALUE:before):String.valueOf(rows.get(rows.size()-1).get("id"));
         return new History(messages,next,rows.size()==size);
     }

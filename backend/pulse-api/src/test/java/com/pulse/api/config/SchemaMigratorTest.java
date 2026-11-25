@@ -124,4 +124,15 @@ class SchemaMigratorTest {
         verify(jdbc).execute(contains("ADD COLUMN IF NOT EXISTS migrate_legacy_data"));
         verify(jdbc).update(contains("VALUES (95)"));
     }
+    @Test
+    void upgradesV95WithCallAuthorityAndDatabaseIdempotencyConstraints() {
+        JdbcTemplate jdbc=mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(),eq(Integer.class))).thenReturn(95);
+        new SchemaMigrator(jdbc).run(new DefaultApplicationArguments(new String[0]));
+        verify(jdbc).execute(contains("CREATE TABLE IF NOT EXISTS im_call_session"));
+        verify(jdbc).execute(contains("uq_im_message_client_identity"));
+        verify(jdbc).update(contains("VALUES (96)"));
+        verify(jdbc,never()).update(contains("VALUES (70)"));
+    }
+
 }

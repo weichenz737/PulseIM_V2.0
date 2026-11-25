@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
+@org.springframework.context.annotation.Import(com.pulse.common.call.CallStateService.class)
 @SpringBootApplication
 @ConfigurationPropertiesScan
 @EnableScheduling

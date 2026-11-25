@@ -28,17 +28,15 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * P1 批量落库消费者：
  * - 从 Redis Stream（pulse:im:msg:stream）按批读取消息；
  * - 单事务批量 INSERT + 会话/未读数 UPDATE（一次 commit）；
- * - 成功后 XACK；失败保留 pending 自动重试，超过次数丢弃并告警；
+ * - 成功后 XACK；失败保留 pending 自动重试，数据库故障不丢弃历史；
  * - 定时 XAUTOCLAIM 回收崩溃节点遗留的 pending 消息。
  * 多 IM 节点共享同一个 consumer group，落库任务在节点间分摊。
  */
@@ -48,23 +46,21 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ImMessageBatchConsumer {
     private static final String GROUP = "im-persist";
     private static final int BATCH_SIZE = 200;
-    private static final int MAX_ATTEMPTS = 5;
-    private static final long CLAIM_INTERVAL_MS = 60_000;
-    private static final long CLAIM_MIN_IDLE_MS = 60_000;
+        private static final long CLAIM_INTERVAL_MS = 5_000;
+    private static final long CLAIM_MIN_IDLE_MS = 5_000;
 
     private final StringRedisTemplate redis;
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
     private final ImProperties properties;
 
-    private final Map<String, Integer> attempts = new ConcurrentHashMap<>();
     private volatile String consumerName;
     private volatile long lastClaimAt;
 
     private record Entry(RecordId id, String msgId, long conversationId, long fromUserId,
                          long toUserId, int msgType, String content, String fileId, String clientMsgId,
                          String replyToMsgId, String mentionUserIds, boolean atAll,
-                         boolean burnAfterRead, Integer burnSeconds, OffsetDateTime autoDeleteExpiresAt) {
+                         boolean burnAfterRead, Integer burnSeconds, OffsetDateTime autoDeleteExpiresAt, OffsetDateTime sendTime) {
     }
 
     @PostConstruct
@@ -121,82 +117,40 @@ public class ImMessageBatchConsumer {
         List<RecordId> ids = entries.stream().map(Entry::id).toList();
         try {
             transactionTemplate.executeWithoutResult(status -> {
-                List<Object[]> inserts = new ArrayList<>();
+                List<Object> args = new ArrayList<>();
                 for (Entry e : entries) {
-                    if (e.clientMsgId() != null && !e.clientMsgId().isBlank()) {
-                        List<String> existing = jdbcTemplate.query(
-                                "SELECT msg_id FROM im_message WHERE client_msg_id = ? AND from_user_id = ? AND conversation_id = ? LIMIT 1",
-                                (rs, n) -> rs.getString(1),
-                                e.clientMsgId(), e.fromUserId(), e.conversationId());
-                        if (!existing.isEmpty()) {
-                            continue;
-                        }
-                    }
-                    inserts.add(new Object[]{
-                            e.msgId(), e.conversationId(), e.fromUserId(), e.msgType(),
-                            e.content(), e.fileId(), e.clientMsgId() == null ? null : e.clientMsgId(),
-                            e.replyToMsgId().isBlank() ? null : e.replyToMsgId(),
-                            e.mentionUserIds().isBlank() ? null : e.mentionUserIds(), e.atAll(),
-                            e.burnAfterRead(), e.burnSeconds(), e.autoDeleteExpiresAt()
-                    });
+                    java.util.Collections.addAll(args, e.msgId(),e.conversationId(),e.fromUserId(),e.msgType(),e.content(),
+                        e.fileId().isBlank()?null:e.fileId(),e.clientMsgId().isBlank()?null:e.clientMsgId(),
+                        e.replyToMsgId().isBlank()?null:e.replyToMsgId(),e.mentionUserIds().isBlank()?null:e.mentionUserIds(),
+                        e.atAll(),e.burnAfterRead(),e.burnSeconds(),e.autoDeleteExpiresAt(),e.sendTime());
                 }
-                if (!inserts.isEmpty()) {
-                    jdbcTemplate.batchUpdate("""
-                            INSERT INTO im_message(msg_id, conversation_id, from_user_id, msg_type, content, file_id,
-                                                    client_msg_id, reply_to_msg_id, mention_user_ids, at_all,
-                                                    burn_after_read, burn_seconds, auto_delete_expires_at, send_time)
-                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())
-                            """, inserts);
-                }
-
-                // 会话最新消息：同一会话只保留本批最后一条
-                Map<Long, String> lastByConv = new LinkedHashMap<>();
+                var inserted = new java.util.HashSet<>(jdbcTemplate.queryForList("""
+                    INSERT INTO im_message(msg_id,conversation_id,from_user_id,msg_type,content,file_id,client_msg_id,
+                        reply_to_msg_id,mention_user_ids,at_all,burn_after_read,burn_seconds,auto_delete_expires_at,send_time)
+                    VALUES
+                    """ + String.join(",",java.util.Collections.nCopies(entries.size(),"(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) +
+                    " ON CONFLICT DO NOTHING RETURNING msg_id", String.class,args.toArray()));
+                // Duplicate stream deliveries never change counters or move the preview backwards.
                 for (Entry e : entries) {
-                    lastByConv.put(e.conversationId(), e.msgType() == 1 ? "[图片]" : preview(e.content()));
+                    if (!inserted.remove(e.msgId())) continue;
+                    jdbcTemplate.update("""
+                        UPDATE im_conversation SET last_msg_preview=?,last_msg_time=?,last_msg_order=?,updated_at=NOW()
+                        WHERE id=? AND (last_msg_time IS NULL OR last_msg_time<? OR
+                            (last_msg_time=? AND COALESCE(last_msg_order,'')<?))
+                        """, e.msgType()==1?"[图片]":preview(e.content()), e.sendTime(),e.msgId(),e.conversationId(),e.sendTime(),e.sendTime(),e.msgId());
+                    jdbcTemplate.update("""
+                        UPDATE im_conversation_member SET unread_count=COALESCE(unread_count,0)+1,hidden=FALSE
+                        WHERE conversation_id=? AND user_id<>?
+                        """,e.conversationId(),e.fromUserId());
+                    jdbcTemplate.update("UPDATE im_conversation_member SET hidden=FALSE WHERE conversation_id=? AND user_id=?",e.conversationId(),e.fromUserId());
                 }
-                List<Object[]> convArgs = new ArrayList<>(lastByConv.size());
-                for (Map.Entry<Long, String> e : lastByConv.entrySet()) {
-                    convArgs.add(new Object[]{e.getValue(), e.getKey()});
-                }
-                if (!convArgs.isEmpty()) {
-                    jdbcTemplate.batchUpdate("""
-                            UPDATE im_conversation
-                            SET last_msg_preview = ?, last_msg_time = NOW(), updated_at = NOW()
-                            WHERE id = ?
-                            """, convArgs);
-                }
-
-                List<Object[]> unreadArgs = new ArrayList<>(entries.size());
-                List<Object[]> senderArgs = new ArrayList<>(entries.size());
-                for (Entry e : entries) {
-                    unreadArgs.add(new Object[]{e.conversationId(), e.fromUserId()});
-                    senderArgs.add(new Object[]{e.conversationId(), e.fromUserId()});
-                }
-                jdbcTemplate.batchUpdate("""
-                        UPDATE im_conversation_member
-                        SET unread_count = COALESCE(unread_count, 0) + 1, hidden = FALSE
-                        WHERE conversation_id = ? AND user_id <> ?
-                        """, unreadArgs);
-                jdbcTemplate.batchUpdate("""
-                        UPDATE im_conversation_member SET hidden = FALSE
-                        WHERE conversation_id = ? AND user_id = ?
-                        """, senderArgs);
             });
 
             redis.opsForStream().acknowledge(RedisKeys.IM_MSG_STREAM, GROUP, ids.toArray(RecordId[]::new));
-            for (RecordId id : ids) {
-                attempts.remove(id.getValue());
-            }
         } catch (Exception e) {
             log.error("IM batch persist failed for {} entries: {}", entries.size(), e.getMessage());
-            for (RecordId id : ids) {
-                int n = attempts.merge(id.getValue(), 1, Integer::sum);
-                if (n >= MAX_ATTEMPTS) {
-                    log.error("IM drop poison stream entry {} after {} attempts", id.getValue(), n);
-                    redis.opsForStream().acknowledge(RedisKeys.IM_MSG_STREAM, GROUP, id);
-                    attempts.remove(id.getValue());
-                }
-            }
+            // Database outages are not poison messages. Leave every record pending for retry.
+
         }
     }
 
@@ -215,9 +169,6 @@ public class ImMessageBatchConsumer {
                 }
                 List<RecordId> pendingIds = new ArrayList<>();
                 for (Map.Entry<String, Long> perConsumer : summary.getPendingMessagesPerConsumer().entrySet()) {
-                    if (consumerName.equals(perConsumer.getKey())) {
-                        continue;
-                    }
                     PendingMessages pm = c.streamCommands().xPending(
                             key,
                             GROUP,
@@ -277,7 +228,9 @@ public class ImMessageBatchConsumer {
                     Boolean.parseBoolean(str(v, "burnAfterRead")),
                     str(v, "burnSeconds").isBlank() ? null : Integer.parseInt(str(v, "burnSeconds")),
                     str(v, "autoDeleteExpiresAt").isBlank() ? null
-                            : OffsetDateTime.parse(str(v, "autoDeleteExpiresAt")));
+                            : OffsetDateTime.parse(str(v, "autoDeleteExpiresAt")),
+                    java.time.Instant.ofEpochMilli(str(v,"sendTime").isBlank()?
+                            Long.parseLong(id.getValue().split("-")[0]):Long.parseLong(str(v,"sendTime"))).atOffset(java.time.ZoneOffset.UTC));
         } catch (Exception e) {
             log.warn("IM stream entry parse failed id={}: {}", id.getValue(), e.getMessage());
             return null;

@@ -17,7 +17,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.util.List;
 
 /**
  * 在 Protobuf 解码之前拦截 CALL_* 和 TYPING_STATUS 文本帧，避免临时信令被未知 cmd 丢掉。
@@ -28,6 +27,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CallSignalInboundHandler extends ChannelInboundHandlerAdapter {
     private final SessionManager sessionManager;
+    private final com.pulse.common.call.CallStateService callState;
     private final StringRedisTemplate redis;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -36,6 +36,9 @@ public class CallSignalInboundHandler extends ChannelInboundHandlerAdapter {
     public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
         if (msg instanceof TextWebSocketFrame text) {
             String payload = text.text();
+            if (payload != null && payload.contains("\"AUTH\"")) {
+                try { JsonNode auth = objectMapper.readTree(payload); if ("AUTH".equals(auth.path("cmd").asText())) ctx.channel().attr(SessionManager.CALL_RECOVERY).set(auth.path("callRecovery").asBoolean(false)); } catch (Exception ignored) {}
+            }
             if (payload != null && payload.startsWith("{") && looksLikeTyping(payload)) {
                 try {
                     handleTypingJson(ctx, payload);
@@ -175,42 +178,17 @@ public class CallSignalInboundHandler extends ChannelInboundHandlerAdapter {
             if (!node.has("fromNickname") || node.get("fromNickname").isNull()) {
                 node.put("fromNickname", "");
             }
-            String out = objectMapper.writeValueAsString(node);
+            node.put("recoveryCapable", Boolean.TRUE.equals(ctx.channel().attr(SessionManager.CALL_RECOVERY).get()));
+            callState.signal(fromUserId, ctx.channel().attr(SessionManager.DEVICE_ID).get(), node);
 
-            // A user may have both mobile and desktop sessions. Call signaling
-            // must reach every active session; picking one arbitrary channel
-            // leaves the desktop client stuck on "connecting" when Netty's
-            // map happens to return the mobile channel.
-            List<Channel> targets = sessionManager.getChannels(toUserId);
-            boolean delivered = false;
-            for (Channel target : targets) {
-                if (target != null && target.isActive()) {
-                    writeJson(target, out);
-                    delivered = true;
-                }
-            }
-            if (delivered) {
-                log.info("CALL relay local cmd={} from={} to={} callId={} channels={}",
-                        cmd, fromUserId, toUserId, callId, targets.size());
-            }
-
-            // 终态信令（挂断/拒绝/忙线/不可用/错误）即使本机已投递也同步走 Redis 兜底：
-            // 避免跨节点或对端连接切换瞬间只走一条通道导致漏收，接听方一直停在来电界面。
-            // 终态信令客户端幂等，重复送达不会造成 offer glare。
-            if (!delivered || isTerminalSignal(cmd)) {
-                publishCall(out, toUserId, fromUserId, callId, cmd);
-                if (!delivered && "CALL_INVITE".equals(cmd)) {
-                    log.info("CALL invite via redis only from={} to={} callId={}",
-                            fromUserId, toUserId, callId);
-                    // 不再根据 online key 立即回 CALL_UNAVAILABLE：
-                    // 刷新后重连瞬间 online 会空窗，误报「对方不在线/无网络」。
-                    // 由前端响铃超时与 INVITE 重试覆盖真实离线。
-                }
-            }
         } catch (Exception e) {
             log.warn("CALL signal failed: {}", e.getMessage());
-            writeJson(ctx.channel(), errorPayload(fromUserId, "", e.getMessage()));
+            writeJson(ctx.channel(), errorPayload(fromUserId, recoverCallId(payload), "通话状态已失效，请重新发起"));
         }
+    }
+
+    private String recoverCallId(String payload) {
+        try { return objectMapper.readTree(payload).path("callId").asText(""); } catch(Exception ignored) { return ""; }
     }
 
     private boolean isFileTransferAssistant(long userId) {
@@ -222,30 +200,6 @@ public class CallSignalInboundHandler extends ChannelInboundHandlerAdapter {
         } catch (Exception e) {
             log.warn("failed to inspect file transfer assistant flag for user={}: {}", userId, e.getMessage());
             return false;
-        }
-    }
-
-    private static boolean isTerminalSignal(String cmd) {
-        return "CALL_HANGUP".equals(cmd)
-                || "CALL_REJECT".equals(cmd)
-                || "CALL_BUSY".equals(cmd)
-                || "CALL_UNAVAILABLE".equals(cmd)
-                || "CALL_ERROR".equals(cmd);
-    }
-
-    private void publishCall(String signalJson, long toUserId, long fromUserId, String callId, String cmd) {
-        try {
-            ObjectNode wrap = objectMapper.createObjectNode();
-            wrap.put("event", "call");
-            wrap.put("toUserId", toUserId);
-            wrap.put("fromUserId", fromUserId);
-            wrap.put("callId", callId);
-            wrap.put("cmd", cmd);
-            wrap.put("signal", signalJson);
-            wrap.put("sendTime", System.currentTimeMillis());
-            redis.convertAndSend(RedisKeys.IM_PUSH_CHANNEL, objectMapper.writeValueAsString(wrap));
-        } catch (Exception e) {
-            log.warn("publish call signal failed: {}", e.getMessage());
         }
     }
 

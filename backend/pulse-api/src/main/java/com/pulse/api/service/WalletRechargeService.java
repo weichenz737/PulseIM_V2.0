@@ -95,6 +95,7 @@ public class WalletRechargeService {
     @Transactional
     public Map<String, Object> submit(long userId, long methodId, long amount, UUID clientRequestId,
                                       MultipartFile proof) throws IOException {
+        if (jdbc.queryForList("SELECT id FROM sys_user WHERE id=? FOR UPDATE",userId).isEmpty()) throw new BizException("用户不存在");
         if (amount <= 0) throw new BizException("请输入大于零的充值金额");
         if (jdbc.queryForList("SELECT id FROM wallet_recharge_method WHERE id=? AND enabled", methodId).isEmpty()) {
             throw new BizException("该收款方式不可用，请返回充值页刷新");

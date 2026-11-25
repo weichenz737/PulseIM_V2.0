@@ -30,6 +30,14 @@ public class CallController {
 
     private final WebrtcProperties webrtcProperties;
     private final CallLogService callLogService;
+    private final com.pulse.common.call.CallStateService callState;
+
+    @GetMapping("/pending")
+    public org.springframework.http.ResponseEntity<R<Map<String,Object>>> pending() {
+        return org.springframework.http.ResponseEntity.ok().header("Cache-Control", "no-store")
+                .body(R.ok(callState.pending(AuthContext.currentUserId())));
+    }
+
 
     @GetMapping("/ice-servers")
     public R<List<Map<String, Object>>> iceServers() {

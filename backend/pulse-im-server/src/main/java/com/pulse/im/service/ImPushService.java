@@ -82,7 +82,13 @@ public class ImPushService implements MessageListener {
                 }
                 // 本机已直推过时，Redis 回环可能造成重复；前端按 callId 去重
                 final String payload = signal;
-                writeText(targets, payload);
+                String device = node.path("deviceId").asText("");
+                boolean capability = node.path("capabilityOnly").asBoolean(false);
+                List<Channel> callTargets = targets.stream()
+                        .filter(ch -> device.isBlank() || device.equals(ch.attr(SessionManager.DEVICE_ID).get()))
+                        .filter(ch -> !capability || Boolean.TRUE.equals(ch.attr(SessionManager.CALL_RECOVERY).get()))
+                        .toList();
+                writeText(callTargets, payload);
                 log.debug("CALL push via redis toUserId={}", toUserId);
                 return;
             }

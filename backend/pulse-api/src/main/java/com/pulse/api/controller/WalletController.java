@@ -78,7 +78,7 @@ public class WalletController {
     @PostMapping("/qr-transfers")
     public R<Map<String,Object>> qrTransfer(@RequestBody Map<String,Object> body) {
         return R.ok(operations.qrTransfer(AuthContext.currentUserId(), lng(body,"receiverId"),
-                lng(body,"amount"), str(body,"remark"), str(body,"paymentPassword")));
+                lng(body,"amount"), str(body,"remark"), str(body,"paymentPassword"), requestId(body)));
     }
     @GetMapping("/withdrawals")
     public R<List<Map<String,Object>>> withdrawals() { return R.ok(operations.myWithdrawals(AuthContext.currentUserId())); }
@@ -102,15 +102,15 @@ public class WalletController {
     @PostMapping("/withdrawals/from-account")
     public R<Map<String,Object>> withdrawalFromAccount(@RequestBody Map<String,Object> body) {
         return R.ok(operations.requestWithdrawalFromAccount(AuthContext.currentUserId(), lng(body,"amount"),
-                str(body,"channel"), str(body,"paymentPassword")));
+                str(body,"channel"), str(body,"paymentPassword"), requestId(body)));
     }
     @PostMapping(value="/withdrawals", consumes="multipart/form-data")
     public R<Map<String,Object>> withdrawal(@RequestParam long amount, @RequestParam String channel,
             @RequestParam String accountName, @RequestParam(required=false) String cardNumber,
-            @RequestParam(required=false) MultipartFile receiptImage, @RequestParam String paymentPassword) throws java.io.IOException {
+            @RequestParam(required=false) MultipartFile receiptImage, @RequestParam String paymentPassword, @RequestParam UUID clientRequestId) throws java.io.IOException {
         return R.ok(operations.requestWithdrawal(AuthContext.currentUserId(), amount, channel, accountName,
                 cardNumber, receiptImage == null ? null : receiptImage.getBytes(),
-                receiptImage == null ? null : receiptImage.getContentType(), paymentPassword));
+                receiptImage == null ? null : receiptImage.getContentType(), paymentPassword, clientRequestId));
     }
     @GetMapping("/config")
     public R<Map<String, Object>> config() {
@@ -171,4 +171,9 @@ public class WalletController {
     private static long lng(Map<String,Object> b,String k){ return Long.parseLong(String.valueOf(b.get(k))); }
     private static int integer(Map<String,Object>b,String k,int d){ return b.get(k)==null?d:Integer.parseInt(String.valueOf(b.get(k))); }
     private static Long nullableLong(Object v){ return v==null||String.valueOf(v).isBlank()?null:Long.valueOf(String.valueOf(v)); }
+    private UUID requestId(Map<String,Object> body) {
+        try { return UUID.fromString(str(body,"clientRequestId")); }
+        catch(Exception e) { throw new com.pulse.common.exception.BizException("缺少有效交易请求号，请刷新后重试"); }
+    }
+
 }

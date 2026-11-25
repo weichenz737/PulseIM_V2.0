@@ -436,6 +436,7 @@ public class SocialService {
         }
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public MessageVO sendTextMessage(
             Long fromUserId,
             Long conversationId,
@@ -447,6 +448,7 @@ public class SocialService {
         return sendMessage(fromUserId, conversationId, toUserId, content, clientMsgId, replyToMsgId, 0);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public MessageVO sendMessage(
             Long fromUserId,
             Long conversationId,
@@ -459,6 +461,7 @@ public class SocialService {
         return sendMessage(fromUserId, conversationId, toUserId, content, clientMsgId, replyToMsgId, msgType, null, false, null);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public MessageVO sendMessage(
             Long fromUserId,
             Long conversationId,
@@ -475,6 +478,7 @@ public class SocialService {
     }
 
     /** New attachment path: content is a short marker and fileId points to MinIO metadata. */
+    @org.springframework.transaction.annotation.Transactional
     public MessageVO sendMessage(
             Long fromUserId,
             Long conversationId,
@@ -554,12 +558,14 @@ public class SocialService {
         String fromNickname = nicknameOf(fromUser, fromUserId);
         String fromAvatarUrl = fromUser != null ? fromUser.getAvatarUrl() : null;
         if (StringUtils.hasText(clientMsgId)) {
-            ImMessage existing = messageMapper.selectOne(new LambdaQueryWrapper<ImMessage>()
-                    .eq(ImMessage::getClientMsgId, clientMsgId)
-                    .last("LIMIT 1"));
-            if (existing != null) {
-                return toMessageVO(existing, toUserId == null ? 0L : toUserId, new java.util.HashMap<>(), null, fromUserId);
-            }
+            boolean callRecord=clientMsgId.startsWith("callrec_");
+            jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,7041155041))",Object.class,
+                    conversationId+":"+(callRecord?"call":fromUserId)+":"+clientMsgId);
+            var existingQuery=new LambdaQueryWrapper<ImMessage>()
+                    .eq(ImMessage::getConversationId,conversationId).eq(ImMessage::getClientMsgId,clientMsgId);
+            if (!callRecord) existingQuery.eq(ImMessage::getFromUserId,fromUserId);
+            ImMessage existing=messageMapper.selectOne(existingQuery.last("LIMIT 1"));
+            if(existing!=null) return toMessageVO(existing,toUserId==null?0L:toUserId,new java.util.HashMap<>(),null,fromUserId);
         }
 
         ImMessage replyTarget = null;
@@ -1013,6 +1019,32 @@ public class SocialService {
         return toMessageVO(m, 0L, new java.util.HashMap<>(), null, userId);
     }
 
+    /** Membership, hidden list and history boundary are resolved once per conversation. */
+    public Map<String,MessageVO> getMessages(Long userId,Long conversationId,java.util.Collection<String> messageIds) {
+        assertMember(userId,conversationId);
+        if(messageIds.isEmpty()) return Map.of();
+        var hidden=hiddenMsgIds(userId,conversationId);
+        var historyFrom=resolveHistoryFrom(userId,conversationId);
+        var query=new LambdaQueryWrapper<ImMessage>().eq(ImMessage::getConversationId,conversationId).in(ImMessage::getMsgId,messageIds);
+        if(historyFrom!=null) query.ge(ImMessage::getSendTime,historyFrom);
+        var rows=messageMapper.selectList(query);
+        Map<String,ImMessage> byId=new java.util.HashMap<>();
+        rows.forEach(m->byId.put(m.getMsgId(),m));
+        var replyIds=rows.stream().map(ImMessage::getReplyToMsgId).filter(org.springframework.util.StringUtils::hasText).distinct().toList();
+        if(!replyIds.isEmpty()) messageMapper.selectList(new LambdaQueryWrapper<ImMessage>().eq(ImMessage::getConversationId,conversationId).in(ImMessage::getMsgId,replyIds)).forEach(m->byId.put(m.getMsgId(),m));
+        var userIds=byId.values().stream().map(ImMessage::getFromUserId).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        Map<Long,SysUser> users=new java.util.HashMap<>();
+        userIds.forEach(id->users.put(id,null));
+        if(!userIds.isEmpty()) userMapper.selectBatchIds(userIds).forEach(user->users.put(user.getId(),user));
+        var names=displayNameService.displayNames(userId,userIds);
+        Map<String,MessageVO> result=new java.util.HashMap<>();
+        for(var m:rows) {
+            if(hidden.contains(m.getMsgId()) || burnAfterReadService.isExpired(m.getBurnExpiresAt()) || burnAfterReadService.isExpired(m.getAutoDeleteExpiresAt())) continue;
+            result.put(m.getMsgId(),toMessageVO(m,0L,users,byId,userId,names));
+        }
+        return result;
+    }
+
     /** 群聊仅可见入群时间之后的消息（退群再进也不看旧记录） */
     private OffsetDateTime resolveHistoryFrom(Long userId, Long conversationId) {
         ImConversation conv = conversationMapper.selectById(conversationId);
@@ -1249,6 +1281,11 @@ public class SocialService {
             Map<String, ImMessage> msgById,
             Long viewerId
     ) {
+        return toMessageVO(m,toUserId,userCache,msgById,viewerId,null);
+    }
+
+    private MessageVO toMessageVO(ImMessage m,Long toUserId,Map<Long,SysUser> userCache,
+                                 Map<String,ImMessage> msgById,Long viewerId,Map<Long,String> names) {
         SysUser from = resolveUser(m.getFromUserId(), userCache);
         boolean recalled = Boolean.TRUE.equals(m.getRecalled());
         List<Long> mentionIds = parseIdList(m.getMentionUserIds());
@@ -1266,7 +1303,7 @@ public class SocialService {
                 .id(m.getMsgId())
                 .conversationId(m.getConversationId())
                 .fromUserId(m.getFromUserId())
-                .fromNickname(displayNameOf(viewerId, from, m.getFromUserId()))
+                .fromNickname(names==null?displayNameOf(viewerId,from,m.getFromUserId()):names.getOrDefault(m.getFromUserId(),from==null?"用户"+m.getFromUserId():from.getNickname()))
                 .fromAvatarUrl(from != null ? from.getAvatarUrl() : null)
                 .toUserId(toUserId == null ? 0L : toUserId)
                 .content(recalled ? "" : (file == null ? personalizedBusinessContent(m, viewerId) : "file:" + m.getFileId()))
@@ -1298,7 +1335,7 @@ public class SocialService {
             if (reply != null) {
                 boolean replyRecalled = Boolean.TRUE.equals(reply.getRecalled());
                 SysUser replyUser = resolveUser(reply.getFromUserId(), userCache);
-                b.replyToNickname(displayNameOf(viewerId, replyUser, reply.getFromUserId()))
+                b.replyToNickname(names==null?displayNameOf(viewerId,replyUser,reply.getFromUserId()):names.getOrDefault(reply.getFromUserId(),replyUser==null?"用户"+reply.getFromUserId():replyUser.getNickname()))
                         .replyToRecalled(replyRecalled)
                         .replyToMsgType(reply.getMsgType() == null ? 0 : reply.getMsgType())
                         .replyToContent(replyRecalled ? "该消息已撤回" : (reply.getContent() == null ? "" : reply.getContent()));
@@ -2802,8 +2839,16 @@ public class SocialService {
         if (body.get("signature") != null) {
             u.setSignature(String.valueOf(body.get("signature")));
         }
-        u.setUpdatedAt(OffsetDateTime.now());
-        userMapper.updateById(u);
+        var update = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>().eq(SysUser::getId,userId);
+        if (body.get("nickname") != null) update.set(SysUser::getNickname,u.getNickname());
+        if (body.get("avatarUrl") != null) update.set(SysUser::getAvatarUrl,u.getAvatarUrl());
+        if (body.get("momentsCoverUrl") != null) update.set(SysUser::getMomentsCoverUrl,u.getMomentsCoverUrl());
+        if (body.get("gender") != null) update.set(SysUser::getGender,u.getGender());
+        if (body.get("birthday") != null) update.set(SysUser::getBirthday,u.getBirthday());
+        if (body.get("region") != null) update.set(SysUser::getRegion,u.getRegion());
+        if (body.get("signature") != null) update.set(SysUser::getSignature,u.getSignature());
+        update.set(SysUser::getUpdatedAt,OffsetDateTime.now());
+        userMapper.update(null,update);
         return toProfile(u);
     }
 
