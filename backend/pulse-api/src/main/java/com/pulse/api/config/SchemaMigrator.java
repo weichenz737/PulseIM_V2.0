@@ -16,7 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Order(1)
 @RequiredArgsConstructor
 public class SchemaMigrator implements ApplicationRunner {
-    private static final int CURRENT_VERSION = 96;
+    private static final int CURRENT_VERSION = 97;
     private static final long MIGRATION_LOCK_ID = 7_041_155_019L;
 
     private final JdbcTemplate jdbcTemplate;
@@ -78,6 +78,11 @@ public class SchemaMigrator implements ApplicationRunner {
                     .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)); }
             catch (java.io.IOException e) { throw new IllegalStateException("Cannot read v96 schema",e); }
         }
+        if (installedVersion == null || installedVersion < 97) {
+            try { jdbcTemplate.execute(new org.springframework.core.io.ClassPathResource("db/call-result-retry.sql")
+                    .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)); }
+            catch (java.io.IOException e) { throw new IllegalStateException("Cannot read v97 schema",e); }
+        }
         createAccountDeletionSchema();
         // Auto-delete settings were introduced after some databases had already
         // reached the current marker. Keep this repair idempotent so those
@@ -120,7 +125,13 @@ public class SchemaMigrator implements ApplicationRunner {
         }
         if (installedVersion != null && installedVersion == 95) {
             jdbcTemplate.update("INSERT INTO pulse_schema_version(version) VALUES (96) ON CONFLICT (version) DO NOTHING");
-            log.info("Schema version advanced from v95 to v96 (call recovery and transaction identity)");
+            jdbcTemplate.update("INSERT INTO pulse_schema_version(version) VALUES (97) ON CONFLICT (version) DO NOTHING");
+            log.info("Schema version advanced from v95 to v97 (call recovery and result retry)");
+            return;
+        }
+        if (installedVersion != null && installedVersion == 96) {
+            jdbcTemplate.update("INSERT INTO pulse_schema_version(version) VALUES (97) ON CONFLICT (version) DO NOTHING");
+            log.info("Schema version advanced from v96 to v97 (isolated call result retry)");
             return;
         }
         if (installedVersion != null && installedVersion >= CURRENT_VERSION) {

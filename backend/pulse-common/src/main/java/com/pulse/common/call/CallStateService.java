@@ -84,6 +84,35 @@ public class CallStateService {
         enqueue(number(r,"caller_id"),null,false,end);
         for(var p:jdbc.queryForList("SELECT user_id FROM im_call_participant WHERE call_id=?",call)) enqueue(number(p,"user_id"),null,false,end);
     }
+    private void repairGroupMembership(String call,Map<String,Object> r) {
+        long cid=number(r,"conversation_id"),oldHost=number(r,"host_id");
+        var removed=jdbc.queryForList("""
+                UPDATE im_call_participant p SET state='left'
+                WHERE p.call_id=? AND p.state IN ('invited','accepted')
+                  AND NOT EXISTS(SELECT 1 FROM im_conversation_member m WHERE m.conversation_id=? AND m.user_id=p.user_id)
+                RETURNING user_id
+                """,call,cid);
+        if(removed.isEmpty()) return;
+        var active=jdbc.queryForList("""
+                SELECT p.user_id FROM im_call_participant p JOIN im_conversation_member m
+                  ON m.conversation_id=? AND m.user_id=p.user_id
+                WHERE p.call_id=? AND p.state='accepted' ORDER BY p.user_id
+                """,cid,call);
+        if(active.isEmpty()) { finish(call,"hangup"); return; }
+        boolean hostRemoved=removed.stream().anyMatch(row->number(row,"user_id")==oldHost);
+        long host=hostRemoved?number(active.get(0),"user_id"):oldHost;
+        if(hostRemoved) jdbc.update("UPDATE im_call_session SET host_id=? WHERE call_id=?",host,call);
+        changed(call);var current=room(call);
+        var recipients=jdbc.queryForList("SELECT user_id FROM im_call_participant WHERE call_id=?",call);
+        for(var removedMember:removed) {
+            long user=number(removedMember,"user_id");
+            var left=json.createObjectNode();left.put("cmd","CALL_GROUP_LEAVE");left.put("callId",call);
+            left.put("fromUserId",Long.toString(user));left.put("newHostId",Long.toString(host));
+            left.put("wasHost",user==oldHost);left.put("version",number(current,"version"));left.put("reason","membership_removed");
+            for(var recipient:recipients) if(number(recipient,"user_id")!=user) enqueue(number(recipient,"user_id"),null,false,left);
+        }
+    }
+
     private void expire(String call) {
         var r=room(call); if(r==null || "ended".equals(text(r,"state"))) return;
         OffsetDateTime time=now();
@@ -92,6 +121,8 @@ public class CallStateService {
             if (("pending".equals(st) && !time.isBefore(time(r,"expires_at"))) ||
                 ("accepted".equals(st) && Boolean.TRUE.equals(r.get("recovery_capable")) && !time.isBefore(time(r,"negotiation_expires_at")))) finish(call,"timeout");
         } else {
+            repairGroupMembership(call,r);
+            if ("ended".equals(text(room(call),"state"))) return;
             var expired=jdbc.queryForList("UPDATE im_call_participant SET state='expired' WHERE call_id=? AND state='invited' AND expires_at<=clock_timestamp() RETURNING user_id",call);
             if(!expired.isEmpty()) changed(call);
         }
@@ -122,6 +153,7 @@ public class CallStateService {
             } else if(number(r,"caller_id")!=from || !device.equals(text(r,"caller_device")) || !"pending".equals(text(r,"state"))) return false;
             var profiles=jdbc.queryForList("SELECT nickname,avatar_url FROM sys_user WHERE id=?",from);
             if(!profiles.isEmpty()) { n.put("fromNickname",text(profiles.get(0),"nickname")); n.put("fromAvatarUrl",text(profiles.get(0),"avatar_url")); }
+            n.put("mediaType",text(r,"media_type"));
             n.put("conversationId",Long.toString(cid));
             jdbc.update("INSERT INTO im_call_participant(call_id,user_id,inviter_id,expires_at,payload) VALUES(?,?,?,CASE WHEN ? THEN clock_timestamp()+interval '45 seconds' ELSE ? END,?) ON CONFLICT(call_id,user_id) DO NOTHING",call,to,from,group,r.get("expires_at"),n.toString());
             var p=member(call,to);
@@ -135,7 +167,11 @@ public class CallStateService {
             if(!caller && p==null) throw new BizException("不属于该通话");
             if("ended".equals(text(r,"state"))) { enqueue(from,device,true,state(r,from)); return false; }
             if(!group && (caller?member(call,to)==null:number(r,"caller_id")!=to)) throw new BizException("通话接收人错误");
-            if(group) { requireMember(number(r,"conversation_id"),from); requireMember(number(r,"conversation_id"),to); }
+            if(group) {
+                // Ending a room or leaving it does not depend on the addressed peer still being a member.
+                if(!cmd.equals("CALL_GROUP_LEAVE")) requireMember(number(r,"conversation_id"),from);
+                if(!cmd.equals("CALL_GROUP_LEAVE") && !cmd.equals("CALL_GROUP_END")) requireMember(number(r,"conversation_id"),to);
+            }
             if(cmd.equals("CALL_ACCEPT") || cmd.equals("CALL_GROUP_JOIN")) {
                 if(p==null || "expired".equals(text(p,"state")) || "left".equals(text(p,"state"))) return false;
                 if("accepted".equals(text(p,"state")) && !device.equals(text(p,"device_id"))) { enqueue(from,device,true,state(r,from)); return false; }
@@ -159,7 +195,7 @@ public class CallStateService {
                 if("accepted".equals(text(p,"state")) && !device.equals(text(p,"device_id"))) return false;
                 boolean wasHost=number(r,"host_id")==from;
                 jdbc.update("UPDATE im_call_participant SET state='left' WHERE call_id=? AND user_id=?",call,from);
-                var active=jdbc.queryForList("SELECT user_id FROM im_call_participant WHERE call_id=? AND state='accepted' ORDER BY user_id",call);
+                var active=jdbc.queryForList("SELECT p.user_id FROM im_call_participant p JOIN im_conversation_member m ON m.user_id=p.user_id AND m.conversation_id=? WHERE p.call_id=? AND p.state='accepted' ORDER BY p.user_id",number(r,"conversation_id"),call);
                 if(active.isEmpty()) finish(call,"hangup");
                 else if(wasHost) jdbc.update("UPDATE im_call_session SET host_id=? WHERE call_id=?",active.get(0).get("user_id"),call);
                 changed(call); r=room(call);
@@ -223,7 +259,7 @@ public class CallStateService {
     }
     @Transactional
     public void expirePending() {
-        for(var row:jdbc.queryForList("SELECT s.call_id FROM im_call_session s WHERE (kind='private' AND ((state='pending' AND expires_at<=clock_timestamp()) OR (state='accepted' AND recovery_capable AND negotiation_expires_at<=clock_timestamp()))) OR (kind='group' AND state<>'ended' AND EXISTS(SELECT 1 FROM im_call_participant p WHERE p.call_id=s.call_id AND p.state='invited' AND p.expires_at<=clock_timestamp())) ORDER BY s.call_id LIMIT 500")) {
+        for(var row:jdbc.queryForList("SELECT s.call_id FROM im_call_session s WHERE (kind='private' AND ((state='pending' AND expires_at<=clock_timestamp()) OR (state='accepted' AND recovery_capable AND negotiation_expires_at<=clock_timestamp()))) OR (kind='group' AND state<>'ended' AND EXISTS(SELECT 1 FROM im_call_participant p WHERE p.call_id=s.call_id AND ((p.state='invited' AND p.expires_at<=clock_timestamp()) OR (p.state IN ('invited','accepted') AND NOT EXISTS(SELECT 1 FROM im_conversation_member m WHERE m.conversation_id=s.conversation_id AND m.user_id=p.user_id))))) ORDER BY s.call_id LIMIT 500")) {
             String call=text(row,"call_id"); lock(call); expire(call);
         }
     }

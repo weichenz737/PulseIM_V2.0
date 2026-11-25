@@ -135,4 +135,14 @@ class SchemaMigratorTest {
         verify(jdbc,never()).update(contains("VALUES (70)"));
     }
 
+    @Test
+    void upgradesV96WithPersistentIndependentCallResultRetry() {
+        JdbcTemplate jdbc=mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(),eq(Integer.class))).thenReturn(96);
+        new SchemaMigrator(jdbc).run(new DefaultApplicationArguments(new String[0]));
+        verify(jdbc).execute(contains("record_retry_at"));
+        verify(jdbc).update(contains("VALUES (97)"));
+        verify(jdbc,never()).execute(contains("CREATE TABLE IF NOT EXISTS im_call_session"));
+    }
+
 }

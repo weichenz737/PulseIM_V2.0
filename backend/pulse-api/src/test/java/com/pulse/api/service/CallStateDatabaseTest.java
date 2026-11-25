@@ -135,4 +135,42 @@ class CallStateDatabaseTest {
         }
     }
 
+    @Test void groupHostCanEndTheRoomEvenIfTheAddressedPeerHasLeftTheGroup() throws Exception {
+        try(var f=new Fixture()) {
+            f.db.execute("INSERT INTO im_conversation(id,type) VALUES(99,2);INSERT INTO im_conversation_member(conversation_id,user_id) VALUES(99,1),(99,2)");f.c.commit();
+            var invite=signal("CALL_GROUP_INVITE","end-after-removal",2);invite.put("conversationId","99");f.send(1,"a",invite);
+            f.db.update("DELETE FROM im_conversation_member WHERE conversation_id=99 AND user_id=2");f.c.commit();
+            assertThat(f.send(1,"a",signal("CALL_GROUP_END","end-after-removal",2))).isTrue();
+            assertThat(f.db.queryForObject("SELECT state FROM im_call_session",String.class)).isEqualTo("ended");
+        }
+    }
+    @Test void removedHostCanLeaveButTransfersOnlyToACurrentGroupMember() throws Exception {
+        try(var f=new Fixture()) {
+            f.db.execute("INSERT INTO im_conversation(id,type) VALUES(99,2);INSERT INTO im_conversation_member(conversation_id,user_id) VALUES(99,1),(99,2),(99,3)");f.c.commit();
+            for(long user:List.of(2L,3L)){var invite=signal("CALL_GROUP_INVITE","transfer-after-removal",user);invite.put("conversationId","99");f.send(1,"a",invite);f.send(user,"d"+user,signal("CALL_GROUP_JOIN","transfer-after-removal",1));}
+            f.db.update("DELETE FROM im_conversation_member WHERE conversation_id=99 AND user_id IN (1,2)");f.c.commit();
+            f.send(1,"a",signal("CALL_GROUP_LEAVE","transfer-after-removal",2));
+            assertThat(f.db.queryForObject("SELECT host_id FROM im_call_session",Long.class)).isEqualTo(3L);
+        }
+    }
+    @Test void retryCannotChangeAnExistingInvitationsMediaType() throws Exception {
+        try(var f=new Fixture()) {
+            var first=signal("CALL_INVITE","same-media",2);first.put("mediaType","video");f.send(1,"a",first);
+            var retry=signal("CALL_INVITE","same-media",2);retry.put("mediaType","audio");f.send(1,"a",retry);
+            assertThat(f.db.queryForObject("SELECT payload FROM im_call_event WHERE payload LIKE '%CALL_INVITE%' ORDER BY id DESC LIMIT 1",String.class)).contains("\"mediaType\":\"video\"");
+        }
+    }
+
+    @Test void recoveryRepairsHostRemovalWithoutWaitingForTheRemovedDeviceToSignal() throws Exception {
+        try(var f=new Fixture()) {
+            f.db.execute("INSERT INTO im_conversation(id,type) VALUES(99,2);INSERT INTO im_conversation_member(conversation_id,user_id) VALUES(99,1),(99,2),(99,3)");f.c.commit();
+            for(long user:List.of(2L,3L)){var invite=signal("CALL_GROUP_INVITE","orphan-host",user);invite.put("conversationId","99");f.send(1,"a",invite);}
+            f.send(3,"c",signal("CALL_GROUP_JOIN","orphan-host",1));
+            f.db.update("DELETE FROM im_conversation_member WHERE conversation_id=99 AND user_id=1");f.c.commit();
+            var pending=(List<ObjectNode>)f.calls.pending(2).get("invitations");f.c.commit();
+            assertThat(pending).hasSize(1);assertThat(pending.get(0).path("fromUserId").asText()).isEqualTo("3");
+            assertThat(f.send(2,"b",signal("CALL_GROUP_JOIN","orphan-host",3))).isTrue();
+        }
+    }
+
 }

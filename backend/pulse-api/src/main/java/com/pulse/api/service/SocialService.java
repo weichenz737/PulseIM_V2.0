@@ -491,6 +491,21 @@ public class SocialService {
             boolean atAll,
             String fileId
     ) {
+        return persistMessage(fromUserId,conversationId,toUserId,content,clientMsgId,replyToMsgId,msgType,mentionUserIds,atAll,fileId,false);
+    }
+
+    /** Only an already-ended, server-authorized private call can create this historical system result. */
+    @org.springframework.transaction.annotation.Transactional
+    public MessageVO recordCallResult(String callId,String content) {
+        var rows=jdbc.queryForList("SELECT s.caller_id,s.conversation_id,p.user_id AS callee_id FROM im_call_session s JOIN im_call_participant p ON p.call_id=s.call_id WHERE s.call_id=? AND s.kind='private' AND s.state='ended'",callId);
+        if(rows.size()!=1) throw new BizException("通话尚未结束或记录不可用");
+        var row=rows.get(0);
+        return persistMessage(((Number)row.get("caller_id")).longValue(),((Number)row.get("conversation_id")).longValue(),
+                ((Number)row.get("callee_id")).longValue(),content,"callrec_"+callId,null,9,List.of(),false,null,true);
+    }
+
+    private MessageVO persistMessage(Long fromUserId,Long conversationId,Long toUserId,String content,String clientMsgId,
+            String replyToMsgId,int msgType,List<Long> mentionUserIds,boolean atAll,String fileId,boolean historicalCallResult) {
         if (!StringUtils.hasText(content)) {
             throw new BizException("消息不能为空");
         }
@@ -522,7 +537,7 @@ public class SocialService {
             throw new BizException("会话不存在");
         }
         // 私聊：拉黑或非好友不可发消息
-        if (conv.getType() != null && conv.getType() == 1) {
+        if (!historicalCallResult && conv.getType() != null && conv.getType() == 1) {
             Long peer = resolvePeerUserId(fromUserId, conversationId, toUserId);
             if (peer == null || peer <= 0) {
                 throw new BizException("对方不是你好友，无法发送消息");
@@ -650,7 +665,7 @@ public class SocialService {
             pushed.add(mem.getUserId());
         }
         // 私聊：对方成员行被旧版硬删时补回，并推送
-        if (peerId != null && peerId > 0 && !peerId.equals(fromUserId) && !pushed.contains(peerId)) {
+        if (!historicalCallResult && peerId != null && peerId > 0 && !peerId.equals(fromUserId) && !pushed.contains(peerId)) {
             ImConversationMember peerMem = memberMapper.selectOne(new LambdaQueryWrapper<ImConversationMember>()
                     .eq(ImConversationMember::getConversationId, conversationId)
                     .eq(ImConversationMember::getUserId, peerId)
