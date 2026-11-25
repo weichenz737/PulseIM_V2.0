@@ -23,6 +23,8 @@ export const attachmentUploads = reactive<Record<string, UploadState>>({})
 const completed = reactive<Record<string, ChatMessage>>({})
 const completedServers = new Map<string, string>()
 const suppressed = new Set<string>()
+const retentionByIdentity = new Map<string, Partial<ChatMessage>>()
+const retentionKey = (server: string | undefined, owner: string, id: string) => JSON.stringify([server || '', owner, id])
 function suppress(id: string) {
   suppressed.add(id)
   if (suppressed.size > 1000) suppressed.delete(suppressed.values().next().value!)
@@ -31,8 +33,21 @@ function expired(message: ChatMessage) {
   return [message.burnExpiresAt, message.autoDeleteExpiresAt].some(at => at && Date.parse(at) <= Date.now())
 }
 window.addEventListener('pulse:attachment-invalidate', event => {
-  const detail = (event as CustomEvent<{ userId: string; server?: string; conversationId?: string; ids?: string[]; persisted?: boolean }>).detail
+  const detail = (event as CustomEvent<{ userId: string; server?: string; conversationId?: string; ids?: string[]; persisted?: boolean; retention?: Partial<ChatMessage> }>).detail
   if (!detail) return
+  if (detail.retention && detail.ids) {
+    for (const id of detail.ids.filter(Boolean)) retentionByIdentity.set(retentionKey(detail.server, detail.userId, id), detail.retention)
+    while (retentionByIdentity.size > 1000) retentionByIdentity.delete(retentionByIdentity.keys().next().value!)
+    for (const [id, message] of Object.entries(completed)) {
+      if (message.fromUserId === detail.userId && (!detail.server || completedServers.get(id) === detail.server)
+          && (detail.ids.includes(message.id) || detail.ids.includes(message.clientMsgId || id))) Object.assign(message, detail.retention)
+    }
+    for (const [id, task] of Object.entries(attachmentUploads)) {
+      if (task.ownerId === detail.userId && (!detail.server || task.identity?.server === detail.server)
+          && (detail.ids.includes(task.message.id) || detail.ids.includes(id))) Object.assign(task.message, detail.retention)
+    }
+    return
+  }
   for (const [id, message] of Object.entries(completed)) {
     if (message.fromUserId !== detail.userId || (detail.server !== undefined && completedServers.has(id) && completedServers.get(id) !== detail.server)) continue
     if (detail.conversationId && message.conversationId !== detail.conversationId) continue
@@ -66,6 +81,10 @@ export function mergeAttachmentMessages(list: ChatMessage[], ownerId: string, co
 }
 
 export function completeAttachmentUpload(id: string, message: ChatMessage) {
+  const server = attachmentUploads[id]?.identity?.server || completedServers.get(id)
+  const retention = retentionByIdentity.get(retentionKey(server, message.fromUserId, message.id))
+    || retentionByIdentity.get(retentionKey(server, message.fromUserId, id))
+  if (retention) message = { ...message, ...retention }
   if (suppressed.has(id) || expired(message)) return false
   completed[id] = message
   const task = attachmentUploads[id]

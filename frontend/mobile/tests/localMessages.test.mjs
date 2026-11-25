@@ -5,10 +5,11 @@ import test from 'node:test'
 import { webcrypto } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import ts from 'typescript'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import * as messageTime from '../src/utils/messageTime.ts'
-function setup(ios = false) {
+function setup(ios = false, web = false) {
   let active = 'a', fail = false
-  const disk = new Map(), events = [], summaryQueries = []
+  const disk = new Map(), events = [], summaryQueries = [], indexedDB = new IDBFactory()
   let now = Date.now()
   class Clock extends Date { static now() { return now } }
   const nativeSQLite = {
@@ -31,13 +32,13 @@ function setup(ios = false) {
   }
   function reload() {
     const cache = new Map()
-    const globals = { crypto: webcrypto, TextEncoder, Date: Clock, document: { hidden: false },
+    const globals = { crypto: webcrypto, TextEncoder, Date: Clock, indexedDB, IDBKeyRange, document: { hidden: false },
       localStorage: { getItem: () => JSON.stringify({ userId: active }) },
       window: { dispatchEvent: e => events.push(e) }, CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail } } }
     function load(name) {
       if (name === '@/utils/messageTime') return messageTime
       if (name === '@/native/sqlite') return { nativeSQLite }
-      if (name === '@/native/platform') return { isNativeApp: true }
+      if (name === '@/native/platform') return { isNativeApp: !web }
       if (name === '@/config/endpoints') return { SERVER_ORIGIN: 'https://test.example', initializeServerOrigin: async () => {} }
       if (name === '@/utils/callPreview') return { formatCallPreview: () => '' }
       if (name === '@/utils/businessPreview') return { formatBusinessPreview: x => x }
@@ -220,9 +221,10 @@ test('websocket bursts save to disk before reconciliation and reconnect catches 
   const s = setup(), host = new EventTarget(), page = new EventTarget(), timers = new Map()
   const ctx = await s.api.localContext()
   await s.api.writeLocalMeta(ctx, 'since', 'baseline')
-  await s.api.writeLocalMeta(ctx, 'cursor', '0')
+  await s.api.writeLocalMeta(ctx, 'cursor', '500')
+  await s.api.saveLocalMessage(message('stale-burn-cache', { msgType: 1 }))
   const network = { onLine: true }
-  let socket, connected, token = 0, pulls = 0, journal = []
+  let socket, connected, token = 0, pulls = 0, journal = [{ kind: 'delete', conversationId: 'c', msgId: 'stale-burn-cache' }]
   const sync = {}
   vm.runInNewContext(ts.transpile(fs.readFileSync(new URL('../src/localMessages/sync.ts', import.meta.url), 'utf8'),
     { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }), {
@@ -233,8 +235,9 @@ test('websocket bursts save to disk before reconciliation and reconnect catches 
       if (name === 'vue') return { shallowRef: value => ({ value }) }
       if (name === '@/utils/messageTime') return messageTime
       if (name === './repository') return s.api
-      if (name === '@/api/http') return { default: { async get(url) {
+      if (name === '@/api/http') return { default: { async get(url, options) {
         assert.equal(url, '/v1/local-sync')
+        if (!pulls) { assert.equal(options.params.cursor, '0'); assert.equal(options.params.since, 'baseline') }
         pulls++
         return { data: { data: { cursor: String(pulls), hasMore: false, changes: journal,
           conversations: [], removedConversations: [], readThrough: {} } } }
@@ -245,7 +248,7 @@ test('websocket bursts save to disk before reconciliation and reconnect catches 
         onWsMessage(fn) { socket = fn; return () => {} }, onWsConnectionChange(fn) { connected = fn; return () => {} },
         isWsAuthed: () => true,
       }
-      if (name === './database') return {}
+      if (name === './database') return { documentRow: (key, value) => ({ key, cid: '', at: 0, body: JSON.stringify(value), unread: 0, expires: 0, client: '', sender: '' }) }
       throw Error(name)
     },
   })
@@ -257,6 +260,8 @@ test('websocket bursts save to disk before reconciliation and reconnect catches 
   sync.startLocalMessageSync('a')
   await settle()
   assert.equal(pulls, 1)
+  assert.equal(await s.api.localMessage('c', 'stale-burn-cache'), null)
+  journal = []
   for (let i = 0; i < 100; i++) socket({ cmd: 'PUSH_MSG', ...message(String(i)) })
   await settle()
   assert.equal((await s.api.localMessages('c', { limit: 101 })).length, 100)
@@ -275,6 +280,23 @@ test('websocket bursts save to disk before reconciliation and reconnect catches 
   assert.equal(pulls, 3)
   assert.equal((await s.api.localMessages('c', { limit: 105 })).length, 101)
   assert.equal(await s.api.localUnreadTotal(), 101)
+  const now = Date.now(); s.setNow(now)
+  socket({ cmd: 'BURN_STARTED', conversationId: 'c', msgId: '0', burnExpiresAt: new Date(now + 1000).toISOString() })
+  await settle()
+  assert.ok((await s.api.localMessage('c', '0')).burnExpiresAt)
+  socket({ cmd: 'BURN_EXPIRED', conversationId: 'c', msgId: '1' })
+  await settle()
+  assert.equal(await s.api.localMessage('c', '1'), null)
+  sync.startLocalMessageSync('')
+  s.setNow(now + 1001)
+  assert.equal((await s.reload().localMessages('c', { limit: 105 })).length, 99)
+  // No extra message or journal pull is needed to process a remote bilateral deletion.
+  sync.startLocalMessageSync('a'); await settle()
+  socket({ cmd: 'MESSAGE_DELETED', conversationId: 'c', msgIds: ['2', '3'] })
+  await settle()
+  assert.equal(await s.api.localMessage('c', '2'), null)
+  assert.equal(await s.api.localMessage('c', '3'), null)
+  assert.ok(s.events.some(e => e.type === 'pulse:local-messages-changed' && e.detail.messageConversationIds?.includes('c')))
   sync.startLocalMessageSync('')
 })
 
@@ -310,3 +332,58 @@ test('a clearing response uses its captured SQLite database after switching acco
   assert.equal((await s.api.localMessages('c'))[0].id,'b-history')
   s.switch('a');assert.equal((await s.api.localMessages('c')).length,0)
 })
+
+
+for (const web of [false, true]) {
+  const store = web ? 'IndexedDB' : 'SQLite'
+  test(`${store}: read image, video and file stay destroyed on both accounts after restart`, async () => {
+    const s = setup(false, web), start = Date.parse('2026-11-25T12:00:00Z')
+    s.setNow(start)
+    for (const user of ['a', 'b']) {
+      s.switch(user)
+      const ctx = await s.api.localContext()
+      for (const [id, msgType] of [['image', 1], ['video', 2], ['file', 2]]) {
+        await s.api.saveLocalMessage(message(id, { msgType, burnAfterRead: true, clientMsgId: id, fromUserId: 'a' }))
+        await s.api.applyBurnState('c', id, { burnReadAt: new Date(start).toISOString(), burnExpiresAt: new Date(start + 5000).toISOString() }, ctx)
+        // A late sender ACK / stale full-history response carries no retention fields.
+        await s.api.saveLocalMessage(message(id, { msgType, clientMsgId: id, fromUserId: 'a' }))
+      }
+      assert.equal((await s.api.localMessages('c')).length, 3)
+    }
+    s.setNow(start + 6000)
+    const restarted = s.reload()
+    for (const user of ['a', 'b']) {
+      s.switch(user)
+      assert.equal((await restarted.localMessages('c')).length, 0)
+      assert.equal(await restarted.localUnreadTotal(), 0)
+      assert.equal((await restarted.localConversations())[0].preview, '')
+    }
+  })
+  test(`${store}: an early burn event survives restart and binds to a late attachment`, async () => {
+    const s = setup(false, web), now = Date.now(); s.setNow(now)
+    await s.api.applyBurnState('c', 'late', { burnExpiresAt: new Date(now + 1000).toISOString() })
+    const api = s.reload()
+    await api.saveLocalMessage(message('late', { msgType: 1 }))
+    assert.ok((await api.localMessage('c', 'late')).burnAfterRead)
+    s.setNow(now + 1001)
+    assert.equal((await s.reload().localMessages('c')).length, 0)
+  })
+  test(`${store}: destruction before message delivery blocks stale sync and upload confirmations`, async () => {
+    const s = setup(false, web)
+    await s.api.applyBurnState('c', 'gone', { expired: true })
+    const api = s.reload(), ctx = await api.localContext()
+    await api.applyLocalChanges(ctx, [{ kind: 'message', conversationId: 'c', message: message('gone', { msgType: 2 }) }], [], { onlyNewMessages: true })
+    assert.equal((await api.localMessages('c')).length, 0)
+    assert.ok(s.events.some(e => e.type === 'pulse:attachment-invalidate' && e.detail.ids.includes('gone')))
+  })
+  test(`${store}: stale pushes cannot extend destruction or erase an earlier auto-delete time`, async () => {
+    const s = setup(false, web), now = Date.now(); s.setNow(now)
+    const earlier = new Date(now + 1000).toISOString(), later = new Date(now + 10000).toISOString()
+    await s.api.saveLocalMessage(message('m', { burnAfterRead: true, burnExpiresAt: earlier, autoDeleteExpiresAt: earlier }))
+    await s.api.applyBurnState('c', 'm', { burnExpiresAt: later })
+    await s.api.applyLocalChanges(await s.api.localContext(), [{ kind: 'message', conversationId: 'c', message: message('m', { burnExpiresAt: later }) }], [], { onlyNewMessages: true })
+    const saved = await s.api.localMessage('c', 'm')
+    assert.equal(saved.burnExpiresAt, earlier); assert.equal(saved.autoDeleteExpiresAt, earlier)
+    s.setNow(now + 1001); assert.equal((await s.reload().localMessages('c')).length, 0)
+  })
+}

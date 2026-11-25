@@ -99,3 +99,19 @@ test('clearing an upload during its delivery suppresses its late acknowledgement
   assert.equal(await sending,null)
   assert.equal(s.mergeAttachmentMessages([],'owner','A').length,0)
 })
+
+
+test('burn countdown updates cached attachment handoff and a late send completion',()=>{
+  const s=setup(),expires=new Date(Date.now()-1000).toISOString()
+  s.attachmentUploads.upload_test.identity={server:'one',userId:'owner',generation:0}
+  s.window.dispatchEvent(new CustomEvent('pulse:attachment-invalidate',{detail:{server:'one',userId:'owner',ids:['server-burn','upload_test'],persisted:true,retention:{burnAfterRead:true,burnExpiresAt:expires}}}))
+  assert.equal(s.completeAttachmentUpload('upload_test',{...s.message,id:'server-burn'}),false)
+  assert.equal(s.mergeAttachmentMessages([],'owner','A','one').length,0)
+})
+test('a burn event cannot change the same attachment identity on another server',()=>{
+  const s=setup()
+  s.attachmentUploads.upload_test.identity={server:'two',userId:'owner',generation:0}
+  s.window.dispatchEvent(new CustomEvent('pulse:attachment-invalidate',{detail:{server:'one',userId:'owner',ids:['server-burn','upload_test'],persisted:true,retention:{burnAfterRead:true,burnExpiresAt:'2020-01-01T00:00:00Z'}}}))
+  assert.equal(s.completeAttachmentUpload('upload_test',{...s.message,id:'server-burn'}),true)
+  assert.equal(s.mergeAttachmentMessages([],'owner','A','two').length,1)
+})

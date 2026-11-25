@@ -795,6 +795,7 @@ public class SocialService {
                         .toList()
                 : List.of(userId);
         OffsetDateTime now = OffsetDateTime.now();
+        java.util.Set<String> deletedIds = new java.util.LinkedHashSet<>();
         for (String raw : msgIds) {
             if (!StringUtils.hasText(raw)) continue;
             String msgId = raw.trim();
@@ -802,6 +803,7 @@ public class SocialService {
                     .eq(ImMessage::getConversationId, conversationId)
                     .eq(ImMessage::getMsgId, msgId));
             if (messageCount == null || messageCount == 0) continue;
+            deletedIds.add(msgId);
             for (Long targetUserId : targetUserIds) {
                 Long exists = messageHideMapper.selectCount(new LambdaQueryWrapper<ImMessageHide>()
                         .eq(ImMessageHide::getUserId, targetUserId)
@@ -814,6 +816,20 @@ public class SocialService {
                 hide.setCreatedAt(now);
                 messageHideMapper.insert(hide);
             }
+        }
+        if (!deletedIds.isEmpty()) {
+            Runnable publish = () -> {
+                for (Long target : targetUserIds) {
+                    try {
+                        redis.convertAndSend(RedisKeys.IM_PUSH_CHANNEL, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
+                                Map.of("event", "message_deleted", "toUserId", target, "conversationId", conversationId, "msgIds", List.copyOf(deletedIds))));
+                    } catch (Exception e) { log.warn("Message deletion notification deferred to local sync: {}", e.getClass().getSimpleName()); }
+                }
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() { @Override public void afterCommit() { publish.run(); } });
+            } else publish.run();
         }
     }
 

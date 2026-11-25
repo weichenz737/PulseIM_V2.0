@@ -1,4 +1,4 @@
-import { localContext, markLocalUnread } from '@/localMessages/repository'
+import { localContext, markLocalUnread, applyBurnState } from '@/localMessages/repository'
 import { accountIdentity } from '@/im/accountIdentity'
 import { currentLocalUser, localConversations, rememberLocalConversation, setLocalConversationPin, markLocalRead, hideLocalConversation, clearLocalConversation } from '@/localMessages/repository'
 import http, { getToken, type ApiResult } from './http'
@@ -192,7 +192,8 @@ export async function markConversationRead(
   burnStarted?: Array<{ msgId: string; burnReadAt: string; burnExpiresAt: string }>
 }> {
   if (!conversationId || conversationId.startsWith('tmp_')) return {}
-  const owner = currentLocalUser()
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
+  const owner = identity.userId
   const body =
     lastReadMsgId && !lastReadMsgId.startsWith('tmp_') && !lastReadMsgId.startsWith('local_')
       ? { lastReadMsgId }
@@ -204,9 +205,10 @@ export async function markConversationRead(
     burnStarted?: Array<{ msgId: string; burnReadAt: string; burnExpiresAt: string }>
   }>>(
     `/v1/conversations/${conversationId}/read`,
-    body,
+    body, { pulseIdentity: identity },
   )
-  if (owner && currentLocalUser() === owner) await markLocalRead(conversationId, data.data.lastReadSendTime || Date.now())
+  for (const state of data.data?.burnStarted || []) await applyBurnState(conversationId, state.msgId, state, ctx)
+  if (owner && currentLocalUser() === owner) await markLocalRead(conversationId, data.data.lastReadSendTime || Date.now(), ctx)
   return data.data || {}
 }
 
@@ -1170,9 +1172,11 @@ export async function viewBurnMedia(
   conversationId: string,
   msgId: string,
 ): Promise<BurnMediaView> {
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
   const { data } = await http.post<ApiResult<BurnMediaView>>(
-    `/v1/conversations/${conversationId}/messages/${msgId}/burn-view`,
+    `/v1/conversations/${conversationId}/messages/${msgId}/burn-view`, {}, { pulseIdentity: identity },
   )
+  await applyBurnState(conversationId, msgId, data.data, ctx)
   return data.data
 }
 

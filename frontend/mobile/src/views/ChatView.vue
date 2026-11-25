@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { accountIdentity } from '@/im/accountIdentity'
-import { localMessageMap, markLocalRead, setReadingConversation, localContext, readLocalMeta, type LocalMessageChangeDetail } from '@/localMessages/repository'
+import { localMessageMap, deleteLocalMessages, markLocalRead, setReadingConversation, localContext, readLocalMeta, type LocalMessageChangeDetail } from '@/localMessages/repository'
 import { rememberConversationFromServer, restoreOlderServerMessages } from '@/localMessages/sync'
 import { chatTimeLabels, messageTimeMs } from '@/utils/messageTime'
 import { useLocalDay } from '@/composables/useLocalDay'
@@ -1488,6 +1488,9 @@ function removeExpiredBurnMessages() {
     showMsgSheet.value = false
   }
   if (replyTarget.value && expiredIds.has(replyTarget.value.id)) replyTarget.value = null
+  if (imagePreviewMsg.value && expiredIds.has(imagePreviewMsg.value.id)) closeImagePreview()
+  if (videoPlayerMsg && expiredIds.has(videoPlayerMsg.id)) closeVideoPlayer()
+  void localContext(myUserId.value).then(ctx => deleteLocalMessages([...expiredIds], ctx)).catch(() => {})
 }
 
 function tickBurnMessages() {
@@ -1519,6 +1522,7 @@ function removeBurnMessageById(msgId: string) {
   }
   if (replyTarget.value?.id === msgId) replyTarget.value = null
   if (imagePreviewMsg.value?.id === msgId) closeImagePreview()
+  if (videoPlayerMsg?.id === msgId) closeVideoPlayer()
 }
 
 function blockBurnExport(msg?: ChatMessage | null): boolean {

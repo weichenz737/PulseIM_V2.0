@@ -62,6 +62,15 @@ public class ImPushService implements MessageListener {
                 return;
             }
 
+            if ("message_deleted".equals(event)) {
+                ObjectNode out = objectMapper.createObjectNode();
+                out.put("cmd", "MESSAGE_DELETED");
+                out.put("conversationId", node.path("conversationId").asText());
+                out.set("msgIds", node.path("msgIds").deepCopy());
+                writeText(targets, objectMapper.writeValueAsString(out));
+                return;
+            }
+
             if ("burn_started".equals(event) || "burn_expired".equals(event)) {
                 ObjectNode out = objectMapper.createObjectNode();
                 out.put("cmd", "burn_expired".equals(event) ? "BURN_EXPIRED" : "BURN_STARTED");

@@ -102,7 +102,8 @@ public class BurnAfterReadService {
                       AND m.msg_type <> 1
                       AND NOT (
                           m.msg_type = 2
-                          AND COALESCE(m.content, '') ~* '"contentType"\\s*:\\s*"video/'
+                          AND (EXISTS (SELECT 1 FROM im_file f WHERE f.file_id = m.file_id AND LOWER(f.content_type) LIKE 'video/%')
+                               OR COALESCE(m.content, '') ~* '"contentType"\\s*:\\s*"video/')
                       )
                       AND m.send_time <= target.send_time
                     RETURNING m.msg_id, m.burn_seconds, m.burn_read_at, m.burn_expires_at
@@ -154,7 +155,8 @@ public class BurnAfterReadService {
                       m.msg_type = 1
                       OR (
                           m.msg_type = 2
-                          AND COALESCE(m.content, '') ~* '"contentType"\\s*:\\s*"video/'
+                          AND (EXISTS (SELECT 1 FROM im_file f WHERE f.file_id = m.file_id AND LOWER(f.content_type) LIKE 'video/%')
+                               OR COALESCE(m.content, '') ~* '"contentType"\\s*:\\s*"video/')
                       )
                   )
                 RETURNING m.msg_id, m.burn_seconds, m.burn_read_at, m.burn_expires_at
@@ -264,6 +266,15 @@ public class BurnAfterReadService {
     }
 
     private void publishBurnEvent(String event, Long conversationId, String msgId, OffsetDateTime expiresAt) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { publishCommittedBurnEvent(event, conversationId, msgId, expiresAt); }
+                    });
+        } else publishCommittedBurnEvent(event, conversationId, msgId, expiresAt);
+    }
+
+    private void publishCommittedBurnEvent(String event, Long conversationId, String msgId, OffsetDateTime expiresAt) {
         List<Long> members = jdbcTemplate.query(
                 "SELECT user_id FROM im_conversation_member WHERE conversation_id = ?",
                 (rs, rowNum) -> rs.getLong(1), conversationId);

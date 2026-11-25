@@ -4,7 +4,7 @@ import http, { type ApiResult } from '@/api/http'
 import { mapMessage, type BackendMessageVO, type ChatMessage } from '@/api/message'
 import { mapItem, type BackendConversationVO } from '@/api/conversation'
 import { onWsMessage, onWsConnectionChange, isWsAuthed } from '@/im/ws'
-import { applyLocalChanges, currentLocalUser, localContext, readLocalMeta, rememberLocalConversation, type LocalContext } from './repository'
+import { applyLocalChanges, applyBurnState, currentLocalUser, localContext, readLocalMeta, rememberLocalConversation, type LocalContext } from './repository'
 import { documentRow } from './database'
 export const localMessageSyncState = shallowRef({ userId: '', status: 'idle' as 'idle' | 'syncing' | 'ready' | 'error', error: '' })
 interface ServerChange { seq: string; kind: string; conversationId: string; msgId?: string; message?: BackendMessageVO; historical: boolean }
@@ -33,6 +33,11 @@ async function ensureBaseline(s: Session): Promise<LocalContext> {
         { table: 'meta', put: documentRow('cursor', data.data.cursor) },
       ])
       window.dispatchEvent(new CustomEvent('pulse:local-sync-ready', { detail: { userId: s.userId } }))
+    }
+    // Replay the retained journal once to repair caches written before burn events were persisted.
+    if (!await readLocalMeta<boolean>(ctx, 'burn-retention-replayed-v1')) {
+      await ctx.db.write([{ table: 'meta', put: documentRow('cursor', '0') },
+        { table: 'meta', put: documentRow('burn-retention-replayed-v1', true) }])
     }
     return ctx
   })()
@@ -114,11 +119,20 @@ export function startLocalMessageSync(userId: string) {
     if (!current(s) || !payload || typeof payload !== 'object') return
     const raw = payload as Record<string, unknown>
     const cmd = String(raw.cmd || raw.type || '').toUpperCase()
-    if (!['PUSH_MSG', 'MSG', 'MESSAGE', 'RECALL_MSG', 'RECALL', 'BURN_STARTED', 'BURN_EXPIRED', 'READ_RECEIPT', 'MESSAGE_READ'].includes(cmd)) return
+    if (!['PUSH_MSG', 'MSG', 'MESSAGE', 'RECALL_MSG', 'RECALL', 'BURN_STARTED', 'BURN_EXPIRED', 'MESSAGE_DELETED', 'READ_RECEIPT', 'MESSAGE_READ'].includes(cmd)) return
     if (['PUSH_MSG', 'MSG', 'MESSAGE'].includes(cmd) && raw.conversationId && (raw.msgId || raw.id)) {
       const createdAt = new Date(messageTimeMs(raw) || Date.now()).toISOString()
       pendingPushes.push(mapMessage({ ...raw, id: raw.msgId || raw.id, createdAt } as unknown as BackendMessageVO, s.userId))
       void persistPushes()
+    }
+    if (cmd === 'MESSAGE_DELETED' && raw.conversationId && Array.isArray(raw.msgIds)) {
+      const changes = raw.msgIds.map(id => ({ kind: 'delete', conversationId: String(raw.conversationId), msgId: String(id) }))
+      void localContext(s.userId).then(ctx => applyLocalChanges(ctx, changes)).catch(() => { if (current(s)) later(s, 100) })
+    }
+    if (cmd === 'BURN_STARTED' || cmd === 'BURN_EXPIRED') {
+      void localContext(s.userId).then(ctx => applyBurnState(String(raw.conversationId || ''), String(raw.msgId || raw.id || ''), {
+        burnExpiresAt: raw.burnExpiresAt != null ? String(raw.burnExpiresAt) : undefined, expired: cmd === 'BURN_EXPIRED',
+      }, ctx)).catch(() => { if (current(s)) later(s, 100) })
     }
     scheduleSync()
   }

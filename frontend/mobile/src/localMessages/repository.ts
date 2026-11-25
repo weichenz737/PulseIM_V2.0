@@ -8,7 +8,7 @@ import { compareConversationOrder } from '@/utils/conversationOrder'
 import { isNativeApp } from '@/native/platform'
 import { MessageDatabase, type ConversationSummary, documentRow, type MessageQuery, type Operation, type Row } from './database'
 export interface LocalContext { userId: string; server: string; db: MessageDatabase; tail: Promise<unknown> }
-export interface LocalChange { kind: string; conversationId: string; msgId?: string; message?: ChatMessage; historical?: boolean }
+export interface LocalChange { kind: string; conversationId: string; msgId?: string; message?: ChatMessage; historical?: boolean; burnReadAt?: string; burnExpiresAt?: string }
 const contexts = new Map<string, Promise<LocalContext>>()
 let readingConversation = ''
 export function currentLocalUser(): string {
@@ -73,6 +73,17 @@ export async function setLocalConversationPin(cid: string, pinned: boolean, unpi
     localChanged(ctx, [cid], [])
   })
 }
+// Retention only moves towards destruction. Late ACKs and stale history must not erase a countdown.
+function mergeRetention(...values: Array<Partial<ChatMessage> | undefined>): Partial<ChatMessage> {
+  const earliest = (key: 'burnReadAt' | 'burnExpiresAt' | 'autoDeleteExpiresAt') => values.map(v => v?.[key]).filter((v): v is string => !!v && Number.isFinite(Date.parse(v))).sort((a, b) => Date.parse(a) - Date.parse(b))[0]
+  return { burnAfterRead: values.some(v => v?.burnAfterRead), burnSeconds: values.find(v => v?.burnSeconds != null)?.burnSeconds,
+    burnReadAt: earliest('burnReadAt'), burnExpiresAt: earliest('burnExpiresAt'), autoDeleteExpiresAt: earliest('autoDeleteExpiresAt') }
+}
+export async function applyBurnState(conversationId: string, msgId: string, state: { burnReadAt?: string; burnExpiresAt?: string; expired?: boolean }, boundContext?: LocalContext) {
+  if (!conversationId || !msgId) return
+  const ctx = boundContext || await localContext()
+  await applyLocalChanges(ctx, [{ kind: state.expired ? 'delete' : 'burn', conversationId, msgId, ...state }])
+}
 function messageRow(message: ChatMessage, unread: number): Row {
   const deadlines = [message.burnExpiresAt, message.autoDeleteExpiresAt].map(x => x ? Date.parse(x) : 0).filter(x => x > 0)
   return { ...documentRow(message.id, message, message.conversationId, Date.parse(message.createdAt || '') || Date.now()),
@@ -85,7 +96,10 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
     const messageIds = changes.map(x => x.message?.id || x.msgId || '').filter(Boolean)
     const existing = new Map((await ctx.db.getMany('message', [...new Set(messageIds)])).map(row => [row.key, row]))
     const ids = [...new Set([...changes.map(x => x.conversationId), ...metadata.map(x => x.id), ...(options.removed || [])])]
-    const tombstoneKeys = changes.flatMap(change => change.message ? [`deleted:${change.message.id}`, `deleted-client:${change.message.fromUserId}:${change.message.clientMsgId || ''}`, `cleared:${change.conversationId}`] : [])
+    const tombstoneKeys = changes.flatMap(change => {
+      const id = change.message?.id || change.msgId || ''
+      return [`burn:${id}`, `deleted:${id}`, ...(change.message ? [`deleted-client:${change.message.fromUserId}:${change.message.clientMsgId || ''}`, `cleared:${change.conversationId}`] : [])]
+    })
     const tombstones = new Map((await ctx.db.getMany('meta', [...new Set(tombstoneKeys)])).map(row => [row.key, row]))
     const conversations = new Map((await ctx.db.getMany('conversation', ids)).map(row => [row.key, JSON.parse(row.body) as ConversationItem & { visible?: boolean }]))
     const operations: Operation[] = []
@@ -99,17 +113,41 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
         conversations.delete(change.conversationId)
       } else if (change.kind === 'delete' && change.msgId) {
         const deleted = existing.get(change.msgId)
-        operations.push({ table: 'meta', put: documentRow(`deleted:${change.msgId}`, true) })
+        const marker = documentRow(`deleted:${change.msgId}`, true)
+        tombstones.set(marker.key, marker)
+        operations.push({ table: 'meta', put: marker })
         if (deleted?.client) operations.push({ table: 'meta', put: documentRow(`deleted-client:${deleted.sender}:${deleted.client}`, true) })
         attachmentInvalidation(ctx, { ids: [change.msgId, deleted?.client || ''] })
         messageChanges.add(change.conversationId)
         operations.push({ table: 'message', remove: change.msgId }); existing.delete(change.msgId)
+      } else if (change.kind === 'burn' && change.msgId && change.burnExpiresAt) {
+        const key = `burn:${change.msgId}`
+        const previous = tombstones.get(key)
+        const state = mergeRetention({ burnAfterRead: true, burnReadAt: change.burnReadAt, burnExpiresAt: change.burnExpiresAt }, previous && JSON.parse(previous.body))
+        const marker = documentRow(key, state)
+        tombstones.set(key, marker); operations.push({ table: 'meta', put: marker })
+        const old = existing.get(change.msgId)
+        if (old && old.cid === change.conversationId) {
+          const saved = JSON.parse(old.body) as ChatMessage
+          const message = { ...saved, ...mergeRetention(saved, state) }
+          operations.push({ table: 'message', put: messageRow(message, old.unread) })
+          existing.set(message.id, messageRow(message, old.unread))
+          messageChanges.add(change.conversationId)
+          attachmentInvalidation(ctx, { ids: [message.id, message.clientMsgId || ''], persisted: true, retention: mergeRetention(message) })
+        }
       } else if (change.message) {
-        const message = change.message, old = existing.get(message.id)
+        const old = existing.get(change.message.id)
+        const burn = tombstones.get(`burn:${change.message.id}`)
+        const message = { ...change.message, ...mergeRetention(change.message, old && JSON.parse(old.body), burn && JSON.parse(burn.body)) }
         const cleared = tombstones.get(`cleared:${change.conversationId}`)
         if (tombstones.has(`deleted:${message.id}`) || (message.clientMsgId && tombstones.has(`deleted-client:${message.fromUserId}:${message.clientMsgId}`)) ||
             (cleared && Date.parse(message.createdAt || '') <= cleared.at)) continue
-        if (options.onlyNewMessages && old) continue
+        if (options.onlyNewMessages && old) {
+          const confirmed = JSON.parse(old.body) as ChatMessage
+          const retention = mergeRetention(message, confirmed)
+          if (JSON.stringify(retention) === JSON.stringify(mergeRetention(confirmed))) continue
+          Object.assign(message, confirmed, retention)
+        }
         if (change.historical && !old && !options.restored) continue
         const readThrough = Date.parse(options.readThrough?.[message.conversationId] || '') || 0
         const at = Date.parse(message.createdAt || '') || Date.now()
@@ -120,6 +158,7 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
         if (contentChanged) messageChanges.add(message.conversationId)
         if (contentChanged || old?.unread !== row.unread) operations.push({ table: 'message', put: row })
         existing.set(message.id, row)
+        if (message.burnExpiresAt || message.autoDeleteExpiresAt) attachmentInvalidation(ctx, { ids: [message.id, message.clientMsgId || ''], persisted: true, retention: mergeRetention(message) })
         activate.add(message.conversationId)
       } else if (change.kind === 'join') activate.add(change.conversationId)
     }
@@ -163,7 +202,7 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
     if (changedIds.size) localChanged(ctx, [...changedIds], [...messageChanges])
   })
 }
-function attachmentInvalidation(ctx: LocalContext, detail: { conversationId?: string; ids?: string[]; persisted?: boolean }) {
+function attachmentInvalidation(ctx: LocalContext, detail: { conversationId?: string; ids?: string[]; persisted?: boolean; retention?: Partial<ChatMessage> }) {
   window.dispatchEvent(new CustomEvent('pulse:attachment-invalidate', { detail: { userId: ctx.userId, server: ctx.server, ...detail } }))
   if (!detail.persisted && detail.ids) window.dispatchEvent(new CustomEvent('pulse:outbox-cancel', { detail: { userId: ctx.userId, server: ctx.server, ids: detail.ids } }))
 }
