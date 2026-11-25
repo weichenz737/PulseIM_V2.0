@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { startCallRecovery } from '@/im/callRecovery'
+import { accountIdentity, sameAccount, type AccountIdentity } from '@/im/accountIdentity'
+import { clearCallNotification } from '@/native/callNotification'
+import { showToast } from 'vant'
 import { localUnreadTotal } from '@/localMessages/repository'
 import { startLocalMessageSync } from '@/localMessages/sync'
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -73,6 +77,24 @@ watch(() => userStore.isLoggedIn ? userStore.userId : '', userId => {
   startLocalMessageSync(userId)
   if (userId) void prefetchCallRingtones()
 }, { immediate: true })
+let stopRecovery: (() => void) | null = null
+let pendingCallAction: { callId: string; group: boolean; actionId: string; identity: AccountIdentity } | null = null
+function applyPendingCallAction() {
+  const action = pendingCallAction
+  if (!action) return
+  pendingCallAction = null
+  if (!sameAccount(action.identity)) { void clearCallNotification(action.callId, action.group); return }
+  const storeId = action.group ? groupCall.callId : voiceCall.callId
+  const incoming = action.group ? groupCall.state === 'incoming' : voiceCall.uiState === 'incoming'
+  if (storeId !== action.callId || !incoming) { void clearCallNotification(action.callId, action.group); showToast('通话已结束'); return }
+  if (action.actionId === CALL_ACTION_ANSWER) {
+    if (action.group) void groupCall.accept()
+    else void voiceCall.acceptIncoming()
+  } else if (action.actionId === CALL_ACTION_REJECT) {
+    if (action.group) groupCall.reject()
+    else voiceCall.rejectIncoming()
+  }
+}
 let sessionEventUnsubscribe: (() => void) | null = null
 let handlingSessionEvent = false
 
@@ -101,6 +123,9 @@ function handleForcedLogout(reason = '') {
 }
 
 function onAuthRevoked(event: Event) {
+  pendingCallAction = null
+  voiceCall.stopBridge()
+  groupCall.stopBridge()
   const detail = (event as CustomEvent<{ reason?: string }>).detail
   handleForcedLogout(String(detail?.reason || 'auth_revoked'))
 }
@@ -352,6 +377,14 @@ function onLocalSyncReady() {
   void syncIosPush(userStore.isLoggedIn ? userStore.userId : '')
 }
 function onAccountSwitched() {
+  const identity = accountIdentity()
+  if (pendingCallAction && pendingCallAction.identity.userId === identity.userId && pendingCallAction.identity.server === identity.server) pendingCallAction.identity = identity
+  else pendingCallAction = null
+  voiceCall.stopBridge()
+  groupCall.stopBridge()
+  voiceCall.startBridge()
+  groupCall.startBridge()
+  window.dispatchEvent(new Event('pulse:call-recover'))
   void onLocalMessagesChanged()
   friendRequest.bump(0)
   discover.clearMomentsBadge()
@@ -381,8 +414,10 @@ function warmCommonRouteChunks() {
 
 async function refreshMyProfile() {
   if (!userStore.isLoggedIn) return
+  const identity = accountIdentity()
   try {
     const me = await fetchUserProfile()
+    if (!sameAccount(identity)) return
     userStore.setUserInfo({
       userId: me.userId,
       pulseId: me.pulseId,
@@ -409,6 +444,8 @@ onMounted(() => {
   discover.startPolling()
   voiceCall.startBridge()
   groupCall.startBridge()
+  stopRecovery = startCallRecovery(raw => { voiceCall.handleSignal(raw); void groupCall.handleSignal(raw) })
+  window.addEventListener('pulse:call-recovery-ready', applyPendingCallAction)
   bindCallRingtoneUnlock()
   warmLocalCallRingtone()
   document.addEventListener('visibilitychange', onVisibilityChange)
@@ -448,20 +485,20 @@ onMounted(() => {
       }
       if (!callId) return
       const group = !!extra.group
-      if ((group ? groupCall.callId : voiceCall.callId) !== callId) return
-      if (actionId === CALL_ACTION_ANSWER) {
-        if (group) void groupCall.accept()
-        else void voiceCall.acceptIncoming()
-      } else if (actionId === CALL_ACTION_REJECT) {
-        if (group) groupCall.reject()
-        else voiceCall.rejectIncoming()
+      const identity = accountIdentity()
+      if ((identity.userId && extra.userId && String(extra.userId) !== identity.userId) || (extra.server && extra.server !== identity.server)) {
+        void clearCallNotification(callId, group)
+        return
       }
+      pendingCallAction = { callId, group, actionId, identity: { ...identity, userId: identity.userId || String(extra.userId || '') } }
+      window.dispatchEvent(new Event('pulse:call-recover'))
     }).catch(() => {})
     void onAppStateChange(async ({ isActive }) => {
       if (isActive) await resumeBackgroundMessaging(userStore.isLoggedIn ? userStore.userId : '')
       else await configureBackgroundMessaging(userStore.isLoggedIn ? userStore.userId : '')
       void syncIosPush(userStore.isLoggedIn ? userStore.userId : '', isActive)
       if (isActive) {
+        window.dispatchEvent(new Event('pulse:call-recover'))
         reportSystemEntry()
         if (userStore.isLoggedIn) {
           void discover.refreshAll()
@@ -492,6 +529,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  stopRecovery?.()
+  window.removeEventListener('pulse:call-recovery-ready', applyPendingCallAction)
   if (commonRouteWarmTimer !== null) window.clearTimeout(commonRouteWarmTimer)
   if (updateCheckTimer !== null) window.clearInterval(updateCheckTimer)
   if (nativeRouteAnimationTimer !== null) window.clearTimeout(nativeRouteAnimationTimer)

@@ -45,7 +45,7 @@ export async function saveWithdrawalAccount(channel: WithdrawalChannel, payload:
     await nativeUploadForm<ApiResult<null>>(`${API_BASE_URL}${path}`, form, token)
   } else await http.post(path, form)
 }
-export async function requestWithdrawalFromAccount(payload: {amount:number;channel:WithdrawalChannel;paymentPassword:string}) {
+export async function requestWithdrawalFromAccount(payload: {clientRequestId:string;amount:number;channel:WithdrawalChannel;paymentPassword:string}) {
   const { data } = await http.post<ApiResult<{requestNo:string}>>('/v1/wallet/withdrawals/from-account', payload)
   return data.data
 }
@@ -85,7 +85,7 @@ export async function fetchWalletOperationsSummary(): Promise<{frozenBalance:num
 export async function fetchQrRecipient(userId: string) {
   const { data } = await http.get<ApiResult<{id:number;nickname:string;pulse_id:string}>>(`/v1/wallet/receive/${userId}`); return data.data
 }
-export async function sendQrTransfer(payload: {receiverId:number;amount:number;remark:string;paymentPassword:string}) {
+export async function sendQrTransfer(payload: {clientRequestId:string;receiverId:number;amount:number;remark:string;paymentPassword:string}) {
   const { data } = await http.post<ApiResult<{tradeNo:string;amount:number}>>('/v1/wallet/qr-transfers', payload)
   notifyWalletChanged()
   return data.data
@@ -93,8 +93,9 @@ export async function sendQrTransfer(payload: {receiverId:number;amount:number;r
 export async function fetchWithdrawals(): Promise<WithdrawalRecord[]> {
   const { data } = await http.get<ApiResult<WithdrawalRecord[]>>('/v1/wallet/withdrawals'); return data.data || []
 }
-export async function requestWithdrawal(payload: {amount:number;channel:string;accountName:string;cardNumber:string;receiptImage:File|null;paymentPassword:string}) {
+export async function requestWithdrawal(payload: {clientRequestId:string;amount:number;channel:string;accountName:string;cardNumber:string;receiptImage:File|null;paymentPassword:string}) {
   const form = new FormData()
+  form.append('clientRequestId', payload.clientRequestId)
   form.append('amount', String(payload.amount)); form.append('channel', payload.channel)
   form.append('accountName', payload.accountName); form.append('cardNumber', payload.cardNumber)
   form.append('paymentPassword', payload.paymentPassword)

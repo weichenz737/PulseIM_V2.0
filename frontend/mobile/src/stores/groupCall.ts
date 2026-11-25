@@ -1,3 +1,6 @@
+import { accountIdentity, sameAccount } from '@/im/accountIdentity'
+import { createCallSignalFilter, invitationRemaining } from '@/im/callRecovery'
+import { callDeviceId, isWsLeaderTab, registerCallValidator, clearCallSignals } from '@/im/ws'
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { showToast } from 'vant'
@@ -52,6 +55,9 @@ function formatGroupCallDuration(sec: number): string {
 }
 
 export const useGroupCallStore = defineStore('groupCall', () => {
+  const acceptVersion = createCallSignalFilter()
+  let incomingTimer: ReturnType<typeof setTimeout> | undefined
+  registerCallValidator(id => id === callId.value && state.value !== 'idle' && isHost)
   const callId = ref('')
   const conversationId = ref('')
   const groupTitle = ref('')
@@ -105,7 +111,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
       next[index] = {
         ...next[index],
         ...normalized,
-        state: nextState || next[index].state,
+        state: next[index].state === 'connected' && nextState !== 'declined' ? 'connected' : nextState || next[index].state,
         stream: next[index].stream,
       }
     }
@@ -214,8 +220,13 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     const id = uid(userId)
     const old = pcs.get(id)
     if (old) return old
+    const requestedCall = callId.value, identity = accountIdentity()
+    const iceServers = await fetchIceServers().catch(() => [{ urls: 'stun:stun.l.google.com:19302' }])
+    if (requestedCall !== callId.value || !sameAccount(identity)) throw new Error('Call ended')
+    const existing = pcs.get(id)
+    if (existing) return existing
     const pc = new RTCPeerConnection({
-      iceServers: await fetchIceServers().catch(() => [{ urls: 'stun:stun.l.google.com:19302' }]),
+      iceServers,
       iceCandidatePoolSize: 2,
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
@@ -223,13 +234,16 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     pcs.set(id, pc)
     localStream.value?.getTracks().forEach((track) => pc.addTrack(track, localStream.value!))
     pc.onicecandidate = (event) => {
+      if (callId.value !== requestedCall || !sameAccount(identity)) return
       if (event.candidate) signal(id, 'CALL_GROUP_ICE', { candidate: event.candidate.toJSON() })
     }
     pc.ontrack = (event) => {
+      if (callId.value !== requestedCall || !sameAccount(identity)) return
       const stream = event.streams[0] || new MediaStream([event.track])
       markPeerConnected(id, stream)
     }
     pc.onconnectionstatechange = () => {
+      if (callId.value !== requestedCall || !sameAccount(identity)) return
       if (pc.connectionState === 'connected') {
         const oldTimer = disconnectTimers.get(id)
         if (oldTimer) clearTimeout(oldTimer)
@@ -302,8 +316,10 @@ export const useGroupCallStore = defineStore('groupCall', () => {
   }) {
     if (visible.value) return showToast('当前正在通话中')
     stopCallRingtone()
+    const identity = accountIdentity()
     const user = useUserStore()
     if (!(await ensureWsReady(user.token))) return showToast('信令未连接，请稍后重试')
+    if (!sameAccount(identity)) return
     callId.value = `gc_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
     isHost = true
     maxParticipantCount = 1
@@ -437,6 +453,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
 
   async function accept() {
     if (state.value !== 'incoming') return
+    clearTimeout(incomingTimer)
     const acceptingId = callId.value
     const inviteUserId = uid(inviter.value?.userId)
     // 已接听：清掉来电通知
@@ -463,9 +480,10 @@ export const useGroupCallStore = defineStore('groupCall', () => {
       await mediaTask
     } catch {
       if (callId.value !== acceptingId) return
-      state.value = 'incoming'
-      alertIncomingGroup()
-      return showToast(isVideo.value ? '无法使用摄像头或麦克风' : '无法使用麦克风')
+      const video = isVideo.value
+      signal(inviteUserId, 'CALL_GROUP_LEAVE', { reason: 'permission_denied' })
+      reset()
+      return showToast(video ? '无法使用摄像头或麦克风' : '无法使用麦克风')
     }
     const user = useUserStore()
     // 采集音视频后部分机型会掐断 WS，这里主动重连再发 JOIN
@@ -694,6 +712,8 @@ export const useGroupCallStore = defineStore('groupCall', () => {
   }
 
   function reset() {
+    clearTimeout(incomingTimer)
+    clearCallSignals(callId.value)
     clearJoinRetry()
     if (waitingForAnswer.value) stopOutgoingTone()
     else if (state.value !== 'idle') stopCallRingtone()
@@ -736,7 +756,18 @@ export const useGroupCallStore = defineStore('groupCall', () => {
 
   async function handle(raw: Record<string, unknown>) {
     const cmd = String(raw.cmd || '')
-    if (!GROUP_CMDS.has(cmd)) return
+    if (!GROUP_CMDS.has(cmd) && !(cmd === 'CALL_STATE' && raw.group)) return
+    if (!acceptVersion(raw)) return
+    if (cmd === 'CALL_STATE') {
+      if (String(raw.callId) !== callId.value) return
+      const st = String(raw.state || '')
+      if (['ended', 'expired', 'left'].includes(st) || (st === 'accepted' && raw.deviceId !== callDeviceId())) {
+        void clearCallNotification(callId.value, true)
+        showToast(st === 'accepted' ? '已在其他设备接听' : '群通话邀请已结束')
+        reset()
+      }
+      return
+    }
     const from = uid(raw.fromUserId)
     const sid = String(raw.callId || '')
     if (!from || from === me()) return
@@ -756,6 +787,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
       }
     }
     if (cmd === 'CALL_GROUP_INVITE') {
+      if (!isWsLeaderTab() || invitationRemaining(raw) <= 0) return
       if (visible.value && sid !== callId.value) {
         sendCallSignal({ cmd: 'CALL_GROUP_LEAVE' as never, callId: sid, toUserId: from, reason: 'busy' })
         return
@@ -789,6 +821,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
           if (id && id !== me()) upsert({ ...m, userId: id })
         })
         upsert(inviter.value, 'ringing')
+        incomingTimer = setTimeout(() => { if (callId.value === sid && state.value === 'incoming') reject() }, invitationRemaining(raw))
         state.value = 'incoming'
         alertIncomingGroup()
       }
@@ -853,7 +886,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
       const answer = await pc.createAnswer()
       await pc.setLocalDescription(answer)
       signal(from, 'CALL_GROUP_ANSWER', { sdp: answer.sdp })
-      patchParticipant(from, { state: 'connecting' })
+      if (participants.value.find(p => uid(p.userId) === from)?.state !== 'connected') patchParticipant(from, { state: 'connecting' })
     } else if (cmd === 'CALL_GROUP_ANSWER') {
       const pc = await pcFor(from)
       if (pc.signalingState !== 'have-local-offer') return
@@ -950,7 +983,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
   return {
     callId, conversationId, groupTitle, mediaType, state, participants, availableMembers,
     localStream, muted, cameraOn, elapsedSec, inviter, visible, isVideo, connectedCount, waitingForAnswer,
-    startBridge, stopBridge, startGroupCall, inviteMembers, accept, reject, leave,
+    startBridge, stopBridge, handleSignal: handle, startGroupCall, inviteMembers, accept, reject, leave,
     toggleMute, toggleCamera,
   }
 })

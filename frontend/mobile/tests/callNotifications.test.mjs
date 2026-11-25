@@ -11,6 +11,7 @@ function setup(permission = async () => true) {
   const posted = [], cleared = [], channels = []
   const settings = { callNotify: true, callQuick: true }
   const context = { exports: {}, require(name) {
+    if (name === '@/im/accountIdentity') return { accountIdentity: () => ({ userId: 'user-a', server: 'https://a.example' }), sameAccount: () => true }
     if (name === '@capacitor/core') return { registerPlugin: () => ({ postCall: async alert => posted.push(alert) }) }
     if (name === '@/utils/callRingtone') return { incomingRingtoneKey: async () => 'receiver-tone' }
     if (name === './platform') return { isAndroid: true, isNativeApp: true }
@@ -46,6 +47,8 @@ test('incoming and missed group calls share one notification, with actions only 
   assert.deepEqual(s.channels, ['pulse_calls'])
   assert.equal(s.posted.length, 2)
   assert.deepEqual(s.posted.map(n => n.incoming), [true, false])
+  assert.equal(s.posted[0].extra.userId, 'user-a')
+  assert.equal(s.posted[0].extra.server, 'https://a.example')
   assert.equal(s.posted[0].ringtoneKey, 'receiver-tone')
   assert.equal(s.posted[1].ringtoneKey, undefined)
   assert.equal(s.posted[0].actionTypeId, s.api.CALL_QUICK_ACTION_TYPE)

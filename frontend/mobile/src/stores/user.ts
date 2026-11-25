@@ -170,16 +170,7 @@ export const useUserStore = defineStore('user', () => {
       // 交给头像组件显示昵称首字母。
       avatar.value = next
     }
-    if (nextToken) {
-      token.value = nextToken
-      // 资料字段先于事件更新，避免新增账号时把旧账号的 Token 覆盖掉。
-      setToken(nextToken)
-      connectWs(nextToken)
-      if (previousUserId && previousUserId !== userId.value) {
-        const savedAccount = listSavedAccounts().find((account) => account.userId === userId.value)
-        resetAccountScopedState(savedAccount?.unreadCount ?? 0)
-      }
-    }
+    if (nextToken) token.value = nextToken
 
     if (userId.value) {
       const persistAvatar =
@@ -194,6 +185,16 @@ export const useUserStore = defineStore('user', () => {
         signature: signature.value || undefined,
       })
       persistCurrentAccount()
+    }
+    if (nextToken) {
+      token.value = nextToken
+      // 资料字段先于事件更新，避免新增账号时把旧账号的 Token 覆盖掉。
+      setToken(nextToken)
+      connectWs(nextToken)
+      if (previousUserId && previousUserId !== userId.value) {
+        const savedAccount = listSavedAccounts().find((account) => account.userId === userId.value)
+        resetAccountScopedState(savedAccount?.unreadCount ?? 0)
+      }
     }
   }
 
@@ -260,6 +261,7 @@ export const useUserStore = defineStore('user', () => {
     clearProfile()
     clearDeviceId()
     clearChatDrafts()
+    resetAccountScopedState()
   }
 
   function clearLocalSession() {
@@ -278,6 +280,7 @@ export const useUserStore = defineStore('user', () => {
     clearProfile()
     clearDeviceId()
     clearChatDrafts()
+    resetAccountScopedState()
   }
 
   function prepareForAccountLogin() {

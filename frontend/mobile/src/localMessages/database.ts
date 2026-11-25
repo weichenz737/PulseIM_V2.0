@@ -6,6 +6,10 @@ export type Operation = { table: Table; put: Row } | { table: Table; remove: str
 const tables: Table[] = ['message', 'conversation', 'meta']
 const aliveSql = '(expires=0 OR expires>?)'
 export interface ConversationSummary { body: string; latest_body?: string; latest_expires?: number; unread_expires?: number; unread_count: number }
+interface WebSummary extends ConversationSummary { cid: string; nextExpiry: number }
+function walk(request: IDBRequest<IDBCursorWithValue | null>, visit: (row: IDBCursorWithValue) => void) {
+  return new Promise<void>((yes, no) => { request.onerror = () => no(request.error); request.onsuccess = () => { const row = request.result; if (!row) return yes(); visit(row); row.continue() } })
+}
 export interface MessageQuery { before?: number; beforeId?: string; after?: number; afterId?: string; limit?: number }
 const requests = <T>(r: IDBRequest<T>) => new Promise<T>((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = () => no(r.error) })
 const complete = (tx: IDBTransaction) => new Promise<void>((yes, no) => { tx.oncomplete = () => yes(); tx.onabort = () => no(tx.error || new Error('本地记录保存失败')); tx.onerror = () => no(tx.error) })
@@ -25,9 +29,10 @@ export class MessageDatabase {
         CREATE INDEX IF NOT EXISTS idx_message_client ON message(cid,sender,client);`, transaction: true })
       return new MessageDatabase(name, null)
     }
-    const open = indexedDB.open(name, 1)
+    const open = indexedDB.open(name, 2)
     open.onupgradeneeded = () => {
       for (const table of tables) {
+        if (open.result.objectStoreNames.contains(table)) continue
         const store = open.result.createObjectStore(table, { keyPath: 'key' })
         if (table === 'message') {
           store.createIndex('page', ['cid', 'at', 'key'])
@@ -35,6 +40,9 @@ export class MessageDatabase {
           store.createIndex('cid', 'cid')
         }
       }
+      const messages = open.transaction!.objectStore('message')
+      if (!messages.indexNames.contains('unreadExpiry')) messages.createIndex('unreadExpiry', ['cid', 'unread', 'expires'])
+      if (!open.result.objectStoreNames.contains('summary')) open.result.createObjectStore('summary', { keyPath: 'cid' })
     }
     return new MessageDatabase(name, await requests(open))
   }
@@ -73,7 +81,15 @@ export class MessageDatabase {
        SELECT x.key FROM message x WHERE x.cid=c.key AND (x.expires=0 OR x.expires>?) ORDER BY x.at DESC,x.key DESC LIMIT 1)
       ${ids ? 'WHERE c.key IN (' + ids.map(() => '?').join(',') + ')' : ''}`, values: [now, now, now, ...(ids || [])] })).values?.filter(row => !Object.prototype.hasOwnProperty.call(row, 'ios_columns')) || []
     const conversations = ids ? await this.getMany('conversation', ids) : await this.all('conversation')
-    return Promise.all(conversations.map(async c => ({ body: c.body, latest_body: (await this.messages(c.key, { limit: 1 }))[0]?.body, unread_count: await this.unread(c.key) })))
+    const result: ConversationSummary[] = []
+    for (const conversation of conversations) {
+      const tx = this.web.transaction(['message', 'summary'], 'readwrite'), done = complete(tx)
+      let summary = await requests(tx.objectStore('summary').get(conversation.key)) as WebSummary | undefined
+      if (!summary || (summary.nextExpiry && summary.nextExpiry <= now)) summary = await this.refreshWebSummary(tx, conversation.key, now)
+      result.push({ ...summary, body: conversation.body })
+      await done
+    }
+    return result
   }
   async all(table: Table): Promise<Row[]> {
     if (!this.web) return this.sql(`SELECT * FROM ${table}`)
@@ -155,8 +171,10 @@ export class MessageDatabase {
   }
   async unread(cid: string): Promise<number> {
     if (!this.web) return Number((await this.sql(`SELECT count(*) AS unread FROM message WHERE cid=? AND unread=1 AND ${aliveSql}`, [cid, Date.now()]))[0]?.unread || 0)
-    const rows = await requests<Row[]>(this.web.transaction('message').objectStore('message').index('cid').getAll(cid))
-    return rows.filter(row => row.unread === 1 && (!row.expires || row.expires > Date.now())).length
+    const tx = this.web.transaction(['message', 'summary'], 'readwrite'), done = complete(tx)
+    const summary = await this.refreshWebSummary(tx, cid, Date.now())
+    await done
+    return summary.unread_count
   }
   async write(operations: Operation[]): Promise<void> {
     if (!operations.length) return
@@ -175,40 +193,70 @@ export class MessageDatabase {
       await CapacitorSQLite.executeSet({ database: this.name, set, transaction: true })
       return
     }
-    const tx = this.web.transaction(tables, 'readwrite')
-    const done = complete(tx)
+    const tx = this.web.transaction([...tables, 'summary'], 'readwrite'), done = complete(tx)
+    const affected = new Set<string>()
     for (const op of operations) {
       const store = tx.objectStore(op.table)
       if ('put' in op) {
-        if (op.table === 'message' && op.put.client) {
-          const cursor = store.index('client').openCursor(IDBKeyRange.only([op.put.cid, op.put.sender, op.put.client]))
-          cursor.onsuccess = () => { const row = cursor.result; if (row) { if (row.primaryKey !== op.put.key) row.delete(); row.continue() } }
+        if (op.table === 'message') {
+          affected.add(op.put.cid)
+          const old = await requests<Row | undefined>(store.get(op.put.key))
+          if (old) affected.add(old.cid)
+          if (op.put.client) await walk(store.index('client').openCursor(IDBKeyRange.only([op.put.cid, op.put.sender, op.put.client])), row => {
+            if (row.primaryKey !== op.put.key) row.delete()
+          })
         }
-        store.put(op.put)
+        await requests(store.put(op.put))
       } else if ('readConversation' in op) {
-        const cursor = store.index('cid').openCursor(op.readConversation)
-        cursor.onsuccess = () => {
-          const row = cursor.result
-          if (!row) return
+        affected.add(op.readConversation)
+        await walk(store.index('cid').openCursor(op.readConversation), row => {
           if (row.value.unread && row.value.at <= op.through) row.update({ ...row.value, unread: 0 })
-          row.continue()
-        }
+        })
       } else if ('removeConversation' in op) {
-        const cursor = store.index('cid').openCursor(IDBKeyRange.only(op.removeConversation))
-        cursor.onsuccess = () => { const row = cursor.result; if (row) { row.delete(); row.continue() } }
-      } else store.delete(op.remove)
+        affected.add(op.removeConversation)
+        await walk(store.index('cid').openCursor(IDBKeyRange.only(op.removeConversation)), row => { row.delete() })
+      } else {
+        if (op.table === 'message') {
+          const old = await requests<Row | undefined>(store.get(op.remove))
+          if (old) affected.add(old.cid)
+        }
+        await requests(store.delete(op.remove))
+      }
     }
+    for (const cid of affected) await this.refreshWebSummary(tx, cid, Date.now())
     await done
   }
+  /** IndexedDB counts keys, never deserializes all message bodies for a badge. */
+  private async refreshWebSummary(tx: IDBTransaction, cid: string, now: number): Promise<WebSummary> {
+    const store = tx.objectStore('message'), unread = store.index('unreadExpiry')
+    const permanent = await requests(unread.count(IDBKeyRange.only([cid, 1, 0])))
+    const liveRange = IDBKeyRange.bound([cid, 1, now], [cid, 1, Number.MAX_SAFE_INTEGER], true, false)
+    const expiring = await requests(unread.count(liveRange))
+    const expiry = await requests(unread.openKeyCursor(liveRange))
+    const unreadExpiry = expiry ? Number((expiry.key as IDBValidKey[])[2]) : 0
+    const latest = await new Promise<Row | undefined>((yes, no) => {
+      const query = store.index('page').openCursor(IDBKeyRange.bound([cid, 0, ''], [cid, Number.MAX_SAFE_INTEGER, '\uffff']), 'prev')
+      query.onerror = () => no(query.error)
+      query.onsuccess = () => { const row = query.result; if (!row) return yes(undefined); const value = row.value as Row; if (!value.expires || value.expires > now) yes(value); else row.continue() }
+    })
+    const deadlines = [unreadExpiry, latest?.expires || 0].filter(x => x > 0)
+    const summary: WebSummary = { cid, body: '', latest_body: latest?.body, latest_expires: latest?.expires,
+      unread_count: permanent + expiring, unread_expires: unreadExpiry, nextExpiry: deadlines.length ? Math.min(...deadlines) : 0 }
+    await requests(tx.objectStore('summary').put(summary))
+    return summary
+  }
+
   async markRead(cid: string, through: number): Promise<boolean> {
     if (!this.web) {
       const result = await CapacitorSQLite.run({ database: this.name, statement: 'UPDATE message SET unread=0 WHERE cid=? AND at<=? AND unread=1', values: [cid, through], transaction: true })
       return Number(result.changes?.changes || 0) > 0
     }
-    const tx = this.web.transaction('message', 'readwrite'), done = complete(tx)
+    const tx = this.web.transaction(['message', 'summary'], 'readwrite'), done = complete(tx)
     let changed = false
-    const cursor = tx.objectStore('message').index('cid').openCursor(cid)
-    cursor.onsuccess = () => { const row = cursor.result; if (row) { if (row.value.at <= through && row.value.unread) { changed = true; row.update({ ...row.value, unread: 0 }) } row.continue() } }
+    await walk(tx.objectStore('message').index('cid').openCursor(cid), row => {
+      if (row.value.at <= through && row.value.unread) { changed = true; row.update({ ...row.value, unread: 0 }) }
+    })
+    await this.refreshWebSummary(tx, cid, Date.now())
     await done
     return changed
   }

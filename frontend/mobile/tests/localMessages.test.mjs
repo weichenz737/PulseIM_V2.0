@@ -277,3 +277,36 @@ test('websocket bursts save to disk before reconciliation and reconnect catches 
   assert.equal(await s.api.localUnreadTotal(), 101)
   sync.startLocalMessageSync('')
 })
+
+test('manual unread survives reopening and opening the conversation clears it',async()=>{
+  const s=setup(),ctx=await s.api.localContext()
+  await s.api.saveLocalMessage(message('manual'))
+  await s.api.markLocalRead('c')
+  await s.api.markLocalUnread('c',ctx)
+  const reload=s.reload()
+  assert.equal((await reload.localConversations())[0].unread,1)
+  await reload.markLocalRead('c')
+  assert.equal((await s.reload().localConversations())[0].unread,0)
+})
+
+test('late acknowledgements and history replays cannot resurrect deleted local messages',async()=>{
+  const s=setup(),ctx=await s.api.localContext(),sent=message('server-id',{fromUserId:'a',clientMsgId:'upload-one'})
+  await s.api.saveLocalMessage(sent)
+  await s.api.deleteLocalMessages(['server-id'],ctx)
+  await s.api.saveLocalMessage({...sent,content:'late ack'})
+  assert.equal(await s.api.localMessage('c','server-id'),null)
+  await s.api.saveLocalMessage(message('second'))
+  await s.api.clearLocalConversation('c',ctx)
+  await s.api.saveLocalMessage(message('second'))
+  assert.equal(await s.api.localMessage('c','second'),null)
+})
+
+test('a clearing response uses its captured SQLite database after switching accounts',async()=>{
+  const s=setup(),original=await s.api.localContext()
+  await s.api.saveLocalMessage(message('a-history'))
+  s.switch('b');await s.api.saveLocalMessage(message('b-history',{toUserId:'b'}))
+  await s.api.clearLocalConversation('c',original)
+  assert.equal((await s.api.localMessages('c')).length,1)
+  assert.equal((await s.api.localMessages('c'))[0].id,'b-history')
+  s.switch('a');assert.equal((await s.api.localMessages('c')).length,0)
+})

@@ -1,3 +1,6 @@
+import { accountIdentity, sameAccount } from '@/im/accountIdentity'
+import { createCallSignalFilter, invitationRemaining } from '@/im/callRecovery'
+import { callDeviceId, clearCallSignals, registerCallValidator, isWsLeaderTab } from '@/im/ws'
 import { isNativeApp } from '@/native/platform'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
@@ -109,6 +112,8 @@ function normalizeMediaType(raw: unknown): CallMediaType {
 }
 
 export const useVoiceCallStore = defineStore('voiceCall', () => {
+  const acceptVersion = createCallSignalFilter()
+  registerCallValidator(id => callId.value === id && uiState.value === 'outgoing')
   const uiState = ref<CallUiState>('idle')
   const callId = ref('')
   const peer = ref<VoicePeerInfo | null>(null)
@@ -348,6 +353,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
   }
 
   function makeSession(role: VoiceCallRole, id: string, peerInfo: VoicePeerInfo, mt: CallMediaType) {
+    const identity = accountIdentity()
     const userStore = useUserStore()
     const selfId = String(userStore.userId || '')
     return new VoiceCallSession({
@@ -358,6 +364,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       mediaType: mt,
         hooks: {
         onLocalStream: (stream) => {
+          if (callId.value !== id || !sameAccount(identity)) { stream?.getTracks().forEach(track => track.stop()); return }
           localStream.value = stream
           if (session) {
             cameraFacing.value = session.cameraFacing
@@ -365,9 +372,11 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
           }
         },
         onRemoteStream: (stream) => {
+          if (callId.value !== id || !sameAccount(identity)) return
           remoteStream.value = stream
         },
         onError: (msg) => {
+          if (callId.value !== id || !sameAccount(identity)) return
           if (uiState.value === 'idle') return
           // 信令抖动不再误杀整通；仅媒体/致命错误才挂断
           const text = String(msg || '')
@@ -382,6 +391,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
           /* hangup / peerGone 已显式处理 */
         },
         onPeerDisconnected: () => {
+          if (callId.value !== id || !sameAccount(identity)) return
           if (uiState.value === 'idle') return
           // 仅「已通话中」才用 WebRTC 断开兜底；接通前交给超时/信令
           if (uiState.value !== 'connected') return
@@ -389,6 +399,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
           hangupLocal('peer_hangup', false)
         },
         onState: (st) => {
+          if (callId.value !== id || !sameAccount(identity)) return
           if (st === 'connected') {
             if (uiState.value !== 'connected') {
               clearConnectingTimer()
@@ -396,6 +407,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
               uiState.value = 'connected'
               statusText.value = '通话中'
               startElapsed()
+              sendCallSignal({ cmd: 'CALL_CONNECTED', callId: id, toUserId: peerInfo.userId })
             }
           }
         },
@@ -423,6 +435,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     peerInfo: VoicePeerInfo
     media: CallMediaType
   }) {
+    const identity = accountIdentity()
     const { callId: cid, reason, role, wasConnected, durationSec, peerInfo, media } = opts
     if (!cid || recordedCallIds.has(cid)) return
 
@@ -465,6 +478,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     if (role !== 'caller') return
 
     const conversationId = await resolveConversationId(peerInfo)
+    if (!sameAccount(identity)) return
     if (!conversationId) {
       recordedCallIds.delete(cid)
       return
@@ -487,6 +501,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
 
     try {
       await sendTextMessage({
+        identity, fromUserId: identity.userId,
         conversationId,
         toUserId: peerInfo.userId,
         content: payload,
@@ -520,7 +535,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       : 0
     // 来电通知收尾：已接通或主动拒绝→清除；未接→更新为“未接来电”。
     if (role === 'callee' && id && peerInfo) {
-      if (wasConnected || reason === 'rejected' || reason === 'busy') {
+      if (reason === 'stop' || wasConnected || reason === 'rejected' || reason === 'busy') {
         void clearCallNotification(id)
       } else {
         void notifyMissedCall({
@@ -531,7 +546,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       }
     }
     // 本地挂断后记住该 callId，避免迟到的重复邀请重新弹出来电
-    if (id) rememberCancelledCall(id)
+    if (id) { rememberCancelledCall(id); clearCallSignals(id) }
 
     clearRingTimer()
     stopCallRingtone()
@@ -544,7 +559,9 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
         mediaType: media,
       }
       // 连发几次，降低对方收不到挂断信令后一直停在通话中的概率
+      const endingAccount = accountIdentity()
       const burst = () => {
+        if (!sameAccount(endingAccount)) return
         sendCallSignal(payload)
       }
       burst()
@@ -558,7 +575,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     cur?.close(reason)
     resetUi()
 
-    if (id && peerInfo) {
+    if (id && peerInfo && reason !== 'stop') {
       void persistCallRecord({
         callId: id,
         reason,
@@ -717,7 +734,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     })()
 
     ringTimer = setTimeout(() => {
-      if (uiState.value === 'outgoing' || uiState.value === 'connecting') {
+      if (callId.value === id && uiState.value === 'outgoing') {
         showToast('对方无应答')
         hangupLocal('timeout', true)
       }
@@ -725,6 +742,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
 
     try {
       await mediaTask
+      if (callId.value !== id || session !== s) return
       if (uiState.value !== 'outgoing' && uiState.value !== 'connecting') return
       const signalOk = await ensureSignalAfterMedia(userStore.token)
       if (!signalOk) {
@@ -739,6 +757,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       else if (uiState.value === 'connecting') statusText.value = '正在接通...'
       if (pendingAccept) void trySendOffer()
     } catch (err) {
+      if (callId.value !== id || session !== s) return
       const reason = mediaDeniedReason(err, mt)
       mediaDeniedToast(mt, reason)
       hangupLocal(reason, true)
@@ -877,7 +896,8 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
 
   function handleSignal(raw: Record<string, unknown>) {
     const cmd = String(raw.cmd || '')
-    if (!isCallSignalCmd(cmd)) return
+    if (!isCallSignalCmd(cmd) || cmd.startsWith('CALL_GROUP_') || (cmd === 'CALL_STATE' && raw.group)) return
+    if (!acceptVersion(raw)) return
 
     const sid = String(raw.callId || '')
     const fromUserId = String(raw.fromUserId || '')
@@ -888,6 +908,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     if (fromUserId && fromUserId === me && cmd === 'CALL_INVITE') return
 
     if (cmd === 'CALL_INVITE') {
+      if (!isWsLeaderTab() || invitationRemaining(raw) <= 0) return
       // 挂断/拒绝信令先于来电到达时（乱序/跨通道），直接忽略迟到的邀请
       if (sid && isCallCancelled(sid)) return
       if (
@@ -949,11 +970,25 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
           })
           hangupLocal('timeout', false)
         }
-      }, RING_TIMEOUT_MS)
+      }, invitationRemaining(raw))
       return
     }
 
     if (sid && callId.value && sid !== callId.value) return
+
+    if (cmd === 'CALL_STATE') {
+      if (sid !== callId.value) return
+      const state = String(raw.state || '')
+      if (['ended', 'expired', 'left'].includes(state) ||
+          (state === 'accepted' && raw.deviceId && raw.deviceId !== callDeviceId() && callRole === 'callee')) {
+        showToast(state === 'accepted' ? '已在其他设备接听' : '通话已结束')
+        session?.close('handled')
+        void clearCallNotification(sid)
+        rememberCancelledCall(sid)
+        resetUi()
+      }
+      return
+    }
 
     if (cmd === 'CALL_RINGING') {
       if (uiState.value === 'outgoing') {
@@ -1136,6 +1171,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     isBusy,
     isVideo,
     startBridge,
+    handleSignal,
     stopBridge,
     startOutgoing,
     acceptIncoming,

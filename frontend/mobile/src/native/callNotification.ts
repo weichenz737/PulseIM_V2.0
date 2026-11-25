@@ -1,3 +1,4 @@
+import { accountIdentity, sameAccount } from '@/im/accountIdentity'
 import { registerPlugin } from '@capacitor/core'
 import type { Channel } from '@capacitor/local-notifications'
 import {
@@ -67,20 +68,21 @@ function replaceNotice(id: number, work: (current: () => boolean) => Promise<voi
 
 async function post(options: CallNotice, incoming: boolean) {
   if (!isNativeApp) return
+  const identity = accountIdentity()
   const group = !!options.group
   const id = callNotificationId(options.callId, group)
   return replaceNotice(id, async current => {
     const settings = getNotificationSettings()
     if (!settings.callNotify || !await ensureNotificationPermission()) return
     const [, ringtoneKey] = await Promise.all([ensureChannel(), incoming ? incomingRingtoneKey() : undefined])
-    if (!current()) return
+    if (!current() || !sameAccount(identity)) return
     const kind = (group ? '群' : '') + (options.mediaType === 'video' ? '视频' : '语音')
     const body = incoming ? group ? `${options.nickname || '群成员'}邀请你加入${kind}` : `邀请你${kind}通话`
       : `未接${kind}通话`
     await alerts.postCall({
       id, title: options.title || options.nickname || 'Pulse', body, incoming, ringtoneKey,
       actionTypeId: incoming && settings.callQuick ? CALL_QUICK_ACTION_TYPE : undefined,
-      extra: { callId: options.callId, mediaType: options.mediaType || 'audio', group },
+      extra: { userId: identity.userId, server: identity.server, callId: options.callId, mediaType: options.mediaType || 'audio', group },
     })
   })
 }

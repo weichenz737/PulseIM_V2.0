@@ -92,7 +92,13 @@ watch(activeAccount,async(account)=>{
   if(account?.has_receipt_image){try{const blob=await fetchWithdrawalAccountImage(account.channel, account.updated_at);if(request===receiptVersion)accountImage.value=URL.createObjectURL(blob)}catch(e){if(request===receiptVersion)showToast(e instanceof Error?e.message:'收款码加载失败')}}
 })
 onUnmounted(()=>{++receiptVersion;if(accountImage.value)URL.revokeObjectURL(accountImage.value)})
-async function submit(paymentPassword?:string){if(busy.value)return;const code=paymentPassword||password.value;if(!/^\d{6}$/.test(code))return showToast('请输入6位支付密码');busy.value=true;try{if(mode.value==='pay'){if(!recipient.value)return;await sendQrTransfer({receiverId:recipient.value.id,amount:cents.value,remark:remark.value,paymentPassword:code});showToast('转账成功');router.replace('/wallet/bills')}else{await requestWithdrawalFromAccount({amount:cents.value,channel:channel.value,paymentPassword:code});confirmVisible.value=false;showToast('提现申请已提交');router.replace('/wallet/withdrawals')}}catch(e){showToast(e instanceof Error?e.message:'提交失败')}finally{busy.value=false;password.value=''}}
+let paymentAttempt: { fingerprint: string; id: string } | null = null
+function paymentRequestId() {
+  const fingerprint = JSON.stringify([mode.value,recipient.value?.id,cents.value,remark.value,channel.value])
+  if (!paymentAttempt || paymentAttempt.fingerprint !== fingerprint) paymentAttempt = { fingerprint, id: crypto.randomUUID() }
+  return paymentAttempt.id
+}
+async function submit(paymentPassword?:string){if(busy.value)return;const code=paymentPassword||password.value;if(!/^\d{6}$/.test(code))return showToast('请输入6位支付密码');busy.value=true;try{if(mode.value==='pay'){if(!recipient.value)return;await sendQrTransfer({clientRequestId:paymentRequestId(),receiverId:recipient.value.id,amount:cents.value,remark:remark.value,paymentPassword:code});paymentAttempt=null;showToast('转账成功');router.replace('/wallet/bills')}else{await requestWithdrawalFromAccount({clientRequestId:paymentRequestId(),amount:cents.value,channel:channel.value,paymentPassword:code});paymentAttempt=null;confirmVisible.value=false;showToast('提现申请已提交');router.replace('/wallet/withdrawals')}}catch(e){showToast(e instanceof Error?e.message:'提交失败')}finally{busy.value=false;password.value=''}}
 async function saveQr(){
   if(savingQr.value || !qr.value)return
   savingQr.value=true

@@ -1,3 +1,5 @@
+import { localContext, markLocalUnread } from '@/localMessages/repository'
+import { accountIdentity } from '@/im/accountIdentity'
 import { currentLocalUser, localConversations, rememberLocalConversation, setLocalConversationPin, markLocalRead, hideLocalConversation, clearLocalConversation } from '@/localMessages/repository'
 import http, { getToken, type ApiResult } from './http'
 import { resolveAvatarUrl } from './file'
@@ -16,6 +18,7 @@ export function formatGroupPulseId(id: string | number): string {
 }
 
 export interface ConversationItem {
+  manualUnread?: boolean
   id: string
   name: string
   avatar: string
@@ -1174,42 +1177,51 @@ export async function viewBurnMedia(
 }
 
 export async function markConversationUnread(conversationId: string): Promise<void> {
-  await http.post(`/v1/conversations/${conversationId}/unread`)
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
+  await http.post(`/v1/conversations/${conversationId}/unread`, {}, { pulseIdentity: identity })
+  await markLocalUnread(conversationId, ctx)
 }
 
 export async function removeConversation(conversationId: string): Promise<void> {
-  await http.post(`/v1/conversations/${conversationId}/remove`)
-  await hideLocalConversation(conversationId)
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
+  await http.post(`/v1/conversations/${conversationId}/remove`, {}, { pulseIdentity: identity })
+  await hideLocalConversation(conversationId, ctx)
 }
 
 export async function deletePrivateConversation(
   conversationId: string,
   scope: 'self' | 'both',
 ): Promise<void> {
-  await http.post(`/v1/conversations/${conversationId}/delete`, { scope })
-  await clearLocalConversation(conversationId)
-  await hideLocalConversation(conversationId)
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
+  await http.post(`/v1/conversations/${conversationId}/delete`, { scope }, { pulseIdentity: identity })
+  await clearLocalConversation(conversationId, ctx)
+  await hideLocalConversation(conversationId, ctx)
 }
 
 export async function clearGroupHistory(
   conversationId: string,
   scope: 'self' | 'both',
 ): Promise<void> {
-  await http.post(`/v1/conversations/${conversationId}/group/clear-history`, { scope })
-  await clearLocalConversation(conversationId)
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
+  await http.post(`/v1/conversations/${conversationId}/group/clear-history`, { scope }, { pulseIdentity: identity })
+  await clearLocalConversation(conversationId, ctx)
 }
 
 export async function markAllConversationsRead(): Promise<void> {
-  await http.post('/v1/conversations/read-all')
-  await Promise.all((await localConversations()).map(item => markLocalRead(item.id)))
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
+  const ids = (await localConversations(identity.userId)).map(item => item.id)
+  await http.post('/v1/conversations/read-all', {}, { pulseIdentity: identity })
+  await Promise.all(ids.map(id => markLocalRead(id, Date.now(), ctx)))
 }
 
 export async function batchConversations(
   ids: string[],
   action: 'delete' | 'read' | 'unread',
 ): Promise<void> {
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
   await http.post('/v1/conversations/batch', {
     ids: ids.map((id) => Number(id)),
     action,
-  })
+  }, { pulseIdentity: identity })
+  await Promise.all(ids.map(id => action === 'delete' ? hideLocalConversation(id, ctx) : action === 'read' ? markLocalRead(id, Date.now(), ctx) : markLocalUnread(id, ctx)))
 }

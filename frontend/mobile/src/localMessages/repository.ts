@@ -7,20 +7,20 @@ import { formatMessageTime } from '@/utils/messageTime'
 import { compareConversationOrder } from '@/utils/conversationOrder'
 import { isNativeApp } from '@/native/platform'
 import { MessageDatabase, type ConversationSummary, documentRow, type MessageQuery, type Operation, type Row } from './database'
-export interface LocalContext { userId: string; db: MessageDatabase; tail: Promise<unknown> }
+export interface LocalContext { userId: string; server: string; db: MessageDatabase; tail: Promise<unknown> }
 export interface LocalChange { kind: string; conversationId: string; msgId?: string; message?: ChatMessage; historical?: boolean }
 const contexts = new Map<string, Promise<LocalContext>>()
 let readingConversation = ''
 export function currentLocalUser(): string {
   try { return String(JSON.parse(localStorage.getItem('pulse_user_profile') || 'null')?.userId || '') } catch { return '' }
 }
-export async function localContext(userId = currentLocalUser()): Promise<LocalContext> {
+export async function localContext(userId = currentLocalUser(), server = SERVER_ORIGIN): Promise<LocalContext> {
   await initializeServerOrigin()
   if (!userId) return Promise.reject(new Error('请先登录'))
-  const key = `${SERVER_ORIGIN}:${userId}`
+  const key = `${server}:${userId}`
   let task = contexts.get(key)
   if (!task) {
-    task = MessageDatabase.open(key).then(db => ({ userId, db, tail: Promise.resolve() }))
+    task = MessageDatabase.open(key).then(db => ({ userId, server, db, tail: Promise.resolve() }))
     contexts.set(key, task)
     void task.catch(() => { if (contexts.get(key) === task) contexts.delete(key) })
   }
@@ -48,10 +48,11 @@ export interface LocalMessageChangeDetail {
   messageConversationIds?: string[]
 }
 function localChanged(ctx: LocalContext, ids: string[], messageConversationIds?: string[]) {
+  try { localStorage.setItem('pulse_local_summary_change', JSON.stringify({ db: ctx.db.name, nonce: Math.random() })) } catch { /* storage unavailable */ }
   const cache = summariesByAccount.get(ctx)
   if (!ids.length) summariesByAccount.delete(ctx)
   else if (cache) for (const id of ids) cache.dirty.add(id)
-  if (currentLocalUser() === ctx.userId) window.dispatchEvent(new CustomEvent<LocalMessageChangeDetail>('pulse:local-messages-changed', {
+  if (currentLocalUser() === ctx.userId && SERVER_ORIGIN === ctx.server) window.dispatchEvent(new CustomEvent<LocalMessageChangeDetail>('pulse:local-messages-changed', {
     detail: { userId: ctx.userId, conversationIds: ids, messageConversationIds },
   }))
 }
@@ -59,7 +60,7 @@ export function setReadingConversation(cid: string) { readingConversation = cid 
 
 function conversationMetadata(item: ConversationItem, previous: ConversationItem | undefined, visible: boolean) {
   const unpinnedAt = item.pinned ? 0 : previous?.pinned ? Date.now() : previous?.unpinnedAt || 0
-  return { ...item, unpinnedAt, preview: '', time: '', lastMsgTimeMs: 0, unread: 0, visible }
+  return { ...item, manualUnread: previous?.manualUnread || false, unpinnedAt, preview: '', time: '', lastMsgTimeMs: 0, unread: 0, visible }
 }
 
 export async function setLocalConversationPin(cid: string, pinned: boolean, unpinnedAt: number, owner: string) {
@@ -84,20 +85,30 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
     const messageIds = changes.map(x => x.message?.id || x.msgId || '').filter(Boolean)
     const existing = new Map((await ctx.db.getMany('message', [...new Set(messageIds)])).map(row => [row.key, row]))
     const ids = [...new Set([...changes.map(x => x.conversationId), ...metadata.map(x => x.id), ...(options.removed || [])])]
+    const tombstoneKeys = changes.flatMap(change => change.message ? [`deleted:${change.message.id}`, `deleted-client:${change.message.fromUserId}:${change.message.clientMsgId || ''}`, `cleared:${change.conversationId}`] : [])
+    const tombstones = new Map((await ctx.db.getMany('meta', [...new Set(tombstoneKeys)])).map(row => [row.key, row]))
     const conversations = new Map((await ctx.db.getMany('conversation', ids)).map(row => [row.key, JSON.parse(row.body) as ConversationItem & { visible?: boolean }]))
     const operations: Operation[] = []
     const activate = new Set<string>()
     const messageChanges = new Set<string>()
     for (const change of changes) {
       if (change.kind === 'purge') {
+        attachmentInvalidation(ctx, { conversationId: change.conversationId })
         messageChanges.add(change.conversationId)
         operations.push({ table: 'message', removeConversation: change.conversationId }, { table: 'conversation', remove: change.conversationId })
         conversations.delete(change.conversationId)
       } else if (change.kind === 'delete' && change.msgId) {
+        const deleted = existing.get(change.msgId)
+        operations.push({ table: 'meta', put: documentRow(`deleted:${change.msgId}`, true) })
+        if (deleted?.client) operations.push({ table: 'meta', put: documentRow(`deleted-client:${deleted.sender}:${deleted.client}`, true) })
+        attachmentInvalidation(ctx, { ids: [change.msgId, deleted?.client || ''] })
         messageChanges.add(change.conversationId)
         operations.push({ table: 'message', remove: change.msgId }); existing.delete(change.msgId)
       } else if (change.message) {
         const message = change.message, old = existing.get(message.id)
+        const cleared = tombstones.get(`cleared:${change.conversationId}`)
+        if (tombstones.has(`deleted:${message.id}`) || (message.clientMsgId && tombstones.has(`deleted-client:${message.fromUserId}:${message.clientMsgId}`)) ||
+            (cleared && Date.parse(message.createdAt || '') <= cleared.at)) continue
         if (options.onlyNewMessages && old) continue
         if (change.historical && !old && !options.restored) continue
         const readThrough = Date.parse(options.readThrough?.[message.conversationId] || '') || 0
@@ -152,10 +163,15 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
     if (changedIds.size) localChanged(ctx, [...changedIds], [...messageChanges])
   })
 }
-export async function saveLocalMessage(message: ChatMessage, userId = currentLocalUser()) {
+function attachmentInvalidation(ctx: LocalContext, detail: { conversationId?: string; ids?: string[]; persisted?: boolean }) {
+  window.dispatchEvent(new CustomEvent('pulse:attachment-invalidate', { detail: { userId: ctx.userId, server: ctx.server, ...detail } }))
+  if (!detail.persisted && detail.ids) window.dispatchEvent(new CustomEvent('pulse:outbox-cancel', { detail: { userId: ctx.userId, server: ctx.server, ids: detail.ids } }))
+}
+export async function saveLocalMessage(message: ChatMessage, userId = currentLocalUser(), boundContext?: LocalContext) {
   if (!message.id || !message.conversationId || !userId) return
-  const ctx = await localContext(userId)
+  const ctx = boundContext || await localContext(userId)
   await applyLocalChanges(ctx, [{ kind: 'message', conversationId: message.conversationId, message }])
+  attachmentInvalidation(ctx, { ids: [message.id, message.clientMsgId || ''], persisted: true })
 }
 export async function rememberLocalConversation(item: ConversationItem, userId = currentLocalUser()) {
   if (!userId || !item.id) return
@@ -185,10 +201,13 @@ export async function localMessageMap(ids: string[], userId = currentLocalUser()
   const rows = await ctx.db.getMany('message', ids)
   return new Map(rows.filter(row => !row.expires || row.expires > Date.now()).map(row => [row.key, JSON.parse(row.body) as ChatMessage]))
 }
-export async function markLocalRead(cid: string, through = Date.now()) {
-  const ctx = await localContext()
+export async function markLocalRead(cid: string, through = Date.now(), boundContext?: LocalContext) {
+  const ctx = boundContext || await localContext()
   await serial(ctx, async () => {
-    if (await ctx.db.markRead(cid, through)) localChanged(ctx, [cid], [])
+    const row = await ctx.db.get('conversation', cid)
+    if (row) await ctx.db.write([{ table: 'conversation', put: { ...row, body: JSON.stringify({ ...JSON.parse(row.body), manualUnread: false }) } }])
+    await ctx.db.markRead(cid, through)
+    localChanged(ctx, [cid], [])
   })
 }
 export function messagePreview(message: ChatMessage): string {
@@ -211,7 +230,7 @@ function readSummary(row: ConversationSummary, userId: string): CachedSummary | 
   const at = latest ? Date.parse(latest.createdAt || '') || 0 : 0
   const preview = latest ? messagePreview(latest) : ''
   const expires = Math.min(row.latest_expires || Infinity, row.unread_expires || Infinity)
-  return { expires, item: { ...item, unread: Number(row.unread_count || 0), mentionUnread: !!latest?.mentionedMe && row.unread_count > 0,
+  return { expires, item: { ...item, unread: Math.max(Number(row.unread_count || 0), item.manualUnread ? 1 : 0), mentionUnread: !!latest?.mentionedMe && row.unread_count > 0,
     preview: latest && latest.fromUserId === userId ? '我: ' + preview : latest && item.type === 'group' && latest.fromNickname ? latest.fromNickname + ': ' + preview : preview,
     time: formatMessageTime(at, new Date(), 'list'), lastMsgTimeMs: at } }
 }
@@ -252,27 +271,32 @@ export async function localConversations(userId = currentLocalUser()): Promise<C
 export async function localUnreadTotal(userId = currentLocalUser()): Promise<number> {
   return (await localSummaryCache(userId)).unreadTotal
 }
-export async function hideLocalConversation(cid: string) {
-  const ctx = await localContext()
+export async function hideLocalConversation(cid: string, boundContext?: LocalContext) {
+  const ctx = boundContext || await localContext()
   await serial(ctx, async () => {
     const row = await ctx.db.get('conversation', cid)
     if (row) await ctx.db.write([{ table: 'conversation', put: { ...row, body: JSON.stringify({ ...JSON.parse(row.body), visible: false }) } }])
     localChanged(ctx, [cid], [])
   })
 }
-export async function deleteLocalMessages(ids: string[]) {
-  const ctx = await localContext()
+export async function deleteLocalMessages(ids: string[], boundContext?: LocalContext) {
+  const ctx = boundContext || await localContext()
   await serial(ctx, async () => {
     const rows = await ctx.db.getMany('message', ids)
-    if (!rows.length) return
-    await ctx.db.write(rows.map(row => ({ table: 'message' as const, remove: row.key })))
+    attachmentInvalidation(ctx, { ids: [...ids, ...rows.map(row => row.client)] })
+    await ctx.db.write([...rows.map(row => ({ table: 'message' as const, remove: row.key })),
+      ...ids.map(id => ({ table: 'meta' as const, put: documentRow(`deleted:${id}`, true) })),
+      ...rows.filter(row => row.client).map(row => ({ table: 'meta' as const, put: documentRow(`deleted-client:${row.sender}:${row.client}`, true) }))])
     localChanged(ctx, [...new Set(rows.map(row => row.cid))])
   })
 }
-export async function clearLocalConversation(cid: string) {
-  const ctx = await localContext()
+export async function clearLocalConversation(cid: string, boundContext?: LocalContext) {
+  const ctx = boundContext || await localContext()
   await serial(ctx, async () => {
-    await ctx.db.write([{ table: 'message', removeConversation: cid }])
+    const rows = await ctx.db.messages(cid, { limit: 500 })
+    attachmentInvalidation(ctx, { conversationId: cid })
+    window.dispatchEvent(new CustomEvent('pulse:outbox-cancel', { detail: { userId: ctx.userId, server: ctx.server, conversationId: cid, ids: rows.map(row => row.client).filter(Boolean) } }))
+    await ctx.db.write([{ table: 'meta', put: documentRow(`cleared:${cid}`, true, cid, Date.now()) }, { table: 'message', removeConversation: cid }])
     localChanged(ctx, [cid])
   })
 }
@@ -291,3 +315,22 @@ export async function searchAllLocalMessages(keyword: string): Promise<ChatMessa
   await ctx.tail
   return (await ctx.db.searchAll(keyword)).map(row => JSON.parse(row.body) as ChatMessage)
 }
+
+export async function markLocalUnread(cid: string, ctx: LocalContext) {
+  await serial(ctx, async () => {
+    const row = await ctx.db.get('conversation', cid)
+    if (row) await ctx.db.write([{ table: 'conversation', put: { ...row, body: JSON.stringify({ ...JSON.parse(row.body), manualUnread: true }) } }])
+    localChanged(ctx, [cid], [])
+  })
+}
+
+if (typeof window.addEventListener === 'function') window.addEventListener('storage', event => {
+  if (event.key !== 'pulse_local_summary_change' || !event.newValue) return
+  let name = ''
+  try { name = JSON.parse(event.newValue).db } catch { return }
+  for (const task of contexts.values()) void task.then(ctx => {
+    if (ctx.db.name !== name) return
+    summariesByAccount.delete(ctx)
+    if (ctx.userId === currentLocalUser()) window.dispatchEvent(new CustomEvent('pulse:local-messages-changed', { detail: { userId: ctx.userId, conversationIds: [] } }))
+  })
+})

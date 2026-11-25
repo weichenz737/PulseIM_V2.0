@@ -1,3 +1,5 @@
+import { accountIdentity, requireAccount, type AccountIdentity } from '@/im/accountIdentity'
+declare module 'axios' { interface AxiosRequestConfig { pulseIdentity?: AccountIdentity } }
 import axios from 'axios'
 import type { AxiosError, InternalAxiosRequestConfig } from 'axios'
 import { API_BASE_URL, initializeServerOrigin } from '@/config/endpoints'
@@ -140,9 +142,13 @@ const http = axios.create({
 })
 
 http.interceptors.request.use(async (config) => {
+  const identity = config.pulseIdentity || accountIdentity()
+  config.pulseIdentity = identity
   await initializeServerOrigin()
+  if (identity.userId) requireAccount(identity)
   config.baseURL = API_BASE_URL
   const token = await refreshTokenIfNeeded()
+  if (identity.userId) requireAccount(identity)
   if (token) config.headers.Authorization = `Bearer ${token}`
   if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
     if (config.headers && 'Content-Type' in config.headers) {
@@ -168,7 +174,9 @@ http.interceptors.response.use(
     const isRefreshRequest = String(config?.url || '').includes('/v1/auth/refresh')
     if (error.response?.status === 401 && config && !config._pulseRetry && !isRefreshRequest) {
       config._pulseRetry = true
+      if (config.pulseIdentity?.userId) requireAccount(config.pulseIdentity)
       const next = await refreshTokenIfNeeded(true)
+      if (config.pulseIdentity?.userId) requireAccount(config.pulseIdentity)
       if (next) {
         config.headers.Authorization = `Bearer ${next}`
         return http.request(config)

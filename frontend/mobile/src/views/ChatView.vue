@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { accountIdentity } from '@/im/accountIdentity'
 import { localMessageMap, markLocalRead, setReadingConversation, localContext, readLocalMeta, type LocalMessageChangeDetail } from '@/localMessages/repository'
 import { rememberConversationFromServer, restoreOlderServerMessages } from '@/localMessages/sync'
 import { chatTimeLabels, messageTimeMs } from '@/utils/messageTime'
@@ -61,7 +62,7 @@ import {
 } from '@/utils/fileCache'
 import { openFilePreview } from '@/composables/useFilePreview'
 import { keyboardVisibleHeight } from '@/utils/keyboardViewport'
-import { attachmentUploads as uploadStates, mergeAttachmentMessages, completeAttachmentUpload, releaseAttachmentUpload, type UploadKind } from '@/stores/attachmentUploads'
+import { attachmentUploads as uploadStates, mergeAttachmentMessages, deliverAttachmentUpload, releaseAttachmentUpload, type UploadKind } from '@/stores/attachmentUploads'
 import { fetchRedPacket, fetchTransfer, receiveRedPacket, receiveTransfer, yuan } from '@/api/wallet'
 import { formatBusinessPreview } from '@/utils/businessPreview'
 import { compressImageFile, formatFileSize, formatVoiceDuration, makeInlineImageThumb, pickAudioRecorderMime } from '@/utils/media'
@@ -346,7 +347,7 @@ const historyHasMore = ref(true)
 const historyReady = ref(false)
 // Restore pending uploads after initial REST/history refreshes as well as remounts.
 watch([messages, () => Object.values(uploadStates).map(task => task.message)], () => {
-  const merged = mergeAttachmentMessages(messages.value, myUserId.value, conversationId.value)
+  const merged = mergeAttachmentMessages(messages.value, myUserId.value, conversationId.value, accountIdentity().server)
   if (merged.length !== messages.value.length || merged.some((m, i) => m !== messages.value[i])) messages.value = merged
 }, { immediate: false })
 const pendingRealtimeMessages: Array<Record<string, unknown>> = []
@@ -929,7 +930,7 @@ function beginUploadMessage(file: File, kind: UploadKind, options: { existingId?
     mine: true,
     deliveryState: 'queued',
   }
-  uploadStates[id] = { file, kind, ownerId: myUserId.value, message, progress: 0, phase: 'uploading', previewUrl, original: options.original, fromCamera: options.fromCamera }
+  uploadStates[id] = { file, kind, ownerId: myUserId.value, identity: accountIdentity(), message, progress: 0, phase: 'uploading', previewUrl, original: options.original, fromCamera: options.fromCamera }
   messages.value.push(message)
   scrollToBottom()
   return id
@@ -2537,7 +2538,7 @@ onMounted(async () => {
   // 已读水位先于消息首屏恢复；没有缓存时也在后台请求，不再等消息接口完成后才开始。
   void loadReadStates()
 
-  const cachedMessages = mergeAttachmentMessages(filterLocallyClearedMessages(cid, getCachedChatMessages(cid) || []), me, cid)
+  const cachedMessages = mergeAttachmentMessages(filterLocallyClearedMessages(cid, getCachedChatMessages(cid) || []), me, cid, accountIdentity().server)
   if (cachedMessages?.length) {
     messages.value = cachedMessages.map((message) => ({ ...message, mine: isMine(message) }))
     warmAttachments(messages.value)
@@ -5665,25 +5666,10 @@ async function uploadChatFileWithTimeout(
 
 async function sendTypedMessage(content: string, msgType: MsgType, fileId?: string, uploadId?: string) {
   if (uploadId) {
-    const task = uploadStates[uploadId]
-    if (!task || task.ownerId !== myUserId.value) throw new Error('发送账号已切换，请回到原账号重试')
-    const original = task.message
+    const delivered = await deliverAttachmentUpload(uploadId, myUserId.value, { content, msgType, fileId }, sendTextMessage, outgoingRetention)
+    if (!delivered) return
+    const { task, original, message } = delivered
     const cid = original.conversationId
-    task.message = { ...original, content, msgType, fileId, deliveryState: 'queued' }
-    const saved = await sendTextMessage({
-      conversationId: cid,
-      toUserId: original.toUserId || undefined,
-      fromUserId: task.ownerId,
-      content, msgType, fileId, clientMsgId: uploadId,
-    })
-    if (saved.deliveryState === 'queued') {
-      task.message = { ...task.message, ...saved, clientMsgId: uploadId, deliveryState: 'queued', mine: true }
-      return
-    }
-    const message: ChatMessage = { ...saved, ...outgoingRetention(saved, original),
-      fromUserId: task.ownerId, fromNickname: saved.fromNickname || original.fromNickname,
-      fromAvatarUrl: saved.fromAvatarUrl || original.fromAvatarUrl, clientMsgId: uploadId, mine: true, deliveryState: 'sent' }
-    completeAttachmentUpload(uploadId, message)
     if (task.ownerId === userStore.userId) {
       const cached = getCachedChatMessages(cid) || []
       const rest = cached.filter(m => m.id !== original.id && m.clientMsgId !== uploadId)

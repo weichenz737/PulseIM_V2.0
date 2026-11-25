@@ -1,3 +1,4 @@
+import { accountIdentity, accountKey, sameAccount, type AccountIdentity } from './accountIdentity'
 import { websocketUrl } from '@/config/endpoints'
 
 type MessageHandler = (data: unknown) => void
@@ -36,7 +37,21 @@ let connectionState: WsConnectionState = networkOnline ? 'disconnected' : 'offli
 const handlers = new Set<MessageHandler>()
 const connectionHandlers = new Set<ConnectionHandler>()
 const authWaiters = new Set<(ok: boolean) => void>()
-const pendingCallSignals: string[] = []
+interface QueuedCallSignal { json: string; identity: AccountIdentity; expires: number; callId: string; invite: boolean }
+const pendingCallSignals: QueuedCallSignal[] = []
+const callValidators = new Set<(callId: string) => boolean>()
+export function registerCallValidator(validate: (callId: string) => boolean) { callValidators.add(validate); return () => callValidators.delete(validate) }
+export function clearCallSignals(callId: string) {
+  for (let i = pendingCallSignals.length - 1; i >= 0; i--) if (pendingCallSignals[i]!.callId === callId) pendingCallSignals.splice(i, 1)
+}
+export function callDeviceId(): string {
+  try {
+    const token = localStorage.getItem('pulse_token') || ''
+    const claims = JSON.parse(atob(token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')))
+    if (claims.deviceId) return String(claims.deviceId)
+  } catch { /* legacy token */ }
+  return getDevicePlatform().deviceId
+}
 const recentMessageKeys = new Map<string, number>()
 const MAX_PENDING_SIGNALS = 40
 const MAX_RECENT_MESSAGES = 2000
@@ -45,7 +60,8 @@ const MAX_RECENT_MESSAGES = 2000
 const HEARTBEAT_TIMEOUT_MS = 10_000
 
 const TAB_ID = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`
-const LEADER_KEY = 'pulse_ws_leader_v1'
+const LEADER_KEY = 'pulse_ws_leader_v2:'
+const leaderKey = () => LEADER_KEY + accountKey()
 let isLeader = false
 
 function setConnectionState(next: WsConnectionState) {
@@ -129,7 +145,7 @@ function startHeartbeat() {
 
 function readLeader(): { id: string; at: number } | null {
   try {
-    const raw = localStorage.getItem(LEADER_KEY)
+    const raw = localStorage.getItem(leaderKey())
     if (!raw) return null
     const parsed = JSON.parse(raw) as { id?: string; at?: number }
     return parsed.id && parsed.at ? { id: parsed.id, at: parsed.at } : null
@@ -140,7 +156,7 @@ function readLeader(): { id: string; at: number } | null {
 
 function writeLeader() {
   try {
-    localStorage.setItem(LEADER_KEY, JSON.stringify({ id: TAB_ID, at: Date.now() }))
+    localStorage.setItem(leaderKey(), JSON.stringify({ id: TAB_ID, at: Date.now() }))
   } catch {
     // Storage is best effort.
   }
@@ -226,7 +242,9 @@ function flushPendingCallSignals() {
     const raw = pendingCallSignals.shift()
     if (!raw) break
     try {
-      socket.send(raw)
+      if (!sameAccount(raw.identity) || raw.expires <= Date.now()) continue
+      if (raw.invite && ![...callValidators].some(validate => validate(raw.callId))) continue
+      socket.send(raw.json)
     } catch {
       pendingCallSignals.unshift(raw)
       break
@@ -234,8 +252,8 @@ function flushPendingCallSignals() {
   }
 }
 
-function enqueueCallSignal(json: string) {
-  pendingCallSignals.push(json)
+function enqueueCallSignal(json: string, payload: CallSignalPayload) {
+  pendingCallSignals.push({ json, identity: accountIdentity(), expires: Date.now() + 45_000, callId: payload.callId, invite: payload.cmd.endsWith('INVITE') })
   while (pendingCallSignals.length > MAX_PENDING_SIGNALS) pendingCallSignals.shift()
 }
 
@@ -266,6 +284,7 @@ function isDuplicateMessage(payload: unknown) {
 export function connectWs(token: string): void {
   const cleanToken = token.trim()
   if (!cleanToken) return
+  if (lastToken && lastToken !== cleanToken && accountIdentity().userId) closeSocket()
   lastToken = cleanToken
   startLeaderHeartbeat()
   if (!networkOnline) {
@@ -297,7 +316,7 @@ export function connectWs(token: string): void {
       if (gen !== connectGen || socket !== ws) return
       connecting = false
       setConnectionState('authenticating')
-      ws.send(JSON.stringify({ cmd: 'AUTH', token: cleanToken, ...getDevicePlatform() }))
+      ws.send(JSON.stringify({ cmd: 'AUTH', token: cleanToken, ...getDevicePlatform(), callRecovery: true }))
     }
 
     ws.onmessage = (event: MessageEvent) => {
@@ -466,7 +485,7 @@ export function disconnectWs(clearToken = true): void {
   pendingCallSignals.length = 0
   closeSocket()
   try {
-    if (readLeader()?.id === TAB_ID) localStorage.removeItem(LEADER_KEY)
+    if (readLeader()?.id === TAB_ID) localStorage.removeItem(leaderKey())
   } catch {
     // Storage is best effort.
   }
@@ -558,7 +577,7 @@ export function sendChatMessageAwaitAck(
 export type CallSignalCmd =
   | 'CALL_INVITE' | 'CALL_RINGING' | 'CALL_ACCEPT' | 'CALL_REJECT' | 'CALL_BUSY'
   | 'CALL_OFFER' | 'CALL_ANSWER' | 'CALL_ICE' | 'CALL_HANGUP' | 'CALL_UNAVAILABLE'
-  | 'CALL_ERROR' | 'CALL_GROUP_INVITE' | 'CALL_GROUP_RINGING' | 'CALL_GROUP_JOIN'
+  | 'CALL_STATE' | 'CALL_CONNECTED' | 'CALL_ERROR' | 'CALL_GROUP_INVITE' | 'CALL_GROUP_RINGING' | 'CALL_GROUP_JOIN'
   | 'CALL_GROUP_MEMBER_JOINED' | 'CALL_GROUP_OFFER' | 'CALL_GROUP_ANSWER'
   | 'CALL_GROUP_ICE' | 'CALL_GROUP_LEAVE' | 'CALL_GROUP_END'
 
@@ -587,7 +606,8 @@ export function sendCallSignal(payload: CallSignalPayload): boolean {
     sendWs(json)
     return true
   }
-  if (payload.cmd !== 'CALL_ICE' && !payload.cmd.endsWith('_ICE')) enqueueCallSignal(json)
+  // Media negotiation belongs to the current socket and must never replay after reconnect.
+  if (['CALL_INVITE', 'CALL_GROUP_INVITE', 'CALL_HANGUP', 'CALL_REJECT', 'CALL_GROUP_END', 'CALL_GROUP_LEAVE'].includes(payload.cmd)) enqueueCallSignal(json, payload)
   if (lastToken && networkOnline && appActive) scheduleReconnect(true)
   return false
 }
@@ -596,7 +616,7 @@ export const isCallSignalCmd = (cmd: string) => cmd.startsWith('CALL_')
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
-    if (event.key !== LEADER_KEY || !event.newValue) return
+    if (event.key !== leaderKey() || !event.newValue) return
     try {
       const next = JSON.parse(event.newValue) as { id?: string }
       if (next.id && next.id !== TAB_ID && socket) {

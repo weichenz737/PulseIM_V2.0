@@ -1,3 +1,5 @@
+import { localContext } from '@/localMessages/repository'
+import { accountIdentity, requireAccount, type AccountIdentity } from '@/im/accountIdentity'
 import { currentLocalUser, localMessages, localMessage, saveLocalMessage, deleteLocalMessages, searchLocalMessages } from '@/localMessages/repository'
 import http, { type ApiResult } from './http'
 import {
@@ -308,6 +310,7 @@ export async function searchMessages(
 }
 
 export interface SendMessagePayload {
+  identity?: AccountIdentity
   conversationId: string
   toUserId?: string
   content: string
@@ -321,14 +324,17 @@ export interface SendMessagePayload {
 }
 
 async function postMessage(payload: SendMessagePayload): Promise<ChatMessage> {
-  const owner = currentLocalUser()
+  const identity = payload.identity || accountIdentity()
+  requireAccount(identity)
+  const owner = identity.userId
+  const ctx = await localContext(owner)
   const { data } = await http.post<ApiResult<BackendMessageVO>>(`/v1/conversations/${payload.conversationId}/messages`, {
     content: payload.content, toUserId: payload.toUserId, clientMsgId: payload.clientMsgId,
     replyToMsgId: payload.replyToMsgId, msgType: payload.msgType ?? 0,
     mentionUserIds: (payload.mentionUserIds || []).map(Number), atAll: !!payload.atAll, fileId: payload.fileId,
-  })
+  }, { pulseIdentity: identity })
   const message = mapMessage(data.data, String(data.data.fromUserId))
-  void saveLocalMessage(message, owner).catch(() => {})
+  void saveLocalMessage(message, owner, ctx).catch(() => {})
   window.dispatchEvent(new Event('pulse:request-local-sync'))
   return message
 }
@@ -343,8 +349,13 @@ function isTransientSendError(error: unknown) {
 }
 
 async function sendViaWebSocket(payload: SendMessagePayload): Promise<ChatMessage> {
-  const owner = payload.fromUserId || currentLocalUser()
+  const identity = payload.identity || accountIdentity()
+  requireAccount(identity)
+  const owner = identity.userId
+  if (payload.fromUserId && payload.fromUserId !== owner) throw new Error('账号已切换')
+  const ctx = await localContext(owner)
   const ready = await ensureWsReady(getToken(), 6000)
+  requireAccount(identity)
   if (!ready) throw new Error('WebSocket 未连接')
   const ack = await sendChatMessageAwaitAck({
       conversationId: payload.conversationId,
@@ -374,12 +385,14 @@ async function sendViaWebSocket(payload: SendMessagePayload): Promise<ChatMessag
       atAll: payload.atAll,
       deliveryState: 'sent',
   }
-  void saveLocalMessage(message, owner).catch(() => window.dispatchEvent(new Event('pulse:request-local-sync')))
+  void saveLocalMessage(message, owner, ctx).catch(() => window.dispatchEvent(new Event('pulse:request-local-sync')))
   window.dispatchEvent(new Event('pulse:request-local-sync'))
   return message
 }
 
 export async function sendTextMessage(payload: SendMessagePayload): Promise<ChatMessage> {
+  payload = { ...payload, identity: payload.identity || accountIdentity(), fromUserId: payload.fromUserId || currentLocalUser() }
+  requireAccount(payload.identity!)
   try {
     // Business message types 7/8 still use their dedicated HTTP workflow;
     // regular text and all attachments use the metadata-only WS path.
@@ -387,11 +400,12 @@ export async function sendTextMessage(payload: SendMessagePayload): Promise<Chat
     return await sendViaWebSocket(payload)
   } catch (error) {
     if (!isTransientSendError(error)) throw error
+    requireAccount(payload.identity!)
     queueFailedMessage(payload)
     return {
       id: payload.clientMsgId,
       conversationId: payload.conversationId,
-      fromUserId: '',
+      fromUserId: payload.fromUserId || '',
       toUserId: payload.toUserId || '',
       content: payload.content,
       msgType: payload.msgType ?? 0,
@@ -408,7 +422,7 @@ export async function sendTextMessage(payload: SendMessagePayload): Promise<Chat
 }
 
 registerOutboxSender((payload: OutboxMessagePayload) =>
-  sendViaWebSocket({ ...payload, msgType: payload.msgType as MsgType | undefined }),
+  (payload.msgType || 0) > 6 ? postMessage({ ...payload, msgType: payload.msgType as MsgType }) : sendViaWebSocket({ ...payload, msgType: payload.msgType as MsgType | undefined }),
 )
 
 export function parseFilePayload(content?: string): FilePayload | null {
@@ -480,9 +494,9 @@ export async function deleteMessages(
   msgIds: string[],
   mode: 'self' | 'both' = 'self',
 ): Promise<void> {
-  await http.post(`/v1/conversations/${conversationId}/messages/delete`, { msgIds, mode })
-  await deleteLocalMessages(msgIds)
-  await deleteLocalMessages(msgIds)
+  const identity = accountIdentity(), ctx = await localContext(identity.userId)
+  await http.post(`/v1/conversations/${conversationId}/messages/delete`, { msgIds, mode }, { pulseIdentity: identity })
+  await deleteLocalMessages(msgIds, ctx)
 }
 
 export async function forwardMessages(
