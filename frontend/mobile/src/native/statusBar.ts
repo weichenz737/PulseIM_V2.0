@@ -31,9 +31,8 @@ export function setStatusBarColor(color: string) {
 }
 
 export function setStatusBarTheme(theme: StatusBarTheme) {
-  // Capacitor's Style describes icon color, not the application theme.
-  // A light application theme needs dark icons and vice versa.
-  return StatusBar.setStyle({ style: theme === 'light' ? Style.Dark : Style.Light })
+  // Capacitor names the style after the background it will appear on.
+  return StatusBar.setStyle({ style: theme === 'light' ? Style.Light : Style.Dark })
 }
 
 export function applyNativeStatusBar(

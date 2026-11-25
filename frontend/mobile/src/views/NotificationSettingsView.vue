@@ -3,9 +3,29 @@ defineOptions({ name: 'NotificationSettingsView' })
 import { useRouter } from 'vue-router'
 import { smartBack } from '@/utils/navBack'
 import { useNotificationSettingsStore } from '@/stores/notificationSettings'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { isNativeApp, isAndroid } from '@/native/platform'
+import { onAppStateChange } from '@/native/app'
+import { systemNotificationStatus, openSystemNotificationSettings, openBackgroundSettings } from '@/native/backgroundMessaging'
 
 const router = useRouter()
 const notif = useNotificationSettingsStore()
+const systemEnabled = ref<boolean | null>(null)
+const batteryStatus = ref('')
+let appListener: { remove(): Promise<void> } | undefined
+async function refreshSystemStatus() {
+  if (!isNativeApp) return
+  try {
+    const status = await systemNotificationStatus()
+    systemEnabled.value = status.enabled
+    batteryStatus.value = status.backgroundRestricted ? '后台运行受限' : status.batteryExempt ? '已豁免电池优化' : '系统管理'
+  } catch { systemEnabled.value = null }
+}
+onMounted(() => {
+  void refreshSystemStatus()
+  void onAppStateChange(({ isActive }) => { if (isActive) void refreshSystemStatus() }).then(handle => { appListener = handle })
+})
+onUnmounted(() => { void appListener?.remove() })
 
 function goBack() {
   smartBack(router)
@@ -23,6 +43,22 @@ function goBack() {
     </header>
 
     <main class="main">
+      <section v-if="systemEnabled !== null" class="group">
+        <button type="button" class="item system-notification-setting" @click="openSystemNotificationSettings">
+          <div class="item-text">
+            <span class="item-label">系统通知：{{ systemEnabled ? '已开启' : '未开启' }}</span>
+            <span class="item-sub">{{ systemEnabled ? '点击管理通知、锁屏提醒和桌面角标' : '系统已阻止通知，请开启允许通知和桌面角标' }}</span>
+          </div>
+          <span>{{ systemEnabled ? '管理' : '去开启' }} ›</span>
+        </button>
+        <button v-if="isAndroid" type="button" class="item system-notification-setting" @click="openBackgroundSettings">
+          <div class="item-text">
+            <span class="item-label">后台运行与电池</span>
+            <span class="item-sub">锁屏收消息有延迟时，可在系统应用详情中调整后台耗电设置。</span>
+          </div>
+          <span class="battery-status">{{ batteryStatus }} ›</span>
+        </button>
+      </section>
       <p class="group-title">消息通知</p>
       <section class="group">
         <div class="item switch-item">
@@ -135,6 +171,8 @@ function goBack() {
 </template>
 
 <style scoped>
+.battery-status { flex: none; }
+.system-notification-setting { width: 100%; border: 0; background: transparent; text-align: left; color: var(--pulse-primary); gap: 12px; }
 .notify-page {
   min-height: 100%;
   background: var(--pulse-page-bg, var(--pulse-bg));

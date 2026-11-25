@@ -111,9 +111,9 @@ public class FileTransferAssistantService {
         OffsetDateTime now = OffsetDateTime.now();
         jdbcTemplate.update("""
                 INSERT INTO sys_user(
-                    id, phone, password_hash, nickname, file_transfer_assistant,
+                    id, phone, password_hash, nickname, file_transfer_assistant, avatar_url,
                     status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, TRUE, 1, ?, ?)
+                VALUES (?, ?, ?, ?, TRUE, '/api/v1/auth/avatars/app', 1, ?, ?)
                 """, id, phone, passwordEncoder.encode(UUID.randomUUID().toString()),
                 ASSISTANT_NAME, now, now);
         return id;

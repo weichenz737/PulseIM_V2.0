@@ -131,7 +131,7 @@ onMounted(() => void load())
         <div class="sheet-header"><button type="button" @click="showMemberPicker = false">取消</button><h3>关注群成员</h3><AppButton variant="primary" type="button" class="confirm" @click="confirmMemberPicker">完成</AppButton></div>
         <div class="member-list">
           <button v-for="member in detail?.members || []" :key="member.userId" type="button" class="member-row" @click="toggleMember(member.userId)">
-            <span class="member-avatar">{{ member.nickname.slice(0, 1) }}</span><span class="member-name">{{ member.nickname }}</span><span class="check" :class="{ on: draftFollowedIds.includes(member.userId) }"><span v-if="draftFollowedIds.includes(member.userId)" class="material-symbols-outlined">check</span></span>
+            <span class="member-avatar">{{ member.nickname.slice(0, 1) }}</span><span class="member-name">{{ member.nickname }}</span><span class="check" :class="{ on: draftFollowedIds.includes(member.userId) }"><AppIcon v-if="draftFollowedIds.includes(member.userId)" class="material-symbols-outlined" name="check" /></span>
           </button>
         </div>
       </div>

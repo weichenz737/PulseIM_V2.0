@@ -36,7 +36,6 @@ const myUserId = computed(() => {
 })
 
 onMounted(async () => {
-  userStore.restoreSession()
   try {
     const msg = await fetchMessage(conversationId.value, msgId.value, myUserId.value || 'me')
     if (msg.msgType !== 4) {
@@ -186,7 +185,7 @@ function locationMapUrl(item: ForwardCardItem) {
           <button v-else-if="item.msgType === 3 && fileOf(item)" type="button" class="voice-card" @click="openItemPreview(item)">
             <AppIcon name="mic"  />
             <span>{{ fileOf(item)?.durationMs ? `语音 ${formatVoiceDuration(fileOf(item)!.durationMs)}` : '语音消息' }}</span>
-            <span class="material-symbols-outlined">play_arrow</span>
+            <AppIcon class="material-symbols-outlined" name="play_arrow" />
           </button>
           <div v-else-if="item.msgType === 4 && nestedForwardOf(item)" class="nested-forward">
             <strong>{{ nestedForwardOf(item)!.title }}</strong>
@@ -206,7 +205,7 @@ function locationMapUrl(item: ForwardCardItem) {
             </span>
           </div>
           <div v-else-if="item.msgType === 6 && locationOf(item)" class="location-card">
-            <span class="material-symbols-outlined location-icon">place</span>
+            <AppIcon class="material-symbols-outlined location-icon" name="place" />
             <span class="location-meta">
               <strong>{{ locationOf(item)!.name || '位置信息' }}</strong>
               <small>{{ locationOf(item)!.address || '暂无详细地址' }}</small>

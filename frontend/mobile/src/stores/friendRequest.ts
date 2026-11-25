@@ -3,13 +3,27 @@ import { ref } from 'vue'
 import { showToast } from 'vant'
 import { onWsMessage } from '@/im/ws'
 import { fetchFriendRequests, type FriendRequestItem } from '@/api/contact'
+import { fetchMyGroupInvites, type GroupJoinRequestItem } from '@/api/conversation'
 import {
   dismissMobileNotification,
   isMobileNotificationDismissed,
 } from '@/utils/notificationDismissals'
 
+import { contactCacheOwner, createContactListCache } from './contactListCache'
+
+interface RequestSnapshot {
+  list: FriendRequestItem[]
+  invites: GroupJoinRequestItem[]
+  pending: number
+  groupPending: number
+}
+const cache = createContactListCache<RequestSnapshot>('contact-list:friend-requests')
+
 export const useFriendRequestStore = defineStore('friendRequest', () => {
   const pendingCount = ref(0)
+  const groupInvites = ref<GroupJoinRequestItem[]>([])
+  const groupPendingCount = ref(0)
+  let refreshEpoch = 0
   const revision = ref(0)
   const list = ref<FriendRequestItem[]>([])
   let unsub: (() => void) | null = null
@@ -17,6 +31,31 @@ export const useFriendRequestStore = defineStore('friendRequest', () => {
   let refreshTimer: ReturnType<typeof setTimeout> | null = null
   let pollTimer: ReturnType<typeof setInterval> | null = null
 
+  const hasSnapshot = ref(false)
+  let owner = ''
+  function restoreSnapshot() {
+    const scope = contactCacheOwner()
+    if (scope !== owner) {
+      owner = scope
+      list.value = []
+      groupInvites.value = []
+      pendingCount.value = groupPendingCount.value = 0
+      hasSnapshot.value = false
+    }
+    function apply(snapshot: RequestSnapshot | null) {
+      if (!snapshot || hasSnapshot.value || scope !== contactCacheOwner() || scope !== owner) return
+      list.value = snapshot.list
+      groupInvites.value = snapshot.invites
+      groupPendingCount.value = snapshot.groupPending
+      pendingCount.value = snapshot.pending
+      hasSnapshot.value = true
+    }
+    apply(cache.peek(scope))
+    if (!hasSnapshot.value && scope) return cache.restore(scope).then(apply).catch(() => {})
+  }
+  function saveSnapshot() {
+    cache.save(owner, { list: list.value, invites: groupInvites.value, pending: pendingCount.value, groupPending: groupPendingCount.value })
+  }
   function bump(count?: number) {
     if (typeof count === 'number' && count >= 0) {
       pendingCount.value = count
@@ -25,8 +64,19 @@ export const useFriendRequestStore = defineStore('friendRequest', () => {
   }
 
   async function refresh() {
+    const restoring = restoreSnapshot()
+    const scope = owner
+    if (!scope) return
+    const epoch = ++refreshEpoch
     try {
-      const res = await fetchFriendRequests()
+      const [res, invites] = await Promise.all([
+        fetchFriendRequests(), fetchMyGroupInvites().catch(() => null), restoring,
+      ])
+      if (epoch !== refreshEpoch || scope !== owner || scope !== contactCacheOwner()) return
+      if (invites) {
+        groupInvites.value = invites.list
+        groupPendingCount.value = invites.pendingCount
+      }
       const hiddenPendingCount = res.list.filter(
         (item) =>
           item.direction === 'incoming' &&
@@ -34,7 +84,9 @@ export const useFriendRequestStore = defineStore('friendRequest', () => {
           isMobileNotificationDismissed('friend', item.id, item.createdAt),
       ).length
       list.value = res.list.filter((item) => !isMobileNotificationDismissed('friend', item.id, item.createdAt))
-      pendingCount.value = Math.max(0, res.pendingCount - hiddenPendingCount)
+      pendingCount.value = Math.max(0, res.pendingCount - hiddenPendingCount) + groupPendingCount.value
+      hasSnapshot.value = true
+      saveSnapshot()
       revision.value += 1
     } catch {
       // ignore transient errors
@@ -47,6 +99,7 @@ export const useFriendRequestStore = defineStore('friendRequest', () => {
     if (item.direction === 'incoming' && item.status === 0) {
       pendingCount.value = Math.max(0, pendingCount.value - 1)
     }
+    saveSnapshot()
     revision.value += 1
   }
 
@@ -69,7 +122,7 @@ export const useFriendRequestStore = defineStore('friendRequest', () => {
 
       const action = String(msg.action ?? '')
       if (typeof msg.pendingCount === 'number') {
-        pendingCount.value = msg.pendingCount
+        pendingCount.value = msg.pendingCount + groupPendingCount.value
       } else if (action === 'request') {
         pendingCount.value += 1
       } else if (action === 'accepted' || action === 'rejected' || action === 'became_friends') {
@@ -98,6 +151,13 @@ export const useFriendRequestStore = defineStore('friendRequest', () => {
   }
 
   function stopWsBridge() {
+    ++refreshEpoch
+    owner = ''
+    hasSnapshot.value = false
+    list.value = []
+    pendingCount.value = 0
+    groupPendingCount.value = 0
+    groupInvites.value = []
     unsub?.()
     unsub = null
     started = false
@@ -112,7 +172,9 @@ export const useFriendRequestStore = defineStore('friendRequest', () => {
   }
 
   return {
+    hasSnapshot, restoreSnapshot,
     pendingCount,
+    groupInvites,
     revision,
     list,
     bump,

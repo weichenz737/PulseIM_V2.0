@@ -1882,16 +1882,28 @@ export function deleteDesktopFavorite(favoriteId: string): Promise<unknown> {
 export function fetchDesktopWallet(): Promise<DesktopWalletSummary> {
   return request<DesktopWalletSummary>('/v1/wallet')
 }
+export function submitDesktopWithdrawal(form: FormData): Promise<{requestNo:string}> {
+  return request<{requestNo:string}>('/v1/wallet/withdrawals', { method: 'POST', body: form })
+}
+export function fetchDesktopWithdrawals(): Promise<Array<{
+  id:number; request_no:string; amount:number; channel:string; status:string;
+  rejection_reason?:string; created_at:string
+}>> {
+  return request('/v1/wallet/withdrawals')
+}
 
 export function fetchDesktopWalletAmountConfig(): Promise<DesktopWalletAmountConfig> {
   return request<DesktopWalletAmountConfig>('/v1/wallet/config')
 }
 
-export function fetchDesktopWalletTransactions(params: { type?: string; from?: string; to?: string } = {}): Promise<DesktopWalletTransaction[]> {
+export function fetchDesktopWalletTransactions(params: { type?: string; direction?: string; from?: string; to?: string; page?: number; size?: number } = {}): Promise<DesktopWalletTransaction[]> {
   const query = new URLSearchParams()
   if (params.type) query.set('type', params.type)
+  if (params.direction) query.set('direction', params.direction)
   if (params.from) query.set('from', params.from)
   if (params.to) query.set('to', params.to)
+  if (params.page) query.set('page', String(params.page))
+  if (params.size) query.set('size', String(params.size))
   const suffix = query.toString() ? `?${query.toString()}` : ''
   return request<DesktopWalletTransaction[]>(`/v1/wallet/transactions${suffix}`)
 }

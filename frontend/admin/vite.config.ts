@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         '/api': {
-          target: 'http://localhost:8080',
+          target: env.PULSE_LOCAL_API_TARGET || 'http://localhost:8080',
           changeOrigin: true,
         },
       },

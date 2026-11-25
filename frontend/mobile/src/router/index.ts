@@ -8,6 +8,13 @@ import {
 // This is a primary home-screen action. Keeping its small component in the
 // entry graph avoids a visible lazy-chunk gap on the first tap.
 import AddFriendView from '@/views/AddFriendView.vue'
+// Include the four main tabs in the startup graph so the first tap after
+// reopening the app does not wait for a separate page chunk.
+import MainLayout from '@/layouts/MainLayout.vue'
+import MessagesView from '@/views/MessagesView.vue'
+import ContactsView from '@/views/ContactsView.vue'
+import DiscoverView from '@/views/DiscoverView.vue'
+import MeView from '@/views/MeView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -52,7 +59,7 @@ const router = createRouter({
     },
     {
       path: '/app',
-      component: () => import('@/layouts/MainLayout.vue'),
+      component: MainLayout,
       meta: { requiresAuth: true },
       children: [
         {
@@ -62,25 +69,25 @@ const router = createRouter({
         {
           path: 'messages',
           name: 'Messages',
-          component: () => import('@/views/MessagesView.vue'),
+          component: MessagesView,
           meta: { keepAlive: true },
         },
         {
           path: 'contacts',
           name: 'Contacts',
-          component: () => import('@/views/ContactsView.vue'),
+          component: ContactsView,
           meta: { keepAlive: true },
         },
         {
           path: 'discover',
           name: 'Discover',
-          component: () => import('@/views/DiscoverView.vue'),
+          component: DiscoverView,
           meta: { keepAlive: true },
         },
         {
           path: 'me',
           name: 'Me',
-          component: () => import('@/views/MeView.vue'),
+          component: MeView,
           meta: { keepAlive: true },
         },
       ],
@@ -224,6 +231,35 @@ const router = createRouter({
       component: () => import('@/views/WalletTransactionDetailView.vue'),
       meta: { requiresAuth: true, backFallback: '/wallet' },
     },
+    ...[
+      ['/wallet/security', 'WalletSecurity'],
+      ['/wallet/security/withdrawal-accounts', 'WalletWithdrawalAccounts'],
+      ['/wallet/security/payment-password', 'WalletPaymentPassword'],
+    ].map(([path, name]) => ({
+      path, name,
+      component: () => import('@/views/WalletSecurityView.vue'),
+      meta: { requiresAuth: true, backFallback: '/wallet/security' },
+    })),
+    ...[
+      ['/wallet/recharge', 'WalletRecharge'],
+      ['/wallet/recharges', 'WalletRechargeRecords'],
+      ['/wallet/recharges/:id', 'WalletRechargeDetail'],
+    ].map(([path, name]) => ({
+      path, name,
+      component: () => import('@/views/WalletRechargeView.vue'),
+      meta: { requiresAuth: true, backFallback: '/wallet' },
+    })),
+    ...[
+      ['/wallet/receive', 'WalletReceive'],
+      ['/wallet/pay/:userId', 'WalletQrPay'],
+      ['/wallet/withdraw', 'WalletWithdraw'],
+      ['/wallet/withdrawals', 'WalletWithdrawals'],
+      ['/wallet/bills', 'WalletBills'],
+    ].map(([path, name]) => ({
+      path, name,
+      component: () => import('@/views/WalletOperationsView.vue'),
+      meta: { requiresAuth: true, backFallback: '/wallet' },
+    })),
     {
       path: '/chat/:id/red-packet',
       name: 'SendRedPacket',
@@ -326,7 +362,7 @@ const router = createRouter({
       path: '/settings/notifications',
       name: 'NotificationSettings',
       component: () => import('@/views/NotificationSettingsView.vue'),
-      meta: { requiresAuth: true, backFallback: '/app/me', keepAlive: true },
+      meta: { requiresAuth: true, backFallback: '/settings/general', keepAlive: true },
     },
     {
       path: '/settings/font-size',
@@ -344,7 +380,7 @@ const router = createRouter({
       path: '/settings/storage',
       name: 'StorageManagement',
       component: () => import('@/views/StorageManagementView.vue'),
-      meta: { requiresAuth: true, nativeOnly: true, backFallback: '/app/me' },
+      meta: { requiresAuth: true, nativeOnly: true, backFallback: '/about' },
     },
     {
       path: '/settings/storage/chat-files',
@@ -404,7 +440,7 @@ const router = createRouter({
       path: '/help',
       name: 'HelpFeedback',
       component: () => import('@/views/HelpFeedbackView.vue'),
-      meta: { requiresAuth: true, backFallback: '/app/me' },
+      meta: { requiresAuth: true, backFallback: '/about' },
     },
     {
       path: '/about',

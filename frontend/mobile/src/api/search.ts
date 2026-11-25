@@ -1,3 +1,4 @@
+import { localConversations, searchAllLocalMessages } from '@/localMessages/repository'
 import http, { type ApiResult } from './http'
 import { resolveAvatarUrl } from './file'
 
@@ -87,9 +88,14 @@ export async function globalSearch(keyword: string): Promise<GlobalSearchResult>
         createdAt?: string
       }>
     }>
-  >('/v1/search', { params: { q: keyword } })
+  >('/v1/search', { params: { q: keyword, includeMessages: false } })
 
   const raw = data.data || {}
+  const local = await localConversations()
+  const byId = new Map(local.map(item => [item.id, item]))
+  const localMessages = await searchAllLocalMessages(keyword)
+  raw.conversations = []
+  raw.messages = localMessages.filter(message => byId.has(message.conversationId)).map(message => ({ msgId: message.id, conversationId: message.conversationId, conversationTitle: byId.get(message.conversationId)!.name, conversationType: byId.get(message.conversationId)!.type === 'group' ? 2 : 1, fromNickname: message.fromNickname || '', content: message.content, msgType: message.msgType, createdAt: message.createdAt }))
   const conversations: SearchConversationHit[] = (raw.conversations || []).map((c) => ({
     conversationId: String(c.conversationId),
     conversationTitle: c.conversationTitle || '聊天',
@@ -124,7 +130,7 @@ export async function globalSearch(keyword: string): Promise<GlobalSearchResult>
           conversationId: m.conversationId,
           conversationTitle: m.conversationTitle,
           conversationType: m.conversationType,
-          avatarUrl: '',
+          avatarUrl: byId.get(m.conversationId)?.avatar || '',
           matchCount: 1,
           preview: m.content,
           latestMsgId: m.msgId,

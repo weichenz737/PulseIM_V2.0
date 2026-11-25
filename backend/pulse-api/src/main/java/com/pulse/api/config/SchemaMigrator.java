@@ -30,7 +30,33 @@ public class SchemaMigrator implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         migrationFailed = false;
         jdbcTemplate.execute("SELECT pg_advisory_xact_lock(" + MIGRATION_LOCK_ID + ")");
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS sys_apns_device (
+                    id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL,
+                    device_id VARCHAR(128) UNIQUE NOT NULL, token VARCHAR(200) NOT NULL,
+                    sandbox BOOLEAN NOT NULL DEFAULT FALSE, active BOOLEAN NOT NULL DEFAULT TRUE,
+                    preview BOOLEAN NOT NULL DEFAULT TRUE, sound BOOLEAN NOT NULL DEFAULT TRUE,
+                    last_badge INT NOT NULL DEFAULT -1, last_stamp TEXT NOT NULL DEFAULT '',
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """);
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS im_group_avatar (
+                    conversation_id BIGINT PRIMARY KEY REFERENCES im_conversation(id) ON DELETE CASCADE,
+                    image_data BYTEA NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """);
         jdbcTemplate.execute("ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS file_transfer_assistant BOOLEAN NOT NULL DEFAULT FALSE");
+        jdbcTemplate.update("""
+                UPDATE sys_user
+                SET avatar_url = '/api/v1/auth/avatars/preset-' || (1 + FLOOR(RANDOM() * 9))::INT
+                WHERE COALESCE(TRIM(avatar_url), '') = '' AND NOT file_transfer_assistant
+                """);
+        jdbcTemplate.update("""
+                UPDATE sys_user SET avatar_url = '/api/v1/auth/avatars/app'
+                WHERE file_transfer_assistant AND avatar_url IS DISTINCT FROM '/api/v1/auth/avatars/app'
+                """);
         jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS pulse_schema_version (
                     version INT PRIMARY KEY,
@@ -46,6 +72,7 @@ public class SchemaMigrator implements ApplicationRunner {
         // community migration marker so an old database cannot make wallet
         // requests fail with a generic 500.
         createWalletSchema();
+        createWalletOperationsSchema();
         createAccountDeletionSchema();
         // Auto-delete settings were introduced after some databases had already
         // reached the current marker. Keep this repair idempotent so those
@@ -1511,6 +1538,84 @@ public class SchemaMigrator implements ApplicationRunner {
         exec("ALTER TABLE community_post ADD COLUMN IF NOT EXISTS quoted_media_file_ids TEXT");
     }
 
+    private void createWalletOperationsSchema() {
+        exec("ALTER TABLE wallet_transaction ADD COLUMN IF NOT EXISTS source VARCHAR(32)");
+        exec("CREATE INDEX IF NOT EXISTS idx_wallet_qr_receipts ON wallet_transaction(user_id,id) WHERE source='QR_TRANSFER' AND direction='IN'");
+        exec("""
+                CREATE TABLE IF NOT EXISTS wallet_withdrawal_account (
+                    user_id BIGINT NOT NULL,
+                    channel VARCHAR(16) NOT NULL CHECK (channel IN ('ALIPAY','WECHAT','BANK')),
+                    account_name VARCHAR(100) NOT NULL,
+                    card_number VARCHAR(40),
+                    receipt_image BYTEA,
+                    receipt_content_type VARCHAR(40),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    PRIMARY KEY (user_id, channel)
+                )
+                """);
+        exec("""
+                CREATE TABLE IF NOT EXISTS wallet_withdrawal (
+                    id BIGSERIAL PRIMARY KEY,
+                    request_no VARCHAR(40) NOT NULL UNIQUE,
+                    user_id BIGINT NOT NULL,
+                    amount BIGINT NOT NULL CHECK (amount > 0),
+                    channel VARCHAR(16) NOT NULL,
+                    account_name VARCHAR(100) NOT NULL,
+                    card_number VARCHAR(40),
+                    receipt_image BYTEA,
+                    receipt_content_type VARCHAR(40),
+                    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                    rejection_reason VARCHAR(256),
+                    transfer_reference VARCHAR(128),
+                    operator_id BIGINT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    processed_at TIMESTAMPTZ
+                )
+                """);
+        exec("CREATE INDEX IF NOT EXISTS idx_wallet_withdrawal_user_time ON wallet_withdrawal(user_id, created_at DESC)");
+        exec("CREATE INDEX IF NOT EXISTS idx_wallet_withdrawal_status_time ON wallet_withdrawal(status, created_at DESC)");
+        exec("CREATE INDEX IF NOT EXISTS idx_wallet_tx_trade_no ON wallet_transaction(trade_no)");
+        createWalletRechargeSchema();
+    }
+
+    void createWalletRechargeSchema() {
+        exec("""
+                CREATE TABLE IF NOT EXISTS wallet_recharge_method (
+                    id BIGSERIAL PRIMARY KEY,
+                    channel VARCHAR(16) NOT NULL CHECK (channel IN ('ALIPAY','WECHAT','BANK')),
+                    account_name VARCHAR(100) NOT NULL,
+                    account_number VARCHAR(128),
+                    receipt_image BYTEA,
+                    receipt_content_type VARCHAR(40),
+                    enabled BOOLEAN NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """);
+        exec("CREATE INDEX IF NOT EXISTS idx_wallet_recharge_method_channel ON wallet_recharge_method(channel,id DESC)");
+        exec("""
+                CREATE TABLE IF NOT EXISTS wallet_recharge (
+                    id BIGSERIAL PRIMARY KEY,
+                    request_no VARCHAR(40) NOT NULL UNIQUE,
+                    client_request_id UUID NOT NULL,
+                    user_id BIGINT NOT NULL,
+                    method_id BIGINT NOT NULL REFERENCES wallet_recharge_method(id),
+                    amount BIGINT NOT NULL CHECK (amount > 0),
+                    proof_image BYTEA NOT NULL,
+                    proof_content_type VARCHAR(40) NOT NULL,
+                    status VARCHAR(16) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','COMPLETED','REJECTED')),
+                    rejection_reason VARCHAR(256),
+                    reviewer_id BIGINT,
+                    reviewer_name VARCHAR(128),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    reviewed_at TIMESTAMPTZ,
+                    UNIQUE (user_id,client_request_id)
+                )
+                """);
+        exec("CREATE INDEX IF NOT EXISTS idx_wallet_recharge_user_time ON wallet_recharge(user_id,created_at DESC,id DESC)");
+        exec("CREATE INDEX IF NOT EXISTS idx_wallet_recharge_status_time ON wallet_recharge(status,created_at DESC,id DESC)");
+        exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_recharge_posting ON wallet_transaction(trade_no) WHERE trade_type='RECHARGE'");
+    }
+
     private void createWalletSchema() {
         exec("ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS wallet_balance BIGINT NOT NULL DEFAULT 0");
         exec("ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS payment_password_hash VARCHAR(100)");
@@ -1555,14 +1660,14 @@ public class SchemaMigrator implements ApplicationRunner {
         exec("""
                 CREATE TABLE IF NOT EXISTS sys_nickname_config (
                     id SMALLINT PRIMARY KEY CHECK (id = 1),
-                    user_nickname_max_length INT NOT NULL DEFAULT 20,
+                    user_nickname_max_length INT NOT NULL DEFAULT 12,
                     community_nickname_max_length INT NOT NULL DEFAULT 30,
                     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
                 """);
         exec("""
                 INSERT INTO sys_nickname_config(id, user_nickname_max_length, community_nickname_max_length)
-                VALUES (1, 20, 30)
+                VALUES (1, 12, 30)
                 ON CONFLICT (id) DO NOTHING
                 """);
     }

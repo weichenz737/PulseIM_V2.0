@@ -1,20 +1,27 @@
 <script setup lang="ts">
+import { localUnreadTotal } from '@/localMessages/repository'
+import { startLocalMessageSync } from '@/localMessages/sync'
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { useConversationInboxStore } from '@/stores/conversationInbox'
 import { useFriendRequestStore } from '@/stores/friendRequest'
 import { useDiscoverStore } from '@/stores/discover'
 import { useVoiceCallStore } from '@/stores/voiceCall'
+import { useCallAudioRoute } from '@/composables/useCallAudioRoute'
+import { notifyWalletChanged } from '@/utils/walletUpdates'
 import VoiceCallOverlay from '@/components/VoiceCallOverlay.vue'
 import GroupCallOverlay from '@/components/GroupCallOverlay.vue'
 import { useGroupCallStore } from '@/stores/groupCall'
 import MediaVideoOverlay from '@/components/MediaVideoOverlay.vue'
 import MediaActionOverlay from '@/components/MediaActionOverlay.vue'
+import AppImagePreview from '@/components/AppImagePreview.vue'
+import { configureBackgroundMessaging, resumeBackgroundMessaging } from '@/native/backgroundMessaging'
+import { syncIosPush } from '@/native/iosPush'
 import FilePreviewOverlay from '@/components/FilePreviewOverlay.vue'
 import { closeMediaVideoPreview } from '@/composables/useMediaVideoPreview'
 import { closeMediaActions } from '@/composables/useMediaActions'
 import { closeFilePreview } from '@/composables/useFilePreview'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationNormalized } from 'vue-router'
 import { showDialog } from 'vant'
 import { fetchUserProfile } from '@/api/contact'
 import { reportOnlineLog } from '@/api/auth'
@@ -37,7 +44,7 @@ import {
   type DownloadProgress,
 } from '@/native/updater'
 import { absoluteApiUrl } from '@/config/endpoints'
-import { isNativeApp } from '@/native'
+import { isAndroid, isNativeApp } from '@/native'
 import {
   ensureNotificationPermission,
   onNotificationAction,
@@ -56,7 +63,16 @@ const friendRequest = useFriendRequestStore()
 const discover = useDiscoverStore()
 const voiceCall = useVoiceCallStore()
 const groupCall = useGroupCallStore()
+useCallAudioRoute()
 const router = useRouter()
+watch(() => [userStore.userId, userStore.token], () => {
+  void configureBackgroundMessaging(userStore.isLoggedIn ? userStore.userId : '')
+  void syncIosPush(userStore.isLoggedIn ? userStore.userId : '')
+}, { immediate: true })
+watch(() => userStore.isLoggedIn ? userStore.userId : '', userId => {
+  startLocalMessageSync(userId)
+  if (userId) void prefetchCallRingtones()
+}, { immediate: true })
 let sessionEventUnsubscribe: (() => void) | null = null
 let handlingSessionEvent = false
 
@@ -113,6 +129,7 @@ const cachedRootPages = [
 ]
 const routeLoading = ref(false)
 let routeLoadingTimer: number | null = null
+let loadingRoute: RouteLocationNormalized | null = null
 
 function routeComponentKey(route: any) {
   if (route.path.startsWith('/app/')) return 'MainLayout'
@@ -144,19 +161,19 @@ let updateCheckTimer: number | null = null
 let updateProgressListener: { remove: () => Promise<void> } | null = null
 let appStateListener: { remove: () => Promise<void> } | null = null
 
-function beginRouteLoading() {
-  if (routeTransitionDirection.value === 'back') {
-    finishRouteLoading()
-    return
-  }
-  if (routeLoadingTimer !== null) window.clearTimeout(routeLoadingTimer)
+function beginRouteLoading(to: RouteLocationNormalized) {
+  finishRouteLoading()
+  if (routeTransitionDirection.value === 'back') return
+  loadingRoute = to
   routeLoadingTimer = window.setTimeout(() => {
     routeLoading.value = true
     routeLoadingTimer = null
-  }, 90)
+  }, disableRouteTransitions ? 180 : 90)
 }
 
-function finishRouteLoading() {
+function finishRouteLoading(to?: RouteLocationNormalized) {
+  if (to && to !== loadingRoute) return
+  loadingRoute = null
   if (routeLoadingTimer !== null) {
     window.clearTimeout(routeLoadingTimer)
     routeLoadingTimer = null
@@ -171,6 +188,9 @@ function playNativeRouteAnimation() {
     window.clearTimeout(nativeRouteAnimationTimer)
     nativeRouteAnimationTimer = null
   }
+  // The cached page is already rendered; avoid an extra full-page compositor
+  // animation on top of the system back transition.
+  if (routeTransitionDirection.value === 'back') return
   void nextTick(() => {
     window.requestAnimationFrame(() => {
       nativeRouteAnimation.value = routeTransitionDirection.value
@@ -182,11 +202,8 @@ function playNativeRouteAnimation() {
   })
 }
 
-router.beforeEach(() => {
-  beginRouteLoading()
-  return true
-})
-router.onError(finishRouteLoading)
+router.beforeEach(beginRouteLoading)
+router.onError((_error, to) => finishRouteLoading(to))
 
 function stopOrphanedCallRingtone() {
   if (voiceCall.uiState === 'idle' && groupCall.state === 'idle') {
@@ -213,7 +230,7 @@ function isActiveDownload(progress: DownloadProgress) {
 }
 
 async function checkForUpdate() {
-  if (!isNativeApp) return
+  if (!isAndroid) return
   try {
     const [current, latest] = await Promise.all([getAppInfo(), fetchLatestAppVersion()])
     if (!latest.enabled || latest.versionCode <= Number(current.build || 1)) {
@@ -313,7 +330,29 @@ function onVisibilityChange() {
   }
 }
 
+let badgeRefreshPending = false
+let badgeRefreshRunning = false
+async function onLocalMessagesChanged() {
+  badgeRefreshPending = true
+  if (badgeRefreshRunning) return
+  badgeRefreshRunning = true
+  try {
+    while (badgeRefreshPending && userStore.isLoggedIn) {
+      badgeRefreshPending = false
+      const owner = userStore.userId
+      const total = await localUnreadTotal(owner)
+      if (userStore.userId === owner && !badgeRefreshPending) inbox.setUnreadTotal(total)
+    }
+  } catch { /* The next local change retries the badge read. */ }
+  finally { badgeRefreshRunning = false }
+}
+function onLocalSyncReady() {
+  onLocalMessagesChanged()
+  void configureBackgroundMessaging(userStore.isLoggedIn ? userStore.userId : '')
+  void syncIosPush(userStore.isLoggedIn ? userStore.userId : '')
+}
 function onAccountSwitched() {
+  void onLocalMessagesChanged()
   friendRequest.bump(0)
   discover.clearMomentsBadge()
   discover.clearInteractionBadge()
@@ -327,14 +366,10 @@ function warmCommonRouteChunks() {
   const warm = () => {
     commonRouteWarmTimer = null
     void Promise.allSettled([
-      import('@/layouts/MainLayout.vue'),
-      import('@/views/MessagesView.vue'),
-      import('@/views/ContactsView.vue'),
-      import('@/views/DiscoverView.vue'),
-      import('@/views/MeView.vue'),
       import('@/views/ChatView.vue'),
       import('@/views/SearchView.vue'),
       import('@/views/SettingsView.vue'),
+      import('@/views/WalletView.vue'),
     ])
   }
   if (typeof window.requestIdleCallback === 'function') {
@@ -361,6 +396,9 @@ async function refreshMyProfile() {
 
 onMounted(() => {
   sessionEventUnsubscribe = onWsMessage(handleSessionEvent)
+  window.addEventListener('pulse:local-messages-changed', onLocalMessagesChanged)
+  window.addEventListener('pulse:local-sync-ready', onLocalSyncReady)
+  onLocalMessagesChanged()
   window.addEventListener('pulse:account-switched', onAccountSwitched)
   window.addEventListener('pulse:auth-revoked', onAuthRevoked)
   userStore.restoreSession()
@@ -376,7 +414,6 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisibilityChange)
   if (userStore.isLoggedIn) {
     warmCommonRouteChunks()
-    void prefetchCallRingtones()
     prefetchIceServers()
   }
   void checkForUpdate()
@@ -397,8 +434,21 @@ onMounted(() => {
     void onNotificationAction(({ actionId, notification }) => {
       const extra = (notification?.extra || {}) as Record<string, unknown>
       const callId = String(extra.callId || '')
+      if (!callId && extra.conversationId) {
+        if (extra.userId && String(extra.userId) !== String(userStore.userId)) return
+        void router.push({
+          path: `/chat/${encodeURIComponent(String(extra.conversationId))}`,
+          query: {
+            type: extra.type === 'group' ? 'group' : undefined,
+            peerUserId: extra.peerUserId ? String(extra.peerUserId) : undefined,
+            title: extra.title ? String(extra.title) : undefined,
+          },
+        })
+        return
+      }
       if (!callId) return
       const group = !!extra.group
+      if ((group ? groupCall.callId : voiceCall.callId) !== callId) return
       if (actionId === CALL_ACTION_ANSWER) {
         if (group) void groupCall.accept()
         else void voiceCall.acceptIncoming()
@@ -407,16 +457,24 @@ onMounted(() => {
         else voiceCall.rejectIncoming()
       }
     }).catch(() => {})
-    updateCheckTimer = window.setInterval(() => void checkForUpdate(), UPDATE_CHECK_INTERVAL_MS)
-    void onAppStateChange(({ isActive }) => {
+    void onAppStateChange(async ({ isActive }) => {
+      if (isActive) await resumeBackgroundMessaging(userStore.isLoggedIn ? userStore.userId : '')
+      else await configureBackgroundMessaging(userStore.isLoggedIn ? userStore.userId : '')
+      void syncIosPush(userStore.isLoggedIn ? userStore.userId : '', isActive)
       if (isActive) {
         reportSystemEntry()
-        if (userStore.isLoggedIn) void discover.refreshAll()
+        if (userStore.isLoggedIn) {
+          void discover.refreshAll()
+          notifyWalletChanged()
+        }
         void checkForUpdate()
       }
     }).then((handle) => {
       appStateListener = handle
     })
+  }
+  if (isAndroid) {
+    updateCheckTimer = window.setInterval(() => void checkForUpdate(), UPDATE_CHECK_INTERVAL_MS)
     void onDownloadProgress((progress) => {
       const version = availableVersion.value
       const trackedVersion = Number(localStorage.getItem(DOWNLOAD_VERSION_KEY) || 0)
@@ -439,6 +497,8 @@ onUnmounted(() => {
   if (nativeRouteAnimationTimer !== null) window.clearTimeout(nativeRouteAnimationTimer)
   finishRouteLoading()
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('pulse:local-messages-changed', onLocalMessagesChanged)
+  window.removeEventListener('pulse:local-sync-ready', onLocalSyncReady)
   window.removeEventListener('pulse:account-switched', onAccountSwitched)
   window.removeEventListener('pulse:auth-revoked', onAuthRevoked)
   stopCallRingtone()
@@ -456,14 +516,13 @@ watch(
       reportSystemEntry()
       void refreshMyProfile()
       warmLocalCallRingtone()
-      void prefetchCallRingtones()
       prefetchIceServers()
     }
   },
 )
 
-router.afterEach(() => {
-  finishRouteLoading()
+router.afterEach((to) => {
+  finishRouteLoading(to)
   closeMediaVideoPreview()
   closeMediaActions()
   closeFilePreview()
@@ -486,11 +545,13 @@ router.afterEach(() => {
         </keep-alive>
       </transition>
     </router-view>
+    <div v-if="routeLoading" class="route-loading-indicator" role="progressbar" aria-label="正在打开页面" />
     <VoiceCallOverlay />
     <GroupCallOverlay />
     <MediaVideoOverlay />
     <MediaActionOverlay />
     <FilePreviewOverlay />
+    <AppImagePreview />
     <Teleport to="body">
       <div v-if="availableVersion" class="forced-update-mask">
         <section class="forced-update-card" role="dialog" aria-modal="true" aria-labelledby="update-title">
@@ -571,42 +632,16 @@ router.afterEach(() => {
   to { opacity: 1; }
 }
 
-.route-loading-mask {
+.route-loading-indicator {
   position: fixed;
-  inset: 0;
+  inset-block-start: var(--pulse-safe-top, 0px);
+  inset-inline-start: 0;
   z-index: 9000;
-  display: grid;
-  place-items: center;
-  /* A slow or stalled route chunk must never make the whole application look
-     like it has been covered by a dark filter. */
-  background: transparent;
-  color: var(--pulse-text-secondary);
+  width: 32%;
+  height: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--pulse-primary);
   pointer-events: none;
-}
-
-.route-loading-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border: 1px solid var(--pulse-border);
-  border-radius: 14px;
-  background: var(--pulse-surface-container);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
-  font-size: var(--pulse-font-body);
-}
-
-.route-loading-spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--pulse-outline-variant);
-  border-top-color: var(--pulse-primary);
-  border-radius: 50%;
-  animation: route-loading-spin 0.7s linear infinite;
-}
-
-@keyframes route-loading-spin {
-  to { transform: rotate(360deg); }
 }
 
 .forced-update-mask{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:24px;background:rgba(5,9,18,.76);backdrop-filter:blur(8px)}

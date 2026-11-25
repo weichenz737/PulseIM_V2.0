@@ -241,6 +241,7 @@ function openPreview(index?: number) {
 }
 
 function backToGrid() {
+  if (props.directSend) { close(); return }
   mode.value = 'grid'
 }
 
@@ -316,8 +317,32 @@ async function editCurrent() {
   if (isVideoFile(file)) openTrim(previewFileIndex.value)
 }
 
-function rememberDuration(index: number, event: Event) {
-  const duration = Number((event.currentTarget as HTMLVideoElement).duration)
+async function readVideoDuration(video: HTMLVideoElement): Promise<number> {
+  if (Number.isFinite(video.duration) && video.duration > 0) return video.duration
+  // Live WebM recordings do not have a duration header; seeking to the end
+  // lets WebView discover it without decoding the entire recording.
+  if (video.duration !== Infinity) return 0
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timeout)
+      video.removeEventListener('seeked', finish)
+      video.removeEventListener('error', finish)
+      const duration = Number.isFinite(video.duration) ? video.duration : 0
+      try { video.currentTime = 0 } catch { /* media was closed */ }
+      resolve(duration)
+    }
+    const timeout = window.setTimeout(finish, 3000)
+    video.addEventListener('seeked', finish, { once: true })
+    video.addEventListener('error', finish, { once: true })
+    try { video.currentTime = 1e10 } catch { finish() }
+  })
+}
+
+async function rememberDuration(index: number, event: Event) {
+  const video = event.currentTarget as HTMLVideoElement
+  const url = video.currentSrc
+  const duration = await readVideoDuration(video)
+  if (video.currentSrc !== url) return
   if (!Number.isFinite(duration) || duration <= 0) return
   durations.value = { ...durations.value, [index]: duration }
   if (index === previewFileIndex.value && !trimDuration.value) {
@@ -344,12 +369,15 @@ function openTrim(index: number) {
   mode.value = 'trim'
 }
 
-function onTrimMetadata(event: Event) {
-  const duration = Number((event.currentTarget as HTMLVideoElement).duration)
+async function onTrimMetadata(event: Event) {
+  const video = event.currentTarget as HTMLVideoElement
+  const url = video.currentSrc
+  const duration = await readVideoDuration(video)
+  if (video.currentSrc !== url) return
   if (!Number.isFinite(duration) || duration <= 0) return
   trimDuration.value = duration
   trimEnd.value = Math.min(trimEnd.value || duration, duration)
-  void loadTrimFrames()
+  if (mode.value === 'trim') void loadTrimFrames()
 }
 
 function onPreviewVideoReady() {
@@ -461,10 +489,10 @@ function endTrimDrag(event: PointerEvent) {
 
 function pickRecorderMime(): string {
   const options = [
-    'video/mp4;codecs=avc1,mp4a.40.2',
-    'video/mp4',
     'video/webm;codecs=vp8,opus',
     'video/webm',
+    'video/mp4;codecs=avc1,mp4a.40.2',
+    'video/mp4',
   ]
   return options.find((value) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(value)) || 'video/webm'
 }
@@ -504,7 +532,11 @@ async function createTrimmedVideo(file: File, start: number, end: number): Promi
     await waitForEvent(video, 'seeked')
     const stream = captureStream.call(video)
     const mime = pickRecorderMime()
-    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+    const recorder = new MediaRecorder(stream, {
+      ...(mime ? { mimeType: mime } : {}),
+      videoBitsPerSecond: 2_500_000,
+      audioBitsPerSecond: 96_000,
+    })
     const chunks: Blob[] = []
     const stopped = new Promise<Blob>((resolve, reject) => {
       recorder.ondataavailable = (event) => {
@@ -513,7 +545,7 @@ async function createTrimmedVideo(file: File, start: number, end: number): Promi
       recorder.onerror = () => reject(new Error('视频裁剪失败'))
       recorder.onstop = () => resolve(new Blob(chunks, { type: mime.split(';')[0] || file.type || 'video/webm' }))
     })
-    recorder.start(100)
+    recorder.start(1000)
     await video.play()
     await new Promise((resolve) => window.setTimeout(resolve, Math.max(200, (end - start) * 1000)))
     video.pause()
@@ -539,6 +571,10 @@ async function createTrimmedVideo(file: File, start: number, end: number): Promi
 async function applyTrim() {
   const index = previewFileIndex.value
   const file = await ensureFile(index)
+  if (file && isVideoFile(file) && !trimDuration.value) {
+    showToast('正在读取视频时长，请稍后重试')
+    return
+  }
   if (!file || !isVideoFile(file) || trimEnd.value - trimStart.value >= (trimDuration.value || Infinity) - 0.05) {
     if (props.directSend) sendSelected()
     else mode.value = 'preview'
@@ -653,8 +689,9 @@ defineExpose({ handleBack })
     <section v-else-if="mode === 'preview'" class="media-picker-page media-preview-page" @click="showFilterMenu = false">
       <header class="media-picker-header preview-header">
         <button type="button" class="media-picker-back" @click="backToGrid" aria-label="返回"><IconBack /></button>
-        <strong>{{ currentPosition }}/{{ previewIndices.length }}</strong>
-        <button type="button" class="media-picker-select" :aria-pressed="currentSelected" @click="toggleCurrentSelection">
+        <strong>{{ directSend ? '视频预览' : `${currentPosition}/${previewIndices.length}` }}</strong>
+        <span v-if="directSend" class="media-picker-header-spacer" aria-hidden="true"></span>
+        <button v-else type="button" class="media-picker-select" :aria-pressed="currentSelected" @click="toggleCurrentSelection">
           <span class="media-select-circle" :class="{ checked: currentSelected }">
             <span v-if="currentSelected">✓</span>
           </span>
@@ -678,7 +715,7 @@ defineExpose({ handleBack })
         />
         <span v-if="currentIsVideo && !previewVideoReady" class="media-video-loading">视频加载中…</span>
       </div>
-      <div v-if="selectedIndices.length" class="media-preview-thumbs">
+      <div v-if="!directSend && selectedIndices.length" class="media-preview-thumbs">
         <button
           v-for="index in selectedIndices"
           :key="index"
@@ -693,12 +730,13 @@ defineExpose({ handleBack })
         </button>
       </div>
       <footer class="media-picker-footer preview-footer">
-        <button type="button" class="media-edit-button" @click="editCurrent">{{ currentIsVideo ? '裁剪' : '编辑' }}</button>
-        <button type="button" class="media-footer-option" @click="original = !original">
+        <button v-if="directSend" type="button" class="media-edit-button" @click="close">取消</button>
+        <button v-else type="button" class="media-edit-button" @click="editCurrent">{{ currentIsVideo ? '裁剪' : '编辑' }}</button>
+        <button v-if="!directSend" type="button" class="media-footer-option" @click="original = !original">
           <span class="media-radio" :class="{ checked: original }">✓</span>
           原图
         </button>
-        <button type="button" class="media-send-button" @click="sendCurrentPreview">发送({{ selected.length }})</button>
+        <button type="button" class="media-send-button" @click="sendCurrentPreview">{{ directSend ? '发送' : `发送(${selected.length})` }}</button>
       </footer>
     </section>
 

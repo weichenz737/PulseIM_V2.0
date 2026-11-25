@@ -57,6 +57,7 @@ message ChatMessage {
   string reply_to_msg_id = 9;
   repeated int64 mention_user_ids = 10;
   bool at_all = 11;
+  string inline_image_thumb = 12;
 }
 
 message MsgAckPayload {

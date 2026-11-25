@@ -146,7 +146,8 @@ public class ImServerHandler extends SimpleChannelInboundHandler<ImEnvelope> {
                     chat.getClientMsgId(),
                     chat.getReplyToMsgId(),
                     chat.getMentionUserIdsList(),
-                    chat.getAtAll()
+                    chat.getAtAll(),
+                    chat.getInlineImageThumb()
             );
             ctx.writeAndFlush(ImEnvelope.newBuilder()
                     .setCmd(Cmd.MSG_ACK)
@@ -163,6 +164,7 @@ public class ImServerHandler extends SimpleChannelInboundHandler<ImEnvelope> {
                     .setMsgId(enqueued.msgId())
                     .setFromUserId(fromUserId)
                     .setSendTime(System.currentTimeMillis())
+                    .setInlineImageThumb(enqueued.inlineThumb())
                     .build();
             // P2：推送给会话内除发送者外的所有成员，经 Redis 广播由各 IM 节点本地投递，
             // 支持多节点水平扩容；本节点同样通过订阅投递，不会重复。
@@ -177,6 +179,7 @@ public class ImServerHandler extends SimpleChannelInboundHandler<ImEnvelope> {
                     json.put("toUserId", String.valueOf(uid));
                     json.put("msgType", push.getMsgTypeValue());
                     json.put("content", push.getContent());
+                    if (!push.getInlineImageThumb().isBlank()) json.put("inlineThumb", push.getInlineImageThumb());
                     if (push.getContent().startsWith("file:")) {
                         json.put("fileId", push.getContent().substring("file:".length()));
                     }

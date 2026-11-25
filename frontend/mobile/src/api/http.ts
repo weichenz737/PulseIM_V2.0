@@ -58,14 +58,14 @@ export function getToken(): string | null {
   return token
 }
 
-export function setToken(token: string): void {
+export function setToken(token: string, renewed = false): void {
   authStorage().setItem(TOKEN_KEY, token)
   try {
     sessionStorage.removeItem(TOKEN_KEY)
   } catch {
     // Ignore legacy storage cleanup failures.
   }
-  window.dispatchEvent(new CustomEvent('pulse:token-updated', { detail: { token } }))
+  window.dispatchEvent(new CustomEvent('pulse:token-updated', { detail: { token, renewed } }))
 }
 
 export function clearToken(): void {
@@ -121,7 +121,8 @@ export async function refreshTokenIfNeeded(force = false): Promise<string | null
     .then(({ data }) => {
       const next = String(data?.data?.token || '').trim()
       if (!next) throw new Error('刷新 Token 失败')
-      setToken(next)
+      if (storedToken() !== token) return null
+      setToken(next, true)
       return next
     })
     .catch(() => null)
@@ -156,6 +157,9 @@ http.interceptors.response.use(
     const body = response.data as ApiResult<unknown>
     if (body && typeof body.code === 'number' && body.code !== 0) {
       return Promise.reject(new Error(body.message || '请求失败'))
+    }
+    if (String(response.config.method || 'get').toLowerCase() !== 'get' && /^\/v1\/(conversations|friends|contacts|me)(?:\/|$)/.test(String(response.config.url || ''))) {
+      window.dispatchEvent(new Event('pulse:request-local-sync'))
     }
     return response
   },

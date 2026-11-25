@@ -201,7 +201,7 @@ async function submitFeedback() {
     <main class="content">
       <section v-if="activeTab === 'questions'">
         <div class="help-banner">
-          <div class="help-banner-icon"><span class="material-symbols-outlined">support_agent</span></div>
+          <div class="help-banner-icon"><AppIcon class="material-symbols-outlined" name="support_agent" /></div>
           <div class="help-banner-copy">
             <strong>先看看常见问题</strong>
             <span>如果没有找到答案，欢迎告诉我们</span>
@@ -227,7 +227,7 @@ async function submitFeedback() {
           <span>暂无相关问题</span>
         </div>
         <div v-else-if="filteredQuestions.length === 0" class="state search-empty">
-          <span class="material-symbols-outlined state-icon">search_off</span>
+          <AppIcon class="material-symbols-outlined state-icon" name="search_off" />
           <span>没有找到匹配的问题</span>
           <button type="button" class="retry-btn" @click="faqKeyword = ''">查看全部问题</button>
         </div>
@@ -251,7 +251,7 @@ async function submitFeedback() {
 
       <section v-else class="feedback-form">
         <div class="feedback-intro">
-          <span class="material-symbols-outlined">edit_note</span>
+          <AppIcon class="material-symbols-outlined" name="edit_note" />
           <div><strong>告诉我们你的想法</strong><p>描述越详细，我们越容易定位和解决问题。</p></div>
         </div>
         <div class="field-card">
@@ -292,7 +292,7 @@ async function submitFeedback() {
               :disabled="submitting"
               @click="selectImages"
             >
-              <span class="material-symbols-outlined">add_photo_alternate</span>
+              <AppIcon class="material-symbols-outlined" name="add_photo_alternate" />
               <span>添加图片</span>
             </button>
           </div>

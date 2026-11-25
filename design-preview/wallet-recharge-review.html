@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse 钱包充值设计稿</title>
+<link rel="stylesheet" href="../frontend/mobile/node_modules/vant/lib/icon/index.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5fa;color:#172539;font:14px/1.5 "Microsoft YaHei","PingFang SC",sans-serif}button{font:inherit}h1,h2,h3,p{margin:0}h1{font-size:26px}h2{font-size:20px}h3{font-size:16px}small{color:#627486;font-size:12px}.board{max-width:1536px;margin:auto;padding:28px 30px 34px}.intro{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.intro p{margin-top:5px;color:#596b7e}.intro nav{display:flex;gap:8px;flex-wrap:wrap}.intro a{color:#086dc8;text-decoration:none;background:white;border:1px solid #d6e2ef;border-radius:8px;padding:8px 14px}.mobile-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.sample h2{font-size:15px;margin:0 0 8px}.phone{background:#ebf3ff;border:1px solid #d6e5f2;border-radius:20px;overflow:hidden;min-height:720px;position:relative;padding-bottom:22px;box-shadow:0 4px 16px #1538570c}.phone-head{height:65px;padding:0 13px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}.phone-head strong{font-size:20px}.phone-head .van-icon{color:#007cef;font-size:23px}.phone-head span:last-child{text-align:right;color:#0078e6;font-size:12px}.phone-body{display:grid;gap:10px;padding:0 12px}.card{padding:14px;background:#fff;border:1px solid #d4e1ee;border-radius:14px}.card h3{margin-bottom:10px}.channels{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.channel{display:grid;place-items:center;gap:5px;background:#ebf3fd;border:1px solid #cadced;border-radius:10px;padding:8px 2px;font-size:12px;font-weight:600}.channel i{color:#007cff;font-size:23px}.channel i.van-icon-wechat{color:#08af60}.channel.selected{border-color:#007fff;background:#e5f2ff}.field{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #edf1f6}.field:last-child{border-bottom:0}.muted{color:#627486}.link{color:#006ed7;white-space:nowrap}.qr{display:block;width:114px;height:114px;object-fit:contain;margin:8px auto 3px}.qr-note{text-align:center;font-size:11px;color:#677988}.center{text-align:center}.save{display:inline-block;margin-top:6px;border-radius:8px;background:#eaf4ff;color:#006ed7;padding:6px 12px}.money{margin:4px 0 10px;background:#ecf5ff;border:1px solid #b7d9f4;border-radius:9px;padding:8px 11px;font-size:23px;font-weight:700}.upload{border:1px dashed #a8c9e6;border-radius:9px;padding:10px;color:#166eaf;background:#f7fbff}.upload i{margin-right:5px}.primary{background:#007bfa;color:white;border:0;border-radius:10px;font-weight:600;text-align:center;padding:10px 12px}.subtle{margin-top:8px;color:#627486;font-size:12px}.filter-row{display:flex;gap:5px;justify-content:space-between;margin-bottom:7px}.chip{border-radius:7px;background:#f1f5fb;color:#5b6e80;padding:5px 8px;font-size:12px;white-space:nowrap}.chip.selected{background:#e2f0ff;color:#006cd2;font-weight:600}.record{display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:9px;padding:13px 0;border-bottom:1px solid #edf1f6}.record:last-child{border-bottom:0}.record i{background:#ecf5ff;color:#087bea;padding:7px;border-radius:9px;font-size:18px}.record b,.record small{display:block}.record .end{text-align:right}.tag{display:inline-block;padding:3px 8px;border-radius:7px;font-size:12px;white-space:nowrap;color:#7b4a00;background:#fff0d7}.success{color:#087945;background:#def6e7}.failed{color:#b52e48;background:#ffe8ee}.hero{text-align:center;padding:18px 12px}.hero strong{display:block;font-size:32px;margin:4px 0 7px}.reason{background:#fff2f5;border-color:#f5cdd7;color:#a42b45}.reason p{font-size:13px}.proof{border:1px solid #e2ebf4;background:#f9fbfd;border-radius:9px;padding:13px}.proof h3{margin-bottom:5px}.proof .big{font-size:25px;font-weight:700;color:#172539}.proof .field{font-size:12px}.admin-grid{display:grid;gap:20px}.admin{display:grid;grid-template-columns:172px 1fr;background:#f4f6fa;border:1px solid #d9e2eb;border-radius:14px;overflow:hidden;min-height:312px}.sidebar{padding:15px 9px;background:#17283e;color:#d6e3f2}.brand{color:#fff;font-size:17px;font-weight:700;margin:0 8px 17px}.sidebar p:not(.brand){padding:8px;border-radius:7px}.sidebar .active{background:#2a5079;color:#fff}.workspace{padding:14px 18px}.workspace h2{font-size:18px;margin-bottom:10px}.desktop-card{background:#fff;border:1px solid #e3e9f0;border-radius:9px;padding:12px}.desktop-card h3{margin-bottom:8px}.toolbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:9px}.control{border:1px solid #d8e1eb;background:white;padding:6px 9px;border-radius:6px;color:#516579}.action{padding:6px 11px;border-radius:6px;background:#087bfa;color:white;font-weight:600}.action.reject{background:white;border:1px solid #f0b6c4;color:#ae2d47}.table{width:100%;border-collapse:collapse;text-align:left;font-size:12px}.table td,.table th{padding:7px 9px;border-bottom:1px solid #e9eef4}.table th{color:#516579;background:#f7f9fc}.cols{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}.form-line{font-size:12px;margin:7px 0;color:#52667b}.form-line b{color:#172539}.admin-note{margin-top:8px;color:#5b6e80;font-size:12px}.review-cols{display:grid;grid-template-columns:0.8fr 1.2fr;gap:14px}.audit-actions{display:flex;gap:8px;margin-top:10px}.stamp{border-radius:8px;background:#e8f3ff;padding:6px 8px;color:#125fa8;font-size:12px}.board+.board{padding-top:4px}.admin .proof{max-width:245px}.admin .proof h3{font-size:13px}.admin .proof .big{font-size:24px}
+@media(max-width:1050px){.mobile-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.board{padding:16px 10px}.intro{align-items:flex-start;flex-direction:column}.mobile-grid{grid-template-columns:1fr}.admin{display:block}.sidebar{display:none}.cols,.review-cols{grid-template-columns:1fr}.workspace{padding:12px}.table td,.table th{padding:6px 4px}.phone{min-height:0}}
+body[data-view="admin"] #app,body[data-view="app"] #admin{display:none}
+</style>
+<main>
+<section class="board" id="app">
+  <header class="intro"><div><h1>我的钱包 · 充值页面设计</h1><p>钱包首页入口改为「充值」，记录放在充值页右上角。以下为演示数据。</p></div><nav><a href="#app">手机端</a><a href="#admin">管理后台</a></nav></header>
+  <div class="mobile-grid">
+    <article class="sample"><h2>充值 · 支付宝 / 微信</h2><div class="phone">
+      <div class="phone-head"><i class="van-icon van-icon-arrow-left"></i><strong>充值</strong><span>充值记录</span></div>
+      <div class="phone-body">
+        <section class="card"><h3>选择充值方式</h3><div class="channels"><span class="channel selected"><i class="van-icon van-icon-alipay"></i>支付宝</span><span class="channel"><i class="van-icon van-icon-wechat"></i>微信</span><span class="channel"><i class="van-icon van-icon-credit-pay"></i>银行卡</span></div></section>
+        <section class="card"><h3>平台收款信息</h3><div class="field"><span class="muted">收款人</span><b>示例商户</b></div><div class="field"><span class="muted">收款账号</span><b>pulse-demo</b><span class="link">复制</span></div><img class="qr" src="wallet-recharge-demo-qr.png" alt="演示二维码"><p class="qr-note">演示二维码</p><p class="center"><span class="save"><i class="van-icon van-icon-down"></i> 保存收款图片</span></p></section>
+        <section class="card"><h3>充值金额</h3><div class="money">¥ 100.00</div><h3>充值凭证</h3><div class="upload"><i class="van-icon van-icon-plus"></i>上传付款成功截图</div><p class="subtle">请填写实际付款金额。</p></section>
+        <div class="primary" style="opacity:.55">提交充值申请</div>
+      </div></div></article>
+    <article class="sample"><h2>充值 · 银行卡</h2><div class="phone">
+      <div class="phone-head"><i class="van-icon van-icon-arrow-left"></i><strong>充值</strong><span>充值记录</span></div>
+      <div class="phone-body">
+        <section class="card"><h3>选择充值方式</h3><div class="channels"><span class="channel"><i class="van-icon van-icon-alipay"></i>支付宝</span><span class="channel"><i class="van-icon van-icon-wechat"></i>微信</span><span class="channel selected"><i class="van-icon van-icon-credit-pay"></i>银行卡</span></div></section>
+        <section class="card"><h3>平台收款信息</h3><div class="field"><span class="muted">收款人</span><b>示例商户</b></div><div class="field"><span class="muted">银行卡号</span><b>6222 0000 0000 0000</b><span class="link">复制</span></div></section>
+        <section class="card"><h3>充值金额</h3><div class="money">¥ 200.00</div><h3>充值凭证</h3><div class="field"><span><i class="van-icon van-icon-photo-o"></i> 转账凭证.jpg</span><span class="link">预览 · 更换</span></div><p class="subtle">审核通过后，充值金额将计入钱包余额。</p></section>
+        <div class="primary">提交充值申请</div>
+      </div></div></article>
+    <article class="sample"><h2>充值记录</h2><div class="phone">
+      <div class="phone-head"><i class="van-icon van-icon-arrow-left"></i><strong>充值记录</strong><span></span></div>
+      <div class="phone-body"><section class="card"><div class="filter-row"><span class="chip selected">全部</span><span class="chip">待审核</span><span class="chip">已到账</span><span class="chip">已拒绝</span></div>
+        <div class="record"><i class="van-icon van-icon-alipay"></i><span><b>支付宝充值</b><small>11-13 15:20</small></span><span class="end"><b>¥100.00</b><span class="tag">待审核</span></span></div>
+        <div class="record"><i class="van-icon van-icon-credit-pay"></i><span><b>银行卡充值</b><small>11-12 16:45</small></span><span class="end"><b>¥200.00</b><span class="tag success">已到账</span></span></div>
+        <div class="record"><i class="van-icon van-icon-wechat"></i><span><b>微信充值</b><small>11-12 09:10</small></span><span class="end"><b>¥80.00</b><span class="tag failed">已拒绝</span></span></div>
+      </section></div></div></article>
+    <article class="sample"><h2>充值详情 · 已拒绝</h2><div class="phone">
+      <div class="phone-head"><i class="van-icon van-icon-arrow-left"></i><strong>充值详情</strong><span></span></div>
+      <div class="phone-body"><section class="card hero"><p class="muted">微信充值</p><strong>¥80.00</strong><span class="tag failed">已拒绝</span></section>
+        <section class="card reason"><h3>拒绝原因</h3><p>凭证中的实付金额与申请金额不一致。请核对后重新提交。</p></section>
+        <section class="card"><div class="field"><span class="muted">申请单号</span><b>RC202611120003</b></div><div class="field"><span class="muted">提交时间</span><b>11-12 09:10</b></div><div class="field"><span class="muted">审核时间</span><b>11-12 10:05</b></div><div class="field"><span class="muted">充值凭证</span><span class="link">查看图片</span></div></section>
+        <div class="primary">重新申请</div>
+      </div></div></article>
+  </div>
+</section>
+<section class="board" id="admin">
+  <header class="intro"><div><h1>管理后台 · 充值</h1><p>每种方式配置一套平台收款信息。审核核对申请提交时的收款信息。</p></div><nav><a href="#app">回到手机端</a></nav></header>
+  <div class="admin-grid">
+    <article class="admin"><aside class="sidebar"><p class="brand">Pulse 管理后台</p><p>钱包管理</p><p class="active">平台收款方式</p><p>充值审核</p></aside>
+      <div class="workspace"><h2>平台收款方式</h2><div class="cols"><section class="desktop-card">
+        <table class="table"><thead><tr><th>方式</th><th>收款人</th><th>收款账号</th><th>状态</th><th>操作</th></tr></thead><tbody>
+        <tr><td>支付宝</td><td>示例商户</td><td>pulse-demo</td><td><span class="tag success">已启用</span></td><td class="link">编辑</td></tr>
+        <tr><td>微信</td><td>示例商户</td><td>未填写</td><td><span class="tag success">已启用</span></td><td class="link">编辑</td></tr>
+        <tr><td>银行卡</td><td>示例商户</td><td>尾号 0000</td><td><span class="chip">已停用</span></td><td class="link">编辑</td></tr></tbody></table>
+        <p class="admin-note">只向用户展示已启用的方式。</p></section>
+        <section class="desktop-card"><h3>编辑支付宝</h3><p class="form-line">收款人姓名 <b>示例商户</b> · 必填</p><p class="form-line">收款账号 <b>pulse-demo</b> · 选填</p><p class="form-line">收款图片 <b>alipay-demo.png</b> · 必填 <span class="link">更换图片</span></p><p class="form-line">状态 <span class="tag success">已启用</span></p><div class="audit-actions"><span class="action">保存</span><span class="control">取消</span></div></section>
+      </div></div></article>
+    <article class="admin"><aside class="sidebar"><p class="brand">Pulse 管理后台</p><p>钱包管理</p><p>平台收款方式</p><p class="active">充值审核</p></aside>
+      <div class="workspace"><h2>充值审核</h2><div class="cols"><section class="desktop-card">
+        <div class="toolbar"><span class="control">单号 / 用户</span><span class="control">待审核</span><span class="control">全部方式</span><span class="control">提交日期</span><span class="action">查询</span></div>
+        <table class="table"><thead><tr><th>申请单号</th><th>用户</th><th>方式</th><th>金额</th><th>状态</th><th>操作</th></tr></thead><tbody>
+        <tr><td>RC202611130001</td><td>示例用户</td><td>支付宝</td><td>¥100.00</td><td><span class="tag">待审核</span></td><td class="link">审核</td></tr>
+        <tr><td>RC202611130002</td><td>测试用户</td><td>银行卡</td><td>¥200.00</td><td><span class="tag">待审核</span></td><td class="link">审核</td></tr></tbody></table></section>
+        <section class="desktop-card"><h3>审核申请 · RC202611130001</h3><div class="review-cols"><div class="proof"><h3>付款凭证示意</h3><div class="big">¥100.00</div><div class="field"><span class="muted">付款状态</span><b>付款成功</b></div><div class="field"><span class="muted">收款人</span><b>示例商户</b></div><span class="link">查看原图</span></div><div><p class="form-line">申请人 <b>示例用户</b></p><p class="form-line">申请金额 <b>¥100.00</b></p><p class="form-line">充值方式 <b>支付宝</b></p><p class="form-line">收款账号 <b>pulse-demo</b></p><p class="stamp">核对平台实际到账后再通过。</p></div></div><div class="audit-actions"><span class="action">通过并入账</span><span class="action reject">拒绝 · 填写原因</span></div></section>
+      </div></div></article>
+  </div>
+</section>
+</main>
+<script>
+  const view = new URLSearchParams(location.search).get('view')
+  if (view === 'admin' || view === 'app') document.body.dataset.view = view
+</script>
+</html>

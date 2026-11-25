@@ -1,8 +1,10 @@
+import { currentLocalUser, localConversations, rememberLocalConversation, setLocalConversationPin, markLocalRead, hideLocalConversation, clearLocalConversation } from '@/localMessages/repository'
 import http, { getToken, type ApiResult } from './http'
 import { resolveAvatarUrl } from './file'
 import { formatCallPreview } from '@/utils/callPreview'
 import { formatBusinessPreview } from '@/utils/businessPreview'
 import { isMobileNotificationDismissed } from '@/utils/notificationDismissals'
+import { renderFoundingGroupAvatar, type FoundingGroupMember } from '@/utils/groupAvatar'
 
 export type ConversationType = 'personal' | 'group'
 
@@ -17,12 +19,15 @@ export interface ConversationItem {
   id: string
   name: string
   avatar: string
+  /** Creation succeeded but the legacy-server avatar save needs attention. */
+  avatarSetupFailed?: boolean
   /** 无头像时使用的对方真实昵称，不受好友备注影响 */
   avatarName?: string
   preview: string
   lastMsgType?: number
   time: string
   lastMsgTimeMs?: number
+  unpinnedAt?: number
   unread: number
   online: boolean
   onlineHidden?: boolean
@@ -38,7 +43,7 @@ export interface ConversationItem {
   fileTransferAssistant?: boolean
 }
 
-interface BackendConversationVO {
+export interface BackendConversationVO {
   id: number
   type: number
   title: string
@@ -79,12 +84,14 @@ function formatTime(iso?: string): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
 }
 
-function mapItem(vo: BackendConversationVO): ConversationItem {
+export function mapItem(vo: BackendConversationVO): ConversationItem {
   const rawPreview = vo.lastMsgPreview || ''
   return {
     id: String(vo.id),
     name: vo.title || '会话',
-    avatar: resolveAvatarUrl(vo.avatarUrl || ''),
+    avatar: vo.fileTransferAssistant || vo.title === '文件传输助手'
+      ? new URL('pulse-flow-logo.png', window.location.origin + '/').href
+      : resolveAvatarUrl(vo.avatarUrl || ''),
     avatarName: vo.peerNickname ? String(vo.peerNickname) : undefined,
     preview: Number(vo.lastMsgType) === 0 && vo.lastMsgType != null
       ? rawPreview
@@ -123,13 +130,16 @@ export function dedupeConversationItems(list: ConversationItem[]): ConversationI
       byIdentity.set(identity, item)
       continue
     }
+    const latest = (item.lastMsgTimeMs || 0) > (existing.lastMsgTimeMs || 0) ? item : existing
     byIdentity.set(identity, {
       ...existing,
       avatar: existing.avatar || item.avatar,
       avatarName: existing.avatarName || item.avatarName,
       name: existing.name || item.name,
-      preview: existing.preview || item.preview,
-      time: existing.time || item.time,
+      preview: latest.preview || existing.preview || item.preview,
+      lastMsgType: latest.lastMsgType,
+      lastMsgTimeMs: latest.lastMsgTimeMs,
+      time: latest.time || existing.time || item.time,
       unread: Math.max(existing.unread || 0, item.unread || 0),
       online: existing.online || item.online,
       onlineHidden: existing.onlineHidden && item.onlineHidden,
@@ -144,6 +154,7 @@ export function dedupeConversationItems(list: ConversationItem[]): ConversationI
 }
 
 export async function fetchConversations(filter = 'all'): Promise<ConversationItem[]> {
+  if (filter === 'all') return localConversations()
   const { data } = await http.get<ApiResult<BackendConversationVO[]>>('/v1/conversations', {
     params: { filter },
   })
@@ -157,10 +168,14 @@ export async function fetchMyGroups(): Promise<ConversationItem[]> {
 
 /** 打开/创建私聊，返回会话（会同步出现在消息首页） */
 export async function openPrivateConversation(peerUserId: string): Promise<ConversationItem> {
+  const owner = currentLocalUser()
   const { data } = await http.post<ApiResult<BackendConversationVO>>('/v1/conversations/private', {
     peerUserId: Number(peerUserId),
   })
-  return mapItem(data.data)
+  const item = mapItem(data.data)
+  if (currentLocalUser() !== owner) throw new Error('账号已切换')
+  await rememberLocalConversation(item, owner)
+  return item
 }
 
 /** 标记会话已读，清零未读角标并上报已读水位 */
@@ -174,6 +189,7 @@ export async function markConversationRead(
   burnStarted?: Array<{ msgId: string; burnReadAt: string; burnExpiresAt: string }>
 }> {
   if (!conversationId || conversationId.startsWith('tmp_')) return {}
+  const owner = currentLocalUser()
   const body =
     lastReadMsgId && !lastReadMsgId.startsWith('tmp_') && !lastReadMsgId.startsWith('local_')
       ? { lastReadMsgId }
@@ -187,6 +203,7 @@ export async function markConversationRead(
     `/v1/conversations/${conversationId}/read`,
     body,
   )
+  if (owner && currentLocalUser() === owner) await markLocalRead(conversationId, data.data.lastReadSendTime || Date.now())
   return data.data || {}
 }
 
@@ -251,12 +268,30 @@ export async function fetchConversationReadStates(
 export async function createGroupConversation(
   title: string,
   memberIds: string[],
+  founders?: FoundingGroupMember[],
 ): Promise<ConversationItem> {
+  const owner = currentLocalUser()
   const { data } = await http.post<ApiResult<BackendConversationVO>>('/v1/conversations/group', {
     title,
     memberIds: memberIds.map((id) => Number(id)),
   })
-  return mapItem(data.data)
+  const conversation = mapItem(data.data)
+  if (!conversation.avatar && founders?.length) {
+    // Compatibility with servers that do not yet generate founding snapshots.
+    // Save through the existing group profile API so every member receives it.
+    try {
+      const avatar = await renderFoundingGroupAvatar(founders[0]!.userId, founders)
+      await updateGroupAvatar(conversation.id, avatar, true)
+      conversation.avatar = avatar
+    } catch (error) {
+      // The group already exists. Never report creation failure or invite a duplicate submission.
+      console.warn('Group created, but founding avatar could not be saved', error)
+      conversation.avatarSetupFailed = true
+    }
+  }
+  if (currentLocalUser() !== owner) throw new Error('账号已切换')
+  await rememberLocalConversation(conversation, owner)
+  return conversation
 }
 
 export type GroupRole = 'owner' | 'admin' | 'member'
@@ -953,8 +988,8 @@ export async function cancelGroupScheduledMessage(conversationId: string, schedu
   await http.delete(`/v1/conversations/${conversationId}/group/scheduled-messages/${scheduleId}`)
 }
 
-export async function updateGroupAvatar(conversationId: string, avatarUrl: string): Promise<void> {
-  await http.put(`/v1/conversations/${conversationId}/group/avatar`, { avatarUrl })
+export async function updateGroupAvatar(conversationId: string, avatarUrl: string, initial = false): Promise<void> {
+  await http.put(`/v1/conversations/${conversationId}/group/avatar`, { avatarUrl, initial })
 }
 
 export async function setGroupMemberRole(
@@ -1019,7 +1054,17 @@ export async function updateConversationSettings(
     groupRemark?: string
   },
 ): Promise<void> {
+  const owner = currentLocalUser()
   await http.put(`/v1/conversations/${conversationId}/settings`, settings)
+  if (owner && typeof settings.pinned === 'boolean') {
+    const unpinnedAt = settings.pinned ? 0 : Date.now()
+    await setLocalConversationPin(conversationId, settings.pinned, unpinnedAt, owner)
+    if (currentLocalUser() === owner) {
+      window.dispatchEvent(new CustomEvent('pulse:conversation-settings-updated', {
+        detail: { id: conversationId, pinned: settings.pinned, unpinnedAt },
+      }))
+    }
+  }
   if (settings.groupRemark !== undefined || settings.groupNickname !== undefined) {
     invalidateCachedGroupDetail(conversationId)
   }
@@ -1134,6 +1179,7 @@ export async function markConversationUnread(conversationId: string): Promise<vo
 
 export async function removeConversation(conversationId: string): Promise<void> {
   await http.post(`/v1/conversations/${conversationId}/remove`)
+  await hideLocalConversation(conversationId)
 }
 
 export async function deletePrivateConversation(
@@ -1141,6 +1187,8 @@ export async function deletePrivateConversation(
   scope: 'self' | 'both',
 ): Promise<void> {
   await http.post(`/v1/conversations/${conversationId}/delete`, { scope })
+  await clearLocalConversation(conversationId)
+  await hideLocalConversation(conversationId)
 }
 
 export async function clearGroupHistory(
@@ -1148,10 +1196,12 @@ export async function clearGroupHistory(
   scope: 'self' | 'both',
 ): Promise<void> {
   await http.post(`/v1/conversations/${conversationId}/group/clear-history`, { scope })
+  await clearLocalConversation(conversationId)
 }
 
 export async function markAllConversationsRead(): Promise<void> {
   await http.post('/v1/conversations/read-all')
+  await Promise.all((await localConversations()).map(item => markLocalRead(item.id)))
 }
 
 export async function batchConversations(

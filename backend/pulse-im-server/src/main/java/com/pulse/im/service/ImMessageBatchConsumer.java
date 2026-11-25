@@ -152,7 +152,7 @@ public class ImMessageBatchConsumer {
                 // 会话最新消息：同一会话只保留本批最后一条
                 Map<Long, String> lastByConv = new LinkedHashMap<>();
                 for (Entry e : entries) {
-                    lastByConv.put(e.conversationId(), preview(e.content()));
+                    lastByConv.put(e.conversationId(), e.msgType() == 1 ? "[图片]" : preview(e.content()));
                 }
                 List<Object[]> convArgs = new ArrayList<>(lastByConv.size());
                 for (Map.Entry<Long, String> e : lastByConv.entrySet()) {

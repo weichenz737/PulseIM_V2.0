@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { messageTimeMs } from '@/utils/messageTime'
 import { onWsMessage } from '@/im/ws'
 import { useUserStore } from '@/stores/user'
 import {
@@ -19,7 +20,6 @@ export interface ConversationPreviewPatch {
   preview: string
   msgType?: number
   at: number
-  time?: string
   /** 是否自己发出；自己发出不加未读 */
   fromSelf?: boolean
   /** 群聊最新消息的发送人昵称；会话列表需要显示发送人。 */
@@ -95,37 +95,6 @@ function previewFromPayload(msg: Record<string, unknown>): string {
   return text.length > 40 ? `${text.slice(0, 40)}…` : text
 }
 
-function formatNowTime(): string {
-  return new Date().toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
-}
-
-function messageTimeMs(msg: Record<string, unknown>): number {
-  const raw = msg.createdAt ?? msg.created_at ?? msg.sendTime ?? msg.send_time
-  if (typeof raw === 'number' && Number.isFinite(raw)) return raw
-  if (typeof raw === 'string') {
-    const numeric = Number(raw)
-    if (Number.isFinite(numeric) && numeric > 0) return numeric
-    const parsed = Date.parse(raw)
-    if (Number.isFinite(parsed)) return parsed
-  }
-  return 0
-}
-
-function formatMessageTime(ms: number): string {
-  if (!ms) return formatNowTime()
-  const date = new Date(ms)
-  if (Number.isNaN(date.getTime())) return formatNowTime()
-  return date.toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
-}
-
 function isPreviewableMessage(msg: Record<string, unknown>): boolean {
   if (
     msg.recalled ||
@@ -149,12 +118,20 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
   /** 底部「消息」Tab 未读总数（不含免打扰会话由页面侧过滤后写入） */
   const unreadTotal = ref(0)
   /** 顶部未读入口使用的会话来源；同时兼容服务端历史未读和实时推送未读。 */
+  const unreadSourcesHydrated = ref(false)
   const unreadSources = ref<Record<string, UnreadSourceState>>({})
   let unsub: (() => void) | null = null
   let started = false
+  const recentDeliveries = new Set<string>()
+  let deliveryOwner = ''
 
+  let confirmedBadge = false
   function setUnreadTotal(n: number) {
+    const first = !confirmedBadge
+    confirmedBadge = true
+    const previous = unreadTotal.value
     unreadTotal.value = Math.max(0, Math.floor(Number(n) || 0))
+    if (first && unreadTotal.value === previous) void syncUnreadNotifications(previous)
     updateSavedAccountUnreadCount(userStore.userId, unreadTotal.value)
   }
 
@@ -189,6 +166,7 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
    * 实时推送已经记录的发送者信息会保留，避免群聊跳转规则被轮询覆盖。
    */
   function hydrateUnreadSources(items: ConversationUnreadItem[]) {
+    unreadSourcesHydrated.value = true
     const next = { ...unreadSources.value }
     items.forEach((item) => {
       const id = String(item.id || '')
@@ -249,7 +227,6 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
     (n) => {
       void syncUnreadNotifications(n)
     },
-    { immediate: true },
   )
 
   function applyPatch(patch: ConversationPreviewPatch) {
@@ -262,7 +239,6 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
         ...prev,
         ...patch,
         conversationId: id,
-        at: patch.at || Date.now(),
         mentionUnread: patch.mentionUnread ?? prev?.mentionUnread,
       },
     }
@@ -286,8 +262,7 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
     applyPatch({
       conversationId,
       preview: '[阅后即焚消息已销毁]',
-      at: Date.now(),
-      time: formatNowTime(),
+      at: patches.value[conversationId]?.at || 0,
       fromSelf: false,
       replaceServerPreview: true,
     })
@@ -297,7 +272,7 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
     applyPatch({
       conversationId,
       preview: '撤回了一条消息',
-      at: Date.now(),
+      at: patches.value[conversationId]?.at || 0,
       fromSelf: true,
       recalled: true,
     })
@@ -315,7 +290,7 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
       .slice()
       .sort((a, b) => messageTimeMs(a) - messageTimeMs(b))
     const latest = sorted[sorted.length - 1]
-    const at = latest ? messageTimeMs(latest) || Date.now() : Date.now()
+    const at = latest ? messageTimeMs(latest) : 0
     const preview = latest ? previewFromPayload(latest) : ''
     applyPatch({
       conversationId: id,
@@ -323,7 +298,6 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
       preview,
       msgType: latest?.msgType != null ? Number(latest.msgType) : undefined,
       at,
-      time: formatMessageTime(at),
       fromSelf: latest ? String(latest.fromUserId ?? latest.from_user_id ?? '') === String(userStore.userId || '') : false,
       fromNickname: latest ? String(latest.fromNickname ?? latest.from_nickname ?? '').trim() || undefined : undefined,
       replaceServerPreview: true,
@@ -347,7 +321,6 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
       ...prev,
       conversationId: id,
       mentionUnread: false,
-      at: Date.now(),
     })
   }
 
@@ -415,6 +388,15 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
       if (!conversationId) return
       const fromSelf = String(msg.fromUserId ?? '') === String(userStore.userId || '')
       const recalled = normalizedCmd === 'RECALL_MSG' || msg.type === 'recall'
+      const owner = String(userStore.userId || '')
+      if (deliveryOwner !== owner) { recentDeliveries.clear(); deliveryOwner = owner }
+      const messageId = String(msg.msgId ?? msg.id ?? '')
+      if (messageId) {
+        const key = conversationId + ':' + messageId
+        if (!recalled && recentDeliveries.has(key)) return
+        recentDeliveries.add(key)
+        if (recentDeliveries.size > 1024) recentDeliveries.delete(recentDeliveries.values().next().value!)
+      }
       const mentionedMe = !!msg.mentionedMe
       const preview = previewFromPayload(msg)
       if (!preview) return
@@ -423,7 +405,7 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
           msgId: String(msg.msgId ?? msg.id ?? ''),
           preview,
           msgType: msg.msgType != null ? Number(msg.msgType) : undefined,
-          at: Number(msg.sendTime) || Date.now(),
+          at: recalled ? patches.value[conversationId]?.at || 0 : messageTimeMs(msg) || Date.now(),
           fromSelf,
           fromNickname: String(msg.fromNickname ?? msg.from_nickname ?? '').trim() || undefined,
           recalled,
@@ -449,8 +431,11 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
     unsub?.()
     unsub = null
     started = false
+    confirmedBadge = false
+    recentDeliveries.clear()
     patches.value = {}
     unreadSources.value = {}
+    unreadSourcesHydrated.value = false
     revision.value += 1
     unreadTotal.value = 0
     void resetUnreadNotifications()
@@ -465,6 +450,7 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
     setUnreadTotal,
     bumpUnread,
     hydrateUnreadSources,
+    unreadSourcesHydrated,
     clearConversationUnread,
     unreadNavigationSummary,
     applyPatch,
@@ -477,6 +463,5 @@ export const useConversationInboxStore = defineStore('conversationInbox', () => 
     clearMention,
     startWsBridge,
     stopWsBridge,
-    formatNowTime,
   }
 })

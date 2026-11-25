@@ -15,6 +15,7 @@ import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -50,6 +51,14 @@ public class ImPushService implements MessageListener {
             List<Channel> targets = sessionManager.getChannels(toUserId);
             if (targets.isEmpty()) {
                 log.debug("push skip, user offline: {}", toUserId);
+                return;
+            }
+
+            if ("wallet_changed".equals(event)) {
+                writeText(targets, objectMapper.writeValueAsString(Map.of(
+                        "cmd", "WALLET_CHANGED", "event", "wallet_changed",
+                        "toUserId", String.valueOf(toUserId),
+                        "sendTime", node.path("sendTime").asLong(System.currentTimeMillis()))));
                 return;
             }
 
@@ -272,6 +281,7 @@ public class ImPushService implements MessageListener {
                 && node.path("fileId").asText("").isBlank()
                 && (transportContent.length() > 512 || transportContent.startsWith("data:")));
         out.put("content", legacyFilePayload ? "[legacy-file]" : transportContent);
+        if (node.hasNonNull("inlineThumb")) out.put("inlineThumb", node.path("inlineThumb").asText(""));
         out.put("legacyFile", legacyFilePayload);
         String fileId = node.path("fileId").asText("");
         if (fileId.isBlank() && transportContent.startsWith("file:")) {

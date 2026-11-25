@@ -66,6 +66,24 @@ const router = createRouter({
           meta: { permission: 'user_balance_records' },
         },
         {
+          path: 'wallet-withdrawals',
+          name: 'WalletWithdrawals',
+          component: () => import('@/views/WalletWithdrawalsView.vue'),
+          meta: { permission: 'user_balance_records' },
+        },
+        {
+          path: 'wallet-recharge-methods',
+          name: 'WalletRechargeMethods',
+          component: () => import('@/views/WalletRechargesView.vue'),
+          meta: { permission: 'wallet_recharge_methods' },
+        },
+        {
+          path: 'wallet-recharges',
+          name: 'WalletRecharges',
+          component: () => import('@/views/WalletRechargesView.vue'),
+          meta: { permission: 'wallet_recharge_review' },
+        },
+        {
           path: 'user-friend-delete-logs',
           name: 'UserFriendDeleteLogs',
           component: () => import('@/views/UserFriendDeleteLogsView.vue'),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { showConfirmDialog, showDialog, showImagePreview, showToast } from 'vant'
+import { showConfirmDialog, showDialog, showToast } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import { useRoute, useRouter } from 'vue-router'
 import CommunityReportDialog from '@/components/CommunityReportDialog.vue'
 import MapAppChooser from '@/components/MapAppChooser.vue'
@@ -422,7 +423,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-else-if="loadError || !post" class="page-state">
-          <span class="material-symbols-outlined state-icon">article</span>
+          <AppIcon class="material-symbols-outlined state-icon" name="article" />
           <h2>暂时无法查看这条动态</h2>
           <p>{{ loadError || '动态不存在或已删除' }}</p>
           <button type="button" @click="goBack">返回圈子</button>
@@ -438,7 +439,7 @@ onBeforeUnmount(() => {
             <strong>{{ post.nickname }}</strong>
             <span>{{ formatTime(post.createdAt) }}</span>
           </div>
-          <span v-if="post.pinned" class="pinned-chip"><span class="material-symbols-outlined">keep</span>置顶</span>
+          <span v-if="post.pinned" class="pinned-chip"><AppIcon class="material-symbols-outlined" name="keep" />置顶</span>
           <span v-if="statusLabel(post.status)" class="status-chip">{{ statusLabel(post.status) }}</span>
           <span v-else class="community-chip"><AppIcon name="groups"  />圈子动态</span>
         </header>
@@ -461,20 +462,20 @@ onBeforeUnmount(() => {
           >
             <img v-if="post.mediaTypes[index] === 'video' && mediaSource(index)" :src="mediaSource(index)" alt="视频封面" />
             <img v-else-if="mediaSource(index)" :src="mediaSource(index)" alt="" />
-            <span v-if="post.mediaTypes[index] === 'video' || isVideoUrl(mediaSource(index))" class="video-badge material-symbols-outlined">play_circle</span>
+            <AppIcon v-if="post.mediaTypes[index] === 'video' || isVideoUrl(mediaSource(index))" class="video-badge material-symbols-outlined" name="play_circle" />
           </button>
         </div>
 
         <button v-if="post.locationName" type="button" class="location-card" @click="openLocationMap">
           <div class="location-mark">
-            <span class="material-symbols-outlined">place</span>
+            <AppIcon class="material-symbols-outlined" name="place" />
             <i /><i /><i />
           </div>
           <div class="location-copy">
             <strong>{{ post.locationName }}</strong>
             <span>{{ post.locationAddress || '发布者标记的位置' }}</span>
           </div>
-          <span class="material-symbols-outlined location-open">open_in_new</span>
+          <AppIcon class="material-symbols-outlined location-open" name="open_in_new" />
         </button>
 
         <div class="engagement-summary">
@@ -484,11 +485,11 @@ onBeforeUnmount(() => {
 
         <div class="post-actions">
           <button type="button" :class="{ active: post.likedByMe }" @click="onLike">
-            <span class="material-symbols-outlined">favorite</span>
+            <AppIcon class="material-symbols-outlined" name="favorite" />
             {{ post.likedByMe ? '已赞' : '点赞' }}
           </button>
           <button type="button" @click="commentOpen = !commentOpen">
-            <span class="material-symbols-outlined">chat_bubble</span>
+            <AppIcon class="material-symbols-outlined" name="chat_bubble" />
             评论
           </button>
           <button type="button" :class="{ active: post.favoritedByMe }" @click="onFavorite">
@@ -496,11 +497,11 @@ onBeforeUnmount(() => {
             {{ post.favoritedByMe ? '已收藏' : '收藏' }}
           </button>
           <button type="button" @click="forwardPost">
-            <span class="material-symbols-outlined">repeat</span>
+            <AppIcon class="material-symbols-outlined" name="repeat" />
             转发
           </button>
           <button type="button" @click="reportVisible = true">
-            <span class="material-symbols-outlined">flag</span>
+            <AppIcon class="material-symbols-outlined" name="flag" />
             举报
           </button>
         </div>
@@ -508,7 +509,7 @@ onBeforeUnmount(() => {
         <section ref="commentsSectionRef" class="comments-section">
           <header><h2>评论</h2><span>{{ post.commentCount }}</span></header>
           <div v-if="!post.comments.length" class="comments-empty">
-            <span class="material-symbols-outlined">chat_bubble</span>
+            <AppIcon class="material-symbols-outlined" name="chat_bubble" />
             <p>还没有评论，说说你的看法吧</p>
           </div>
           <MomentComments

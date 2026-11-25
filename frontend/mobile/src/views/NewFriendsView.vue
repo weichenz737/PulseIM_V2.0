@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { smartBack } from '@/utils/navBack'
 import { showConfirmDialog, showToast } from 'vant'
@@ -12,12 +12,15 @@ import {
 } from '@/api/contact'
 import { useFriendRequestStore } from '@/stores/friendRequest'
 import UserAvatar from '@/components/UserAvatar.vue'
+import { acceptGroupInvite, rejectGroupInvite, type GroupJoinRequestItem } from '@/api/conversation'
 
 const router = useRouter()
 const friendRequest = useFriendRequestStore()
-const { list: storeList } = storeToRefs(friendRequest)
-const loading = ref(true)
+const { list: storeList, groupInvites } = storeToRefs(friendRequest)
+const cached = friendRequest.restoreSnapshot()
+const loading = ref(false)
 const refreshing = ref(false)
+const loadFailed = ref(false)
 const acceptVisible = ref(false)
 const acceptTarget = ref<FriendRequestItem | null>(null)
 const acceptRemark = ref('')
@@ -26,15 +29,30 @@ const resendingId = ref('')
 const deletingId = ref('')
 
 const list = computed(() => storeList.value)
-const empty = computed(() => list.value.length === 0)
+const empty = computed(() => list.value.length === 0 && groupInvites.value.length === 0)
+const processingGroupInvite = ref('')
+async function respondGroupInvite(item: GroupJoinRequestItem, accept: boolean) {
+  if (processingGroupInvite.value) return
+  processingGroupInvite.value = item.id
+  try {
+    if (accept) await acceptGroupInvite(item.id)
+    else await rejectGroupInvite(item.id)
+    showToast(accept ? '已同意群邀请' : '已拒绝群邀请')
+    await friendRequest.refresh()
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : '处理群邀请失败')
+  } finally { processingGroupInvite.value = '' }
+}
 
 onMounted(async () => {
+  await cached
   friendRequest.startWsBridge()
-  loading.value = true
+  loading.value = !friendRequest.hasSnapshot
   try {
     await friendRequest.refresh()
   } finally {
     loading.value = false
+    loadFailed.value = !friendRequest.hasSnapshot
   }
 })
 
@@ -46,13 +64,6 @@ async function onPullRefresh() {
     refreshing.value = false
   }
 }
-
-watch(
-  () => friendRequest.revision,
-  () => {
-    // 列表由 store.refresh 更新
-  },
-)
 
 function goBack() {
   smartBack(router)
@@ -171,9 +182,25 @@ function statusText(item: FriendRequestItem) {
         loading-text="刷新中..."
         @refresh="onPullRefresh"
       >
-        <div v-if="loading" class="state">加载中...</div>
-        <div v-else-if="empty" class="state">暂无好友申请</div>
+        <div v-if="loading && !friendRequest.hasSnapshot" class="state">加载中...</div>
+        <div v-else-if="loadFailed && !friendRequest.hasSnapshot" class="state">暂时无法加载，下拉重试</div>
+        <div v-else-if="empty && !loading && friendRequest.hasSnapshot" class="state">暂无好友申请或群邀请</div>
         <div v-else class="req-list">
+          <div v-for="item in groupInvites" :key="'group-invite-' + item.id" class="req-item">
+            <div class="req-main">
+              <div class="req-info">
+                <div class="req-name">群邀请：{{ item.groupTitle }}</div>
+                <div class="req-msg">{{ item.inviterNickname || '好友' }} 邀请你加入群聊</div>
+              </div>
+            </div>
+            <div class="req-actions">
+              <template v-if="item.status === 0">
+                <button type="button" class="btn reject" :disabled="!!processingGroupInvite" @click="respondGroupInvite(item, false)">拒绝</button>
+                <button type="button" class="btn accept" :disabled="!!processingGroupInvite" @click="respondGroupInvite(item, true)">同意</button>
+              </template>
+              <span v-else class="status">{{ item.status === 1 ? '已同意' : item.status === 2 ? '已拒绝' : '已取消' }}</span>
+            </div>
+          </div>
           <van-swipe-cell v-for="item in list" :key="item.id" class="request-swipe">
             <div class="req-item">
               <button type="button" class="req-main" @click="openProfile(item)">

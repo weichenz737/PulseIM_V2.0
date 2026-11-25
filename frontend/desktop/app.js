@@ -43,6 +43,8 @@ import {
   fetchDesktopFavorites,
   fetchDesktopFavorite,
   fetchDesktopWallet,
+  submitDesktopWithdrawal,
+  fetchDesktopWithdrawals,
   fetchDesktopWalletAmountConfig,
   fetchDesktopWalletTransactions,
   fetchDesktopWalletTransaction,
@@ -836,11 +838,18 @@ const state = {
   walletSummary: { balance: 0, hasPaymentPassword: false },
   walletAmountConfig: { redPacketMaxCents: 20000, transferMaxCents: 1000000 },
   walletTransactions: [],
+  walletPage: 1,
+  walletHasMore: false,
+  walletMoreLoading: false,
   walletLoading: false,
   walletError: '',
   walletType: '',
+  walletDirection: '',
   walletFrom: '',
   walletTo: '',
+  walletReceiveQr: '',
+  walletWithdrawals: [],
+  walletWithdrawBusy: false,
   walletPasswordDialog: false,
   walletPasswordBusy: false,
   walletPasswordError: '',
@@ -938,6 +947,7 @@ let resetSmsTimer = null
 let registerSmsTimer = null
 let inputDialogResolver = null
 let walletPasswordResolver = null
+let walletRefreshPending = false
 let receiveSuccessTimer = null
 let desktopSearchDebounceTimer = null
 let desktopSearchRequestId = 0
@@ -5114,6 +5124,10 @@ function updateDesktopConversationListRow(conversation) {
 function syncRemoteMessage(payload) {
   const normalized = normalizeDesktopPushPayload(payload)
   const command = String(normalized.cmd || normalized.type || normalized.event || '').toUpperCase()
+  if (command === 'WALLET_CHANGED') {
+    if (state.page === 'wallet') void loadWallet()
+    return
+  }
   const forcedLogoutCommands = new Set(['KICK', 'DEVICE_REVOKED', 'SESSION_REVOKED', 'FORCE_LOGOUT', 'TOKEN_REVOKED', 'AUTH_REVOKED'])
   if ((command === 'AUTH_ACK' && normalized.success === false) || forcedLogoutCommands.has(command)) {
     const message = command === 'KICK'
@@ -7627,7 +7641,7 @@ function walletYuan(cents) {
 }
 
 function walletTradeLabel(type) {
-  return type === 'RED_PACKET' ? '红包' : type === 'TRANSFER' ? '转账' : '余额调整'
+  return type === 'RED_PACKET' ? '红包' : type === 'TRANSFER' ? '转账' : type === 'WITHDRAWAL' ? '提现' : '后台充值/调整'
 }
 
 function walletTradeIcon(type) {
@@ -7648,15 +7662,18 @@ async function loadWallet() {
     state.walletError = '在线数据未加载，暂不能获取钱包数据'
     return
   }
-  if (state.walletLoading) return
+  if (state.walletLoading) { walletRefreshPending = true; return }
   state.walletLoading = true
   state.walletError = ''
   render()
   try {
     const params = {
       type: state.walletType || undefined,
+      direction: state.walletDirection || undefined,
       from: state.walletFrom ? `${state.walletFrom}T00:00:00+08:00` : undefined,
       to: state.walletTo ? `${state.walletTo}T23:59:59+08:00` : undefined,
+      page: 1,
+      size: 100,
     }
     const [summary, transactions, amountConfig] = await Promise.all([
       fetchDesktopWallet(),
@@ -7665,17 +7682,44 @@ async function loadWallet() {
     ])
     state.walletSummary = summary
     state.walletTransactions = transactions
+    state.walletPage = 1
+    state.walletHasMore = transactions.length === 100
     state.walletAmountConfig = amountConfig
   } catch (error) {
     state.walletError = error instanceof Error ? error.message : '钱包加载失败'
   } finally {
     state.walletLoading = false
     render()
+    if (walletRefreshPending) {
+      walletRefreshPending = false
+      if (state.page === 'wallet') void loadWallet()
+    }
   }
+}
+
+async function loadMoreWallet() {
+  if (state.walletMoreLoading || !state.walletHasMore) return
+  state.walletMoreLoading = true
+  render()
+  try {
+    const page = state.walletPage + 1
+    const next = await fetchDesktopWalletTransactions({
+      type: state.walletType || undefined,
+      direction: state.walletDirection || undefined,
+      from: state.walletFrom ? `${state.walletFrom}T00:00:00+08:00` : undefined,
+      to: state.walletTo ? `${state.walletTo}T23:59:59+08:00` : undefined,
+      page, size: 100,
+    })
+    state.walletTransactions.push(...next)
+    state.walletPage = page
+    state.walletHasMore = next.length === 100
+  } catch (error) { showToast(error instanceof Error ? error.message : '账单加载失败') }
+  finally { state.walletMoreLoading = false; render() }
 }
 
 function resetWalletFilters() {
   state.walletType = ''
+  state.walletDirection = ''
   state.walletFrom = ''
   state.walletTo = ''
   void loadWallet()
@@ -11152,6 +11196,7 @@ function renderWallet() {
     ['RED_PACKET', '红包'],
     ['TRANSFER', '转账'],
     ['ADMIN_ADJUST', '余额调整'],
+    ['WITHDRAWAL', '提现'],
   ]
   const rows = state.walletTransactions || []
   return `<section class="page page-wallet">
@@ -11162,13 +11207,14 @@ function renderWallet() {
         <strong class="wallet-balance-amount">${walletYuan(summary.balance)}</strong>
         <div class="wallet-balance-actions"><button class="btn btn-primary" data-action="wallet-password">${icon('settings')}支付设置</button><span>余额单位：分</span></div>
       </section>
-      <section class="wallet-summary-grid"><div><span>${icon('arrow')}</span><small>本次筛选收入</small><strong>${walletYuan(rows.filter((item) => item.direction === 'IN').reduce((sum, item) => sum + Number(item.amount || 0), 0))}</strong></div><div><span>${icon('send')}</span><small>本次筛选支出</small><strong>${walletYuan(rows.filter((item) => item.direction === 'OUT').reduce((sum, item) => sum + Number(item.amount || 0), 0))}</strong></div><div><span>${icon('chat')}</span><small>交易笔数</small><strong>${rows.length}</strong></div></section>
+      <section class="wallet-summary-grid"><button class="wallet-quick-action" data-action="wallet-receive-qr">收款码<small>让好友扫码转账</small></button><button class="wallet-quick-action" data-action="wallet-withdraw">提现<small>提交人工处理申请</small></button><button class="wallet-quick-action" data-action="wallet-recharges">充值记录<small>查看后台充余额</small></button><button class="wallet-quick-action" data-action="wallet-bills">查账单<small>查看收支明细</small></button></section>
     </div>
     <section class="wallet-card wallet-transactions-card">
       <div class="wallet-section-heading"><div><h2>收支明细</h2><p>与移动端钱包同步的红包、转账和余额调整记录。</p></div></div>
-      <div class="wallet-filters"><label><span>交易类型</span><select data-wallet-type>${typeOptions.map(([value, label]) => `<option value="${value}" ${state.walletType === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label><span>开始日期</span><input type="date" data-wallet-from value="${escapeHtml(state.walletFrom)}" /></label><label><span>结束日期</span><input type="date" data-wallet-to value="${escapeHtml(state.walletTo)}" /></label><button class="btn" data-action="wallet-reset">重置筛选</button></div>
+      <div class="wallet-filters"><label><span>交易类型</span><select data-wallet-type>${typeOptions.map(([value, label]) => `<option value="${value}" ${state.walletType === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label><span>开始日期</span><input type="date" data-wallet-from value="${escapeHtml(state.walletFrom)}" /></label><label><span>结束日期</span><input type="date" data-wallet-to value="${escapeHtml(state.walletTo)}" /></label><button class="btn" data-action="wallet-reset">重置筛选</button><button class="btn" data-action="wallet-withdrawals">提现记录</button></div>
       ${state.walletError ? `<div class="wallet-error">${escapeHtml(state.walletError)}</div>` : ''}
       ${state.walletLoading ? '<div class="desktop-modal-hint">正在加载钱包明细…</div>' : rows.length ? `<div class="wallet-transaction-list">${rows.map((item) => `<button class="wallet-transaction-row" data-wallet-transaction="${escapeHtml(String(item.id))}"><span class="wallet-transaction-icon ${item.direction === 'IN' ? 'is-in' : 'is-out'}">${icon(walletTradeIcon(item.trade_type))}</span><span class="wallet-transaction-copy"><strong>${walletTradeLabel(item.trade_type)}</strong><small>${escapeHtml(item.remark || item.counterparty_name || item.trade_no || '钱包交易')}</small><time>${escapeHtml(walletFormatTime(item.created_at))}</time></span><strong class="wallet-transaction-amount ${item.direction === 'IN' ? 'is-in' : 'is-out'}">${item.direction === 'IN' ? '+' : '-'}${walletYuan(item.amount)}</strong>${icon('arrow')}</button>`).join('')}</div>` : '<div class="wallet-empty">暂无收支记录</div>'}
+      ${!state.walletLoading && state.walletHasMore ? `<button class="btn wallet-more" data-action="wallet-more" ${state.walletMoreLoading ? 'disabled' : ''}>${state.walletMoreLoading ? '加载中…' : '加载更多'}</button>` : ''}
     </section>
   </section>`
 }
@@ -13400,6 +13446,9 @@ function renderModal() {
   if (state.modal === 'account-deletion-agreement') return renderAccountDeletionAgreementModal()
   if (state.modal === 'confirm') return renderConfirmModal()
   if (state.modal === 'wallet-password') return renderWalletPasswordModal()
+  if (state.modal === 'wallet-withdraw') return renderWalletWithdrawModal()
+  if (state.modal === 'wallet-receive-qr') return renderWalletReceiveQrModal()
+  if (state.modal === 'wallet-withdrawals') return renderWalletWithdrawalsModal()
   if (state.modal === 'redpacket-detail') return renderDesktopRedPacketModal()
   if (state.modal === 'transfer-detail') return renderDesktopTransferModal()
   if (state.modal === 'wallet-detail') return renderWalletDetailModal()
@@ -13514,6 +13563,34 @@ function renderChatSettingsModal() {
 function renderWalletPasswordModal() {
   const hasPassword = Boolean(state.walletSummary?.hasPaymentPassword)
   return modalFrame(hasPassword ? '修改支付密码' : '设置支付密码', '支付密码用于红包、转账等钱包操作。', `<form class="desktop-modal-form wallet-password-form" data-wallet-password-form><p class="wallet-password-tip">请输入6位数字支付密码${hasPassword ? '，修改前需要验证原支付密码' : ''}。</p>${hasPassword ? `<label><span>原支付密码</span><input name="oldPassword" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" value="${escapeHtml(state.walletOldPassword)}" placeholder="请输入原支付密码" /></label>` : ''}<label><span>新支付密码</span><input name="newPassword" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" value="${escapeHtml(state.walletNewPassword)}" placeholder="请输入6位数字" /></label><label><span>确认新密码</span><input name="confirmPassword" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" value="${escapeHtml(state.walletConfirmPassword)}" placeholder="请再次输入" /></label>${state.walletPasswordError ? `<div class="login-error">${escapeHtml(state.walletPasswordError)}</div>` : ''}<button class="btn btn-primary" type="submit" ${state.walletPasswordBusy ? 'disabled' : ''}>${state.walletPasswordBusy ? '提交中…' : (hasPassword ? '确认修改' : '确认设置')}</button></form>`)
+}
+
+function renderWalletWithdrawModal() {
+  const body = `<form class="desktop-modal-form wallet-withdraw-form" data-wallet-withdraw-form>
+    <p class="wallet-password-tip">可用余额 ${walletYuan(state.walletSummary?.balance)}。提交后金额冻结，管理员线下转账后更新结果。</p>
+    <label><span>提现金额（元）</span><input name="yuanAmount" type="number" min="0.01" step="0.01" required /></label>
+    <label><span>提现方式</span><select name="channel" data-wallet-withdraw-channel required><option value="ALIPAY">支付宝</option><option value="WECHAT">微信</option><option value="BANK">银行卡</option></select></label>
+    <label><span>收款人姓名</span><input name="accountName" maxlength="100" required /></label>
+    <label data-wallet-bank-field hidden><span>银行卡号</span><input name="cardNumber" inputmode="numeric" /></label>
+    <label data-wallet-code-field><span>支付宝收款码图片</span><input name="receiptImage" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+    <label><span>支付密码</span><input name="paymentPassword" type="password" inputmode="numeric" maxlength="6" required /></label>
+    <button class="btn btn-primary" type="submit">提交提现申请</button>
+  </form>`
+  return modalFrame('提现申请', '选择收款方式并填写资料', body)
+}
+
+function renderWalletReceiveQrModal() {
+  return modalFrame('我的收款码', '让好友使用 Pulse App 扫一扫并输入转账金额',
+    `<div class="wallet-receive-qr"><img src="${state.walletReceiveQr}" alt="我的收款码" /><p>收款会直接进入你的钱包</p></div>`)
+}
+
+function renderWalletWithdrawalsModal() {
+  const channel = { ALIPAY: '支付宝', WECHAT: '微信', BANK: '银行卡' }
+  const status = { PENDING: '待处理 · 余额已冻结', COMPLETED: '已转账', REJECTED: '已驳回' }
+  const body = state.walletWithdrawals.length
+    ? `<div class="wallet-withdrawal-history">${state.walletWithdrawals.map((item) => `<div><strong>${escapeHtml(channel[item.channel] || item.channel)}提现 · ${walletYuan(item.amount)}</strong><span>${escapeHtml(status[item.status] || item.status)}</span><small>${escapeHtml(walletFormatTime(item.created_at))}</small>${item.rejection_reason ? `<small>${escapeHtml(item.rejection_reason)}</small>` : ''}</div>`).join('')}</div>`
+    : '<div class="desktop-modal-empty">暂无提现记录</div>'
+  return modalFrame('提现记录', '查看提现申请和线下转账处理结果', body)
 }
 
 function renderWalletDetailModal() {
@@ -15513,8 +15590,47 @@ function bindEvents() {
     state.walletConfirmPassword = String(data.get('confirmPassword') || '')
     void submitDesktopPaymentPassword()
   })
+  document.querySelector('[data-wallet-withdraw-form]')?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (state.walletWithdrawBusy) return
+    const form = new FormData(event.currentTarget)
+    const amount = Number(form.get('yuanAmount'))
+    const cents = Math.round(amount * 100)
+    const channel = String(form.get('channel') || '')
+    const file = form.get('receiptImage')
+    if (!Number.isFinite(cents) || cents <= 0) return showToast('请输入正确的提现金额')
+    if (channel === 'BANK' && !/^[0-9 ]{12,40}$/.test(String(form.get('cardNumber') || ''))) return showToast('请填写正确的银行卡号')
+    if (channel !== 'BANK' && (!(file instanceof File) || !file.size)) return showToast('请上传收款码图片')
+    if (channel !== 'BANK' && (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5_000_000)) return showToast('请选择5MB以内的PNG、JPG或WebP图片')
+    if (!/^\d{6}$/.test(String(form.get('paymentPassword') || ''))) return showToast('请输入6位支付密码')
+    form.delete('yuanAmount')
+    form.set('amount', String(cents))
+    state.walletWithdrawBusy = true
+    const submitButton = event.currentTarget.querySelector('button[type="submit"]')
+    if (submitButton) submitButton.disabled = true
+    try {
+      await submitDesktopWithdrawal(form)
+      state.modal = ''
+      render()
+      showToast('提现申请已提交')
+      void loadWallet()
+    } catch (error) { showToast(error instanceof Error ? error.message : '提现申请失败') }
+    finally { state.walletWithdrawBusy = false; if (submitButton) submitButton.disabled = false }
+  })
+  document.querySelector('[data-wallet-withdraw-channel]')?.addEventListener('change', (event) => {
+    const channel = event.currentTarget.value
+    const bank = document.querySelector('[data-wallet-bank-field]')
+    const code = document.querySelector('[data-wallet-code-field]')
+    if (bank) bank.hidden = channel !== 'BANK'
+    if (code) {
+      code.hidden = channel === 'BANK'
+      const label = code.querySelector('span')
+      if (label) label.textContent = `${channel === 'WECHAT' ? '微信' : '支付宝'}收款码图片`
+    }
+  })
   document.querySelector('[data-wallet-type]')?.addEventListener('change', (event) => {
     state.walletType = event.currentTarget.value
+    state.walletDirection = ''
     void loadWallet()
   })
   document.querySelector('[data-wallet-from]')?.addEventListener('change', (event) => {
@@ -16773,7 +16889,7 @@ function bindEvents() {
       void openDesktopSharedContent('media')
     })
   })
-  document.querySelectorAll('[data-action]').forEach((element) => element.addEventListener('click', () => {
+  document.querySelectorAll('[data-action]').forEach((element) => element.addEventListener('click', async () => {
       const action = element.dataset.action
       const profileNavigationActions = new Set(['navigate-back', 'edit-profile', 'account-security', 'storage', 'help', 'notifications', 'new-friends', 'group-notifications', 'files', 'groups', 'publish', 'wallet'])
       if (profileNavigationActions.has(action) && desktopProfileDraftDirty()) {
@@ -16939,6 +17055,28 @@ function bindEvents() {
       resetWalletFilters()
       return
     }
+    if (action === 'wallet-more') { void loadMoreWallet(); return }
+    if (action === 'wallet-receive-qr') {
+      const userId = String(state.profile?.userId || '')
+      if (!/^\d+$/.test(userId)) return showToast('请先加载账号资料')
+      try {
+        state.walletReceiveQr = await QRCode.toDataURL(`pulse://wallet/receive/${userId}`, { width: 320, margin: 2 })
+        state.modal = 'wallet-receive-qr'
+        render()
+      } catch { showToast('收款码生成失败') }
+      return
+    }
+    if (action === 'wallet-withdraw') { state.modal = 'wallet-withdraw'; render(); return }
+    if (action === 'wallet-withdrawals') {
+      try {
+        state.walletWithdrawals = await fetchDesktopWithdrawals()
+        state.modal = 'wallet-withdrawals'
+        render()
+      } catch (error) { showToast(error instanceof Error ? error.message : '提现记录加载失败') }
+      return
+    }
+    if (action === 'wallet-recharges') { state.walletType = 'ADMIN_ADJUST'; state.walletDirection = 'IN'; void loadWallet(); return }
+    if (action === 'wallet-bills') { state.walletType = ''; state.walletDirection = ''; void loadWallet(); return }
     if (action === 'wallet-password') {
       state.walletPasswordDialog = true
       state.walletPasswordError = ''

@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { localMessageMap, markLocalRead, setReadingConversation, localContext, readLocalMeta, type LocalMessageChangeDetail } from '@/localMessages/repository'
+import { rememberConversationFromServer, restoreOlderServerMessages } from '@/localMessages/sync'
+import { chatTimeLabels, messageTimeMs } from '@/utils/messageTime'
+import { useLocalDay } from '@/composables/useLocalDay'
+import PreviewBackBar from '@/components/PreviewBackBar.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Icon as VanIcon, showConfirmDialog, showToast, showLoadingToast, closeToast } from 'vant'
@@ -42,21 +47,24 @@ import {
   fetchFileMetadata,
   fileDownloadUrl,
   resolveFileUrl,
-  fetchFileSendConfig,
   validateClientFileSend,
   type FileSendConfig,
 } from '@/api/file'
 import {
   cacheChatFile,
+  getCachedChatFile,
+  storeChatFileBlob,
   getStableChatFileUrl,
   markChatCacheInUse,
   type ChatCacheKind,
   type ChatCacheVariant,
 } from '@/utils/fileCache'
 import { openFilePreview } from '@/composables/useFilePreview'
+import { keyboardVisibleHeight } from '@/utils/keyboardViewport'
+import { attachmentUploads as uploadStates, mergeAttachmentMessages, completeAttachmentUpload, releaseAttachmentUpload, type UploadKind } from '@/stores/attachmentUploads'
 import { fetchRedPacket, fetchTransfer, receiveRedPacket, receiveTransfer, yuan } from '@/api/wallet'
 import { formatBusinessPreview } from '@/utils/businessPreview'
-import { compressImageFile, formatFileSize, formatVoiceDuration, pickAudioRecorderMime } from '@/utils/media'
+import { compressImageFile, formatFileSize, formatVoiceDuration, makeInlineImageThumb, pickAudioRecorderMime } from '@/utils/media'
 import { friendTagStyle } from '@/utils/friendTagColor'
 import {
   cacheVoiceBlob,
@@ -68,10 +76,11 @@ import {
   warmVoiceAudio,
 } from '@/utils/voiceCache'
 import { isVideoMedia, saveMediaToDevice, toastForSaveResult } from '@/utils/saveMedia'
-import { onWsMessage, isWsAuthed, sendTypingStatus } from '@/im/ws'
+import { onWsMessage, sendTypingStatus } from '@/im/ws'
 import { retryQueuedMessage } from '@/im/messageOutbox'
 import { useUserStore, parseUserIdFromToken } from '@/stores/user'
-import { isNativeApp, nativeClipboard, nativeKeyboard, nativeMediaGallery } from '@/native'
+import { defaultAvatarUrl } from '@/utils/registrationAvatars'
+import { isAndroid, isIOS, isNativeApp, nativeClipboard, nativeKeyboard, nativeMediaGallery } from '@/native'
 import type { NativeMediaAsset } from '@/native/mediaGallery'
 import { smartBack } from '@/utils/navBack'
 import { useConversationInboxStore } from '@/stores/conversationInbox'
@@ -84,7 +93,6 @@ import MediaSendPicker from '@/components/MediaSendPicker.vue'
 import {
   getCachedChatMessages,
   setCachedChatMessages,
-  warmChatMessages,
 } from '@/stores/chatWarmCache'
 import {
   getCachedAvatar,
@@ -255,7 +263,7 @@ function onAutoDeleteSettingUpdated(event: Event) {
   const detail = (event as CustomEvent<{ conversationId?: string }>).detail
   if (detail?.conversationId && String(detail.conversationId) !== conversationId.value) return
   void loadAutoDeleteStatus()
-  void refreshLatest(false)
+  scheduleLocalRefresh()
 }
 
 function onBurnSettingUpdated(event: Event) {
@@ -273,50 +281,6 @@ function outgoingRetention(message: ChatMessage, existing?: ChatMessage): Pick<C
   }
 }
 
-const peerNameRowRef = ref<HTMLElement | null>(null)
-const peerNameTrackRef = ref<HTMLElement | null>(null)
-const peerNameScrolling = ref(false)
-let peerNameResizeObserver: ResizeObserver | null = null
-
-function measurePeerNameScroll() {
-  const row = peerNameRowRef.value
-  const track = peerNameTrackRef.value
-  if (!row || !track) {
-    peerNameScrolling.value = false
-    return
-  }
-  const prevMax = track.style.maxWidth
-  track.style.maxWidth = 'none'
-  const overflow = track.scrollWidth - row.clientWidth
-  track.style.maxWidth = prevMax
-  if (overflow > 2) {
-    peerNameScrolling.value = true
-    row.style.setProperty('--peer-marquee-x', `${-overflow}px`)
-  } else {
-    peerNameScrolling.value = false
-    row.style.removeProperty('--peer-marquee-x')
-  }
-}
-
-function bindPeerNameScroll() {
-  peerNameResizeObserver?.disconnect()
-  peerNameResizeObserver = null
-  const row = peerNameRowRef.value
-  if (!row || typeof ResizeObserver === 'undefined') {
-    void nextTick(measurePeerNameScroll)
-    return
-  }
-  peerNameResizeObserver = new ResizeObserver(() => measurePeerNameScroll())
-  peerNameResizeObserver.observe(row)
-  if (peerNameTrackRef.value) peerNameResizeObserver.observe(peerNameTrackRef.value)
-  void nextTick(measurePeerNameScroll)
-}
-
-watch([peerTitle, peerTag], () => {
-  void nextTick(() => {
-    bindPeerNameScroll()
-  })
-})
 
 let onlinePollTimer: ReturnType<typeof setInterval> | null = null
 let typingStopTimer: ReturnType<typeof setTimeout> | null = null
@@ -327,11 +291,12 @@ let sendKeyboardState: boolean | null = null
 let burnCountdownTimer: ReturnType<typeof setInterval> | null = null
 let burnReadSyncTimer: ReturnType<typeof setTimeout> | null = null
 let readMarkTimer: ReturnType<typeof setTimeout> | null = null
+let readRetryDelay = 0
 let readMarkInFlight = false
 let pendingReadMarkId = ''
+let lastLocalReadId = ''
 let lastReadMarkId: string | null = null
 let readStatesRequest: Promise<void> | null = null
-let readStatesLoaded = false
 const burnClock = ref(Date.now())
 
 /** 单聊：对方已读水位 */
@@ -357,9 +322,19 @@ async function refreshPeerOnline() {
 }
 
 const messages = ref<ChatMessage[]>([])
+const today = useLocalDay()
+const timeLabels = computed(() => chatTimeLabels(messages.value, today.value))
 const cachedFileUrls = reactive<Record<string, string>>({})
 const fileHydrationInFlight = new Set<string>()
 const fileHydrationRetryCounts = new Map<string, number>()
+const failedImageHydrations = reactive(new Set<string>())
+const pendingImageHydrations = new Map<string, ChatMessage>()
+const observedImageBubbles = new Map<string, HTMLElement>()
+const nearbyImageIds = new Set<string>()
+let imageBubbleObserver: IntersectionObserver | undefined
+const imageBubbleRatios = new Map<string, number>()
+let activeImageHydrations = 0
+const MAX_IMAGE_HYDRATIONS = 3
 let chatViewMounted = false
 const recalledEditHiddenIds = ref<Set<string>>(new Set())
 const loading = ref(true)
@@ -369,11 +344,11 @@ const highlightUnavailable = ref(false)
 const historyLoading = ref(false)
 const historyHasMore = ref(true)
 const historyReady = ref(false)
-watch(messages, () => {
-  if (historyReady.value && !showingLocatedWindow.value) {
-    setCachedChatMessages(conversationId.value, messages.value)
-  }
-}, { deep: true })
+// Restore pending uploads after initial REST/history refreshes as well as remounts.
+watch([messages, () => Object.values(uploadStates).map(task => task.message)], () => {
+  const merged = mergeAttachmentMessages(messages.value, myUserId.value, conversationId.value)
+  if (merged.length !== messages.value.length || merged.some((m, i) => m !== messages.value[i])) messages.value = merged
+}, { immediate: false })
 const pendingRealtimeMessages: Array<Record<string, unknown>> = []
 const inputText = ref('')
 const composerRef = ref<HTMLTextAreaElement | null>(null)
@@ -471,18 +446,7 @@ function syncKeyboardInset() {
     // Prefer a boundary that already excludes the IME. Only fall back to the
     // native height when neither Android nor visualViewport resized the page.
     // This prevents subtracting one keyboard twice.
-    const layoutAlreadyResized = layoutDrop > 48
-    const visualViewportAlreadyResized = visualDrop > 48
-    const nativeHeight = nativeOpen && nativeKeyboardHeightPx.value > 0
-      ? Math.max(1, keyboardBaseHeightPx - nativeKeyboardHeightPx.value)
-      : 0
-    const nextH = layoutAlreadyResized
-      ? layoutHeight
-      : visualViewportAlreadyResized
-        ? Math.min(layoutHeight, visualBottom)
-        : nativeHeight > 0
-          ? nativeHeight
-          : Math.min(layoutHeight, visualBottom)
+    const nextH = keyboardVisibleHeight(layoutHeight, visualBottom, keyboardBaseHeightPx, nativeOpen ? nativeKeyboardHeightPx.value : 0, readRootPx('--pulse-native-visible-height'))
     // Native Android resizes from the top of the WebView. visualViewport's
     // offsetTop only applies to browser/iOS viewport panning.
     const nextT = nativeOpen ? 0 : Math.max(0, Math.round(vv.offsetTop))
@@ -617,6 +581,7 @@ function guardComposerTransitionClick(event: PointerEvent) {
 
 function onComposerPointerDown(event: PointerEvent) {
   event.stopPropagation()
+  if (isIOS && !showPlusSheet.value && !showEmojiPanel.value) return
   if (!showPlusSheet.value && !showEmojiPanel.value && nativeKeyboardVisible
     && document.activeElement === composerRef.value) return
   composerPanelPointerId = event.pointerId
@@ -653,6 +618,12 @@ async function ensureComposerFocus(event: Event) {
   showEmojiPanel.value = false
   showPlusSheet.value = false
   voiceMode.value = false
+  if (isIOS) {
+    // WKWebView needs focus inside the user gesture to open the soft keyboard.
+    if (document.activeElement !== input) input.focus({ preventScroll: true })
+    scheduleKeyboardInset()
+    return
+  }
   // Let Vue remove the panel before focusing the final composer layout.
   await nextTick()
   // A rapid panel -> input tap can race the preceding Keyboard.hide call.
@@ -825,6 +796,7 @@ let kbSwipeStartX = 0
 let kbSwipeTracking = false
 
 function onMessageListTouchStart(e: TouchEvent) {
+  interruptJumpToLatest()
   const inputFocused = document.activeElement === composerRef.value
   if (!keyboardOpen.value && !composerFocused.value && !inputFocused && !showEmojiPanel.value) {
     kbSwipeTracking = false
@@ -932,6 +904,68 @@ const recordSeconds = ref(0)
 const playingVoiceId = ref('')
 const voiceLoadingId = ref('')
 const uploading = ref(false)
+function beginUploadMessage(file: File, kind: UploadKind, options: { existingId?: string; original?: boolean; fromCamera?: boolean } = {}) {
+  const id = options.existingId || `upload_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  const existing = uploadStates[id]
+  if (existing) {
+    existing.progress = 0
+    existing.phase = 'uploading'
+    existing.error = undefined
+    existing.message.deliveryState = 'queued'
+    return id
+  }
+  const previewUrl = kind === 'file' ? '' : URL.createObjectURL(file)
+  const message: ChatMessage = {
+    id,
+    clientMsgId: id,
+    conversationId: conversationId.value,
+    fromUserId: myUserId.value,
+    fromNickname: userStore.nickname || '我',
+    fromAvatarUrl: userStore.avatar || '',
+    toUserId: peerUserId.value,
+    content: JSON.stringify({ url: previewUrl, name: file.name || (kind === 'image' ? '图片' : kind === 'video' ? '视频' : '文件'), size: file.size, contentType: file.type || (kind === 'image' ? 'image/jpeg' : kind === 'video' ? 'video/mp4' : 'application/octet-stream') }),
+    msgType: kind === 'image' ? 1 : 2,
+    createdAt: new Date().toISOString(),
+    mine: true,
+    deliveryState: 'queued',
+  }
+  uploadStates[id] = { file, kind, ownerId: myUserId.value, message, progress: 0, phase: 'uploading', previewUrl, original: options.original, fromCamera: options.fromCamera }
+  messages.value.push(message)
+  scrollToBottom()
+  return id
+}
+
+function updateUploadProgress(id: string, ratio: number) {
+  const state = uploadStates[id]
+  if (state) state.progress = Math.max(state.progress, Math.min(99, Math.round(ratio * 100)))
+}
+
+function failUploadMessage(id: string, error: unknown) {
+  const state = uploadStates[id]
+  if (!state) return
+  state.phase = 'failed'
+  state.error = error instanceof Error ? error.message : '发送失败'
+  state.message.deliveryState = 'failed'
+  const message = messages.value.find((item) => item.clientMsgId === id)
+  if (message) message.deliveryState = 'failed'
+}
+
+function finishUploadMessage(id: string) {
+  releaseAttachmentUpload(id)
+}
+
+function uploadStateOf(msg: ChatMessage) {
+  return uploadStates[msg.clientMsgId || msg.id] || uploadStates[msg.id]
+}
+
+function retryUploadMessage(id: string) {
+  const state = uploadStates[id]
+  if (!state || state.phase !== 'failed') return
+  const { file, kind, original, fromCamera } = state
+  if (kind === 'image') void sendImageFile(file, { existingId: id, original, fromCamera })
+  else if (kind === 'video') void sendVideoFile(file, { existingId: id, original })
+  else void sendGenericFile(file, id)
+}
 const showFileSendConfirm = ref(false)
 const pendingFileToSend = ref<File | null>(null)
 const mediaInputRef = ref<HTMLInputElement | null>(null)
@@ -956,7 +990,9 @@ let videoCaptureRecorder: MediaRecorder | null = null
 let videoCaptureChunks: Blob[] = []
 let videoCaptureTimer: ReturnType<typeof setInterval> | null = null
 let videoCaptureMime = 'video/webm'
-let videoCaptureBitrate = 12_000_000
+let videoCaptureBitrate = 2_500_000
+let videoCaptureBytes = 0
+let videoCaptureSession = 0
 let capturePressTimer: number | null = null
 let capturePressActive = false
 const activeMsg = ref<ChatMessage | null>(null)
@@ -1285,14 +1321,12 @@ const msgActions = computed(() => {
   const actions: Array<{ name: string }> = []
   if (msg.msgType === 0 || msg.msgType === 4 || msg.msgType === 5) {
     actions.push({ name: '复制' })
-  } else if (msg.msgType === 2) {
-    actions.push({ name: '复制文件名' })
   }
   if (msg.msgType === 1 && imageUrlOf(msg)) {
     actions.unshift({ name: '编辑图片' })
   }
   if (canSaveMsgMedia(msg)) {
-    actions.unshift({ name: '保存到相册' })
+    actions.unshift({ name: '保存本地' })
   }
   if (msgActionsFromPreview.value) {
     actions.push({ name: '定位到原消息' })
@@ -1313,10 +1347,10 @@ const messageMenuArrowLeft = ref('50%')
 const messageMenuBelow = ref(false)
 function messageActionIcon(name: string): string {
   return ({
-    '复制': 'description', '复制文件名': 'description', '转发': 'share',
+    '复制': 'description', '转发': 'share',
     '删除': 'delete', '多选': 'certificate', '引用': 'comment',
-    '撤回': 'revoke', '编辑图片': 'edit', '保存到相册': 'photo',
-    '定位到原消息': 'location', '收藏': 'star-o',
+    '撤回': 'revoke', '编辑图片': 'edit', '保存本地': 'down',
+    '定位到原消息': 'location',
   } as Record<string, string>)[name] || 'more-o'
 }
 
@@ -1460,6 +1494,15 @@ function tickBurnMessages() {
   removeExpiredBurnMessages()
 }
 
+watch(() => messages.value.some(message => !!message.burnExpiresAt || !!message.autoDeleteExpiresAt), active => {
+  if (burnCountdownTimer) clearInterval(burnCountdownTimer)
+  burnCountdownTimer = null
+  if (active) {
+    tickBurnMessages()
+    burnCountdownTimer = setInterval(tickBurnMessages, 250)
+  }
+})
+
 function removeBurnMessageById(msgId: string) {
   if (!msgId) return
   const latestBefore = messages.value[messages.value.length - 1]
@@ -1474,7 +1517,7 @@ function removeBurnMessageById(msgId: string) {
     showMsgSheet.value = false
   }
   if (replyTarget.value?.id === msgId) replyTarget.value = null
-  if (imagePreviewMsg?.id === msgId) closeImagePreview()
+  if (imagePreviewMsg.value?.id === msgId) closeImagePreview()
 }
 
 function blockBurnExport(msg?: ChatMessage | null): boolean {
@@ -1490,6 +1533,10 @@ function isMine(msg: { fromUserId?: string; mine?: boolean }): boolean {
   const peer = peerUserId.value
   if (peer && from) return from !== peer
   return msg.mine === true
+}
+
+function showRetryState(msg: ChatMessage): boolean {
+  return !uploadStateOf(msg) && (msg.deliveryState === 'queued' || msg.deliveryState === 'failed')
 }
 
 function isSystemTip(msg: { msgType?: number; recalled?: boolean }): boolean {
@@ -1613,7 +1660,7 @@ async function openGroupReadSheet(msg: ChatMessage) {
   void Promise.all([refreshGroupMuteState(), loadReadStates(true)])
 }
 
-function applyMemberRead(userId: string, lastReadMsgId: string, lastReadSendTime: number) {
+function applyMemberRead(userId: string, lastReadMsgId: string, lastReadSendTime: number, persist = true) {
   if (!userId) return
   const prev = memberReadMap.value[userId]
   if (
@@ -1636,18 +1683,13 @@ function applyMemberRead(userId: string, lastReadMsgId: string, lastReadSendTime
   ) {
     return
   }
-  memberReadMap.value = {
-    ...memberReadMap.value,
-    [userId]: {
-      lastReadMsgId: nextLastReadMsgId,
-      lastReadSendTime: nextLastReadSendTime,
-    },
-  }
+  memberReadMap.value[userId] = { lastReadMsgId: nextLastReadMsgId, lastReadSendTime: nextLastReadSendTime }
   if (!isGroup.value && peerUserId.value && userId === String(peerUserId.value)) {
     peerLastReadMsgId.value = nextLastReadMsgId
     peerLastReadSendTime.value = nextLastReadSendTime
   }
 
+  if (!persist) return
   const cacheKey = readStateCacheKey(conversationId.value)
   const cached = conversationReadStateCache.get(cacheKey)
   const members = (cached?.members || []).filter((member) => member.userId !== userId)
@@ -1677,20 +1719,21 @@ function readStateCacheKey(cid: string): string {
   return `${String(myUserId.value || userStore.userId || '')}:${cid}`
 }
 
-function applyReadStateSnapshot(st: ConversationReadStates) {
+function applyReadStateSnapshot(st: ConversationReadStates, fromCache = false) {
   conversationReadReceiptsEnabled.value = st.readReceiptEnabled !== false
   for (const m of st.members) {
     if (!m.userId) continue
-    applyMemberRead(m.userId, m.lastReadMsgId || '', m.lastReadSendTime || 0)
+    applyMemberRead(m.userId, m.lastReadMsgId || '', m.lastReadSendTime || 0, false)
   }
   if (st.peerLastReadMsgId || st.peerLastReadSendTime) {
     applyMemberRead(
       String(peerUserId.value || ''),
       st.peerLastReadMsgId || '',
-      st.peerLastReadSendTime || 0,
+      st.peerLastReadSendTime || 0, false,
     )
   }
   const cacheKey = readStateCacheKey(conversationId.value)
+  if (fromCache) return
   const membersById = new Map(st.members.map((member) => [member.userId, member]))
   for (const [userId, state] of Object.entries(memberReadMap.value)) {
     membersById.set(userId, {
@@ -1717,8 +1760,7 @@ async function loadReadStates(force = false) {
   const cached = conversationReadStateCache.get(cacheKey) || readPersistedReadState(cacheKey)
   if (cached) {
     // 先恢复缓存，避免消息列表按默认“未读”渲染一帧后再跳变。
-    applyReadStateSnapshot(cached)
-    readStatesLoaded = true
+    applyReadStateSnapshot(cached, true)
     const cachedAt = conversationReadStateCacheAt.get(cacheKey) || 0
     if (!force && cachedAt > 0 && Date.now() - cachedAt <= READ_STATE_CACHE_TTL_MS) return
   }
@@ -1726,11 +1768,7 @@ async function loadReadStates(force = false) {
   const request = (async () => {
     try {
       const st = await fetchConversationReadStates(cid)
-      applyReadStateSnapshot(st)
-      // applyReadStateSnapshot 会把期间收到的 WS 新回执合并回来，不能直接
-      // 用接口响应覆盖它们，否则进入页面时可能出现“已读 → 未读 → 已读”。
-      cacheReadState(cacheKey, conversationReadStateCache.get(cacheKey) || st)
-      readStatesLoaded = true
+      if (chatViewMounted && cid === conversationId.value && cacheKey === readStateCacheKey(cid)) applyReadStateSnapshot(st)
     } catch {
       // ignore
     }
@@ -1764,15 +1802,22 @@ function flushReadMark() {
   }
   if (readMarkInFlight) return
   const cid = conversationId.value
-  if (!cid || cid.startsWith('tmp_')) return
+  if (!cid || cid.startsWith('tmp_') || !navigator.onLine) return
   const targetId = pendingReadMarkId
   const targetKey = readMarkKey(targetId)
   if (targetKey === lastReadMarkId) return
 
   readMarkInFlight = true
   let retryDelay = 0
+  const owner = myUserId.value
   void markConversationRead(cid, targetId || undefined)
     .then((result) => {
+      if (owner !== myUserId.value) return
+      readRetryDelay = 0
+      if (!chatViewMounted || cid !== conversationId.value) {
+        if (pendingReadMarkId && pendingReadMarkId !== targetId) void markConversationRead(cid, pendingReadMarkId).catch(() => {})
+        return
+      }
       const effectiveId = String(
         result?.lastReadMsgId || targetId,
       )
@@ -1797,11 +1842,12 @@ function flushReadMark() {
       scheduleBurnReadSync()
     })
     .catch(() => {
-      retryDelay = 300
+      readRetryDelay = Math.min(30_000, Math.max(1000, readRetryDelay * 2))
+      retryDelay = readRetryDelay
     })
     .finally(() => {
       readMarkInFlight = false
-      if (readMarkKey(pendingReadMarkId) !== lastReadMarkId) {
+      if (chatViewMounted && cid === conversationId.value && owner === myUserId.value && readMarkKey(pendingReadMarkId) !== lastReadMarkId) {
         if (readMarkTimer) clearTimeout(readMarkTimer)
         readMarkTimer = setTimeout(flushReadMark, retryDelay)
       }
@@ -1817,7 +1863,13 @@ function markReadNow(immediate = false) {
   inbox.clearConversationUnread(cid)
   inbox.clearMention(cid)
   pendingReadMarkId = latestReadableMsgId() || ''
+  if (!pendingReadMarkId) return
   if (readMarkKey(pendingReadMarkId) === lastReadMarkId) return
+  if (pendingReadMarkId !== lastLocalReadId) {
+    const id = pendingReadMarkId
+    lastLocalReadId = id
+    void markLocalRead(cid).catch(() => { if (lastLocalReadId === id) lastLocalReadId = '' })
+  }
   if (readMarkTimer) clearTimeout(readMarkTimer)
   const hasUnreadBurn = messages.value.some((message) =>
     message.burnAfterRead && !isMine(message) && !message.burnReadAt && !isBurnMedia(message))
@@ -2329,6 +2381,7 @@ function onReliableMessageSent(event: Event) {
     mine: true,
     deliveryState: 'sent',
   }
+  if (saved.msgType === 1 || saved.msgType === 2) void hydrateAttachment(messages.value[index])
 }
 
 function onReliableMessageFailed(event: Event) {
@@ -2438,6 +2491,9 @@ function flushPendingRealtimeMessages() {
 
 onMounted(async () => {
   chatViewMounted = true
+  setReadingConversation(conversationId.value)
+  void rememberConversationFromServer(conversationId.value, true).catch(() => {})
+  void localContext().then(ctx => readLocalMeta<{ hasMore: boolean }>(ctx, `restore:${conversationId.value}`)).then(state => { canRestoreHistory.value = state?.hasMore !== false }).catch(() => {})
   window.addEventListener('pulse:group-profile-updated', onGroupProfileUpdated)
   window.addEventListener('pulse:auto-delete-setting-updated', onAutoDeleteSettingUpdated)
   window.addEventListener('pulse:burn-setting-updated', onBurnSettingUpdated)
@@ -2445,24 +2501,25 @@ onMounted(async () => {
   window.addEventListener('pulse:call-system-tip', onLocalCallSystemTip)
   window.addEventListener('pulse:native-keyboard', onNativeKeyboard)
   window.addEventListener('pulse:native-keyboard-settled', onNativeKeyboardSettled)
+  window.addEventListener('pulse:native-viewport', scheduleKeyboardInset)
   window.addEventListener('pulse:orientation-change', onNativeOrientationChange)
   window.addEventListener('pulse:native-back', onNativeBack)
   window.addEventListener('pulse:message-sent', onReliableMessageSent)
+  window.addEventListener('pulse:attachment-sent', onReliableMessageSent)
   window.addEventListener('pulse:message-failed', onReliableMessageFailed)
+  window.addEventListener('pulse:local-messages-changed', onLocalMessageChange)
   window.addEventListener('pulse:offline-sync', onOfflineSync)
   window.addEventListener('pulse:chat-cache-cleared', onChatCacheCleared)
   window.addEventListener('popstate', onMediaPreviewPopState)
-  void nextTick(bindPeerNameScroll)
-  userStore.restoreSession()
   // Prime the account-scoped cache from navigation data before any profile
   // request completes, including deep links that do not start at Messages.
   cacheInitialPeerAvatar()
-  // 直接打开深链会话时，消息首页可能尚未加载，先用服务端未读补齐顶部入口。
-  void fetchConversations('all')
-    .then((list) => inbox.hydrateUnreadSources(list))
+  const owner = myUserId.value
+  if (!inbox.unreadSourcesHydrated) void fetchConversations('all')
+    .then(list => { if (owner === myUserId.value) inbox.hydrateUnreadSources(list) })
     .catch(() => {})
   // 同步自己的头像到 store（刷新后 session 可能缺头像）
-  void fetchUserProfile()
+  if (!userStore.avatar) void fetchUserProfile()
     .then((me) => {
       userStore.setUserInfo({
         userId: me.userId,
@@ -2480,10 +2537,9 @@ onMounted(async () => {
   // 已读水位先于消息首屏恢复；没有缓存时也在后台请求，不再等消息接口完成后才开始。
   void loadReadStates()
 
-  const cachedMessages = filterLocallyClearedMessages(cid, getCachedChatMessages(cid) || [])
+  const cachedMessages = mergeAttachmentMessages(filterLocallyClearedMessages(cid, getCachedChatMessages(cid) || []), me, cid)
   if (cachedMessages?.length) {
     messages.value = cachedMessages.map((message) => ({ ...message, mine: isMine(message) }))
-    syncConversationPreviewFromMessages()
     warmAttachments(messages.value)
     loading.value = false
     historyHasMore.value = cachedMessages.length >= HISTORY_PAGE_SIZE
@@ -2495,7 +2551,8 @@ onMounted(async () => {
   // 首屏优先拉消息，附属数据并行，不阻塞出字
   const msgTask = (async () => {
     try {
-      let list = filterLocallyClearedMessages(cid, await warmChatMessages(cid, me, HISTORY_PAGE_SIZE))
+      let list = filterLocallyClearedMessages(cid, await fetchMessages(cid, me, { limit: HISTORY_PAGE_SIZE }))
+      if (!chatViewMounted || conversationId.value !== cid) return
       const highlightId = String(route.query.highlightMsgId || '')
       const inlineTarget = highlightId ? list.find((message) => message.id === highlightId) : undefined
       let locatedTarget: ChatMessage | null = null
@@ -2521,9 +2578,9 @@ onMounted(async () => {
       } else {
         historyHasMore.value = list.length >= HISTORY_PAGE_SIZE
       }
+      if (!chatViewMounted || conversationId.value !== cid) return
       list = filterLocallyClearedMessages(cid, list)
       messages.value = list.map((m) => ({ ...m, mine: isMine(m) }))
-      syncConversationPreviewFromMessages()
       if (!showingLocatedWindow.value) setCachedChatMessages(cid, messages.value)
       if (isGroup.value && route.query.mentionUnread === '1') {
         mentionJumpIds.value = messages.value
@@ -2535,7 +2592,6 @@ onMounted(async () => {
       // to a generic file card.
       warmAttachments(messages.value)
       prefetchVoiceMessages(messages.value)
-      void loadReadStates()
       markReadNow()
     } catch {
       if (String(route.query.highlightMsgId || '')) {
@@ -2545,8 +2601,10 @@ onMounted(async () => {
       // 保留空列表，避免加载失败时显示不准确的数据
       if (!messages.value.length) messages.value = []
     } finally {
+      if (!chatViewMounted || conversationId.value !== cid) return
       loading.value = false
       historyReady.value = true
+      if (localRefreshAgain) { localRefreshAgain = false; scheduleLocalRefresh() }
       flushPendingRealtimeMessages()
       const highlightId = String(route.query.highlightMsgId || '')
       if (highlightId && !highlightUnavailable.value) scrollToHighlight()
@@ -2554,7 +2612,7 @@ onMounted(async () => {
     }
   })()
 
-  void (async () => {
+  async function loadContactRelationships() {
     try {
       const contacts = await fetchContacts()
       friendIds.value = new Set(contacts.map((c) => String(c.userId)))
@@ -2563,14 +2621,15 @@ onMounted(async () => {
     } finally {
       friendRelationshipLoaded.value = true
     }
-  })()
+  }
 
   if (!isGroup.value && peerUserId.value && !isFileTransferAssistant.value) {
     void prefetchPeerRingtone(peerUserId.value)
     void fetchUserProfile(String(peerUserId.value))
       .then((peer) => {
+        if (!chatViewMounted || conversationId.value !== cid) return
         // 单聊标题：优先后台/本端备注（默认好友「新昵称」写入 remark）
-        resolvedPeerTitle.value = peer.displayName?.trim() || peer.remark?.trim() || peer.nickname || ''
+        resolvedPeerTitle.value = peer.remark?.trim() || peer.displayName?.trim() || peer.nickname || ''
         resolvedPeerTag.value = peer.tag?.trim() || ''
         resolvedPeerInitialName.value = peer.nickname?.trim() || resolvedPeerInitialName.value
         const avatar = resolveAvatarUrl(peer.avatarUrl || '')
@@ -2600,17 +2659,23 @@ onMounted(async () => {
         } else if (peerBlockedByMe.value || peerBlockedMe.value) {
           friendIds.value.delete(String(peerUserId.value))
         }
+        friendRelationshipLoaded.value = true
       })
       .catch(() => {
+        if (!chatViewMounted || conversationId.value !== cid) return
         peerBlockedByMe.value = false
         peerBlockedMe.value = false
+        void loadContactRelationships()
       })
+  } else {
+    void loadContactRelationships()
   }
   if (isGroup.value) {
     void refreshGroupMuteState()
   }
 
   await msgTask
+  if (!chatViewMounted || conversationId.value !== cid) return
   void refreshLiveLocationCardState()
 
   const locationDraftKey = `pulse_location_${cid}`
@@ -2630,23 +2695,8 @@ onMounted(async () => {
     }
   }
 
-  // 兜底轮询：WS 正常时稀疏增量；断连时更勤；定期全量以同步撤回等
-  let pollTick = 0
-  let pollInFlight = false
-  pollTimer = setInterval(() => {
-    if (document.hidden) return
-    pollTick += 1
-    const wsOk = isWsAuthed()
-    // WS 连接未完成认证时也要快速补偿；避免连接表面 OPEN 但实际漏收消息。
-    if (pollInFlight) return
-    const full = wsOk ? pollTick % 24 === 0 : pollTick % 6 === 0
-    pollInFlight = true
-    void refreshLatest(full).finally(() => {
-      pollInFlight = false
-    })
-    void refreshLiveLocationCardState()
-  }, 2500)
-
+  // New messages and corrections arrive through the account-wide local database.
+  if (!chatViewMounted || conversationId.value !== cid) return
   // 私聊：定时刷新对方在线状态（进入后先勤轮询，再降频）
   if (!isGroup.value && peerUserId.value) {
     void refreshPeerOnline()
@@ -2669,6 +2719,7 @@ onMounted(async () => {
   window.visualViewport?.addEventListener('scroll', scheduleKeyboardInset)
   window.addEventListener('resize', scheduleKeyboardInset)
   if (listRef.value) {
+    observeNearbyChatImages(listRef.value)
     messageMutationObserver = new MutationObserver(() => {
       if (stickToBottom) scrollToBottom(false)
     })
@@ -2678,11 +2729,11 @@ onMounted(async () => {
       characterData: true,
     })
   }
-  tickBurnMessages()
-  burnCountdownTimer = setInterval(tickBurnMessages, 250)
+
 })
 
 onUnmounted(() => {
+  cancelJumpToLatest()
   stopLocatedLayoutFollow?.()
   if (highlightClearTimer) clearTimeout(highlightClearTimer)
   composerFocusEpoch += 1
@@ -2693,6 +2744,7 @@ onUnmounted(() => {
   composerPanelPointerId = null
   removeComposerClickGuard?.()
   chatViewMounted = false
+  if (localRefreshTimer) clearTimeout(localRefreshTimer)
   dockScrollFollowing = false
   if (dockScrollFrame) cancelAnimationFrame(dockScrollFrame)
   dockScrollFrame = 0
@@ -2701,7 +2753,7 @@ onUnmounted(() => {
   // Keep the latest keystrokes even if navigation happens before Vue flushes
   // the input watcher.
   setChatDraft(conversationId.value, myUserId.value, inputText.value)
-  if (!showingLocatedWindow.value) setCachedChatMessages(conversationId.value, messages.value)
+  if (!showingLocatedWindow.value) setCachedChatMessages(conversationId.value, messages.value.filter((message) => !uploadStateOf(message)))
   window.removeEventListener('pulse:group-profile-updated', onGroupProfileUpdated)
   window.removeEventListener('pulse:auto-delete-setting-updated', onAutoDeleteSettingUpdated)
   window.removeEventListener('pulse:burn-setting-updated', onBurnSettingUpdated)
@@ -2709,16 +2761,23 @@ onUnmounted(() => {
   window.removeEventListener('pulse:call-system-tip', onLocalCallSystemTip)
   window.removeEventListener('pulse:native-keyboard', onNativeKeyboard)
   window.removeEventListener('pulse:native-keyboard-settled', onNativeKeyboardSettled)
+  window.removeEventListener('pulse:native-viewport', scheduleKeyboardInset)
   window.removeEventListener('pulse:orientation-change', onNativeOrientationChange)
   window.removeEventListener('pulse:native-back', onNativeBack)
   window.removeEventListener('pulse:message-sent', onReliableMessageSent)
+  window.removeEventListener('pulse:attachment-sent', onReliableMessageSent)
   window.removeEventListener('pulse:message-failed', onReliableMessageFailed)
+  setReadingConversation('')
+  window.removeEventListener('pulse:local-messages-changed', onLocalMessageChange)
   window.removeEventListener('pulse:offline-sync', onOfflineSync)
   window.removeEventListener('pulse:chat-cache-cleared', onChatCacheCleared)
   window.removeEventListener('popstate', onMediaPreviewPopState)
+  closeImagePreview(false)
+  pendingImageHydrations.clear()
+  imageBubbleObserver?.disconnect()
+  observedImageBubbles.clear()
+  nearbyImageIds.clear()
   mediaPreviewHistoryActive = false
-  peerNameResizeObserver?.disconnect()
-  peerNameResizeObserver = null
   // 离开会话再清一次，避免停留期间新消息把未读加回去
   markReadNow(true)
   pendingRealtimeMessages.splice(0)
@@ -2792,6 +2851,7 @@ function applyRecall(msgId: string, convId: string) {
     ...cur,
     recalled: true,
   }
+  if (imagePreviewMsg.value?.id === msgId) closeImagePreview()
   // 仅更新引用该消息的气泡，避免整表 map 重渲染
   let touched = false
   for (let i = 0; i < messages.value.length; i++) {
@@ -2826,14 +2886,12 @@ function reeditRecalledMessage(msg: ChatMessage) {
 function appendIncoming(msg: Record<string, unknown>) {
   const convId = String(msg.conversationId ?? '')
   if (convId !== conversationId.value) return
-  const incomingCreatedAt = msg.createdAt != null
-    ? String(msg.createdAt)
-    : msg.sendTime != null
-      ? new Date(Number(msg.sendTime)).toISOString()
-      : ''
+  const sentAt = messageTimeMs(msg)
+  const incomingCreatedAt = sentAt ? new Date(sentAt).toISOString() : ''
   if (incomingCreatedAt && isMessageLocallyCleared(convId, { createdAt: incomingCreatedAt })) return
   if (!isMine(msg)) inbox.clearConversationUnread(convId)
   const shouldFollowLatest = stickToBottom
+  if (!shouldFollowLatest && !isMine(msg)) { newerLocalMessages = true; showJumpLatest.value = true; return }
 
   const clientMsgId = msg.clientMsgId != null ? String(msg.clientMsgId) : ''
   const id = String(msg.id ?? msg.msgId ?? clientMsgId ?? Date.now())
@@ -2859,6 +2917,7 @@ function appendIncoming(msg: Record<string, unknown>) {
         ...(contentFile || {}),
         ...(rawContentFile || {}),
         ...(rawFile || {}),
+        inlineThumb: typeof msg.inlineThumb === 'string' ? msg.inlineThumb : rawContentFile?.inlineThumb || contentFile?.inlineThumb,
       })
     : rawContentFile || contentFile
   const incomingContent = incomingFile ? JSON.stringify(incomingFile) : String(msg.content ?? '')
@@ -2875,7 +2934,7 @@ function appendIncoming(msg: Record<string, unknown>) {
     msgType: normalizeMessageType(msg.msgType, incomingContent, incomingFile),
     fileId: incomingFile?.fileId || (msg.fileId != null ? String(msg.fileId) : undefined),
     clientMsgId: clientMsgId || undefined,
-    createdAt: msg.sendTime ? new Date(Number(msg.sendTime)).toISOString() : new Date().toISOString(),
+    createdAt: incomingCreatedAt || new Date().toISOString(),
     mine: false,
     recalled: !!msg.recalled,
     replyToMsgId: replyToMsgId || undefined,
@@ -2915,7 +2974,6 @@ function appendIncoming(msg: Record<string, unknown>) {
     }
     if (shouldFollowLatest) scrollToBottom()
     markReadNow()
-    inbox.notifyLocalMessage(convId, incoming.burnAfterRead ? '[阅后即焚消息]' : msgLabel(incoming), incoming.msgType)
     void refreshGroupMuteState()
     return
   }
@@ -2936,85 +2994,92 @@ function appendIncoming(msg: Record<string, unknown>) {
   // 发送者的其他设备也会收到推送；本端重复消息已在上面按 id/clientMsgId 去重。
   // 因此只有已存在的乐观消息会被忽略，未存在的同账号跨设备消息仍需插入。
   messages.value.push(incoming)
-  void hydrateAttachment(incoming)
+  scheduleAttachmentHydration(incoming)
+  if (incoming.msgType === 1) void nextTick(drainImageHydrations)
   if (msg.legacyFile) window.setTimeout(() => { void refreshLatest(true) }, 250)
   addMentionJump(incoming)
   if (incoming.msgType === 3) prefetchVoiceMessages([incoming])
   if (shouldFollowLatest) scrollToBottom()
   markReadNow()
-  inbox.notifyLocalMessage(convId, incoming.burnAfterRead ? '[阅后即焚消息]' : msgLabel(incoming), incoming.msgType)
 }
 
-async function refreshLatest(full = false) {
-  const cid = conversationId.value
-  if (!cid || cid === 'undefined' || cid.startsWith('tmp_')) return
-  const me = myUserId.value || 'me'
-  try {
-    const last = messages.value[messages.value.length - 1]
-    const after = !full && last?.createdAt ? last.createdAt : undefined
-    const list = filterLocallyClearedMessages(cid, await fetchMessages(cid, me, {
-      after,
-      limit: after ? 40 : 40,
-    }))
-    const mapped = list.map((m) => ({ ...m, mine: isMine(m) }))
-    if (after) {
-      if (!mapped.length) return
-      const known = new Set(
-        messages.value.flatMap((message) =>
-          [message.id, message.clientMsgId].filter((value): value is string => !!value),
-        ),
-      )
-      const fresh = mapped.filter(
-        (message) =>
-          message.id &&
-          !known.has(message.id) &&
-          (!message.clientMsgId || !known.has(message.clientMsgId)),
-      )
-      if (!fresh.length) return
-      const wasAtBottom =
-        !!listRef.value &&
-        listRef.value.scrollHeight - listRef.value.scrollTop - listRef.value.clientHeight < 120
-      messages.value = [...messages.value, ...fresh]
-      warmAttachments(fresh)
-      syncConversationPreviewFromMessages()
-      prefetchVoiceMessages(fresh)
-      if (wasAtBottom) scrollToBottom()
+let newerLocalMessages = false
+let localRefreshTask: Promise<void> | null = null
+let localRefreshAgain = false
+let localRefreshTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleLocalRefresh() {
+  if (!historyReady.value || localRefreshTask) { localRefreshAgain = true; return }
+  if (localRefreshTimer) return
+  localRefreshTimer = setTimeout(() => {
+    localRefreshTimer = undefined
+    if (chatViewMounted) void refreshLatest()
+  }, 48)
+}
+function onLocalMessageChange(event: Event) {
+  const detail = (event as CustomEvent<LocalMessageChangeDetail>).detail
+  if (detail?.userId !== myUserId.value) return
+  const ids = detail.messageConversationIds ?? (detail.conversationIds?.length ? detail.conversationIds : undefined)
+  if (!ids || ids.includes(conversationId.value)) scheduleLocalRefresh()
+}
+async function refreshLatest(_full = false) {
+  if (localRefreshTask) { localRefreshAgain = true; return localRefreshTask }
+  const task = (async () => {
+    const cid = conversationId.value, owner = myUserId.value
+    if (!cid || cid === 'undefined' || cid.startsWith('tmp_')) return
+    try {
+      const wasAtBottom = stickToBottom && !showingLocatedWindow.value
+      const current = messages.value
+      const durable = wasAtBottom ? [] : current.filter(message => !['sending', 'queued', 'failed'].includes(message.deliveryState || ''))
+      const known = durable.length ? await localMessageMap(durable.map(message => message.id), owner) : new Map<string, ChatMessage>()
+      const first = durable[0], last = durable[durable.length - 1]
+      const latest = filterLocallyClearedMessages(cid, await fetchMessages(cid, owner, { limit: 40 }))
+      if (!chatViewMounted || cid !== conversationId.value || owner !== myUserId.value) return
+      const keep = wasAtBottom ? [] : current.filter(message => ['sending', 'queued', 'failed'].includes(message.deliveryState || '') || known.has(message.id))
+        .map(message => ({ ...message, ...(known.get(message.id) || {}), mine: isMine(known.get(message.id) || message) }))
+      const pending = messages.value.filter(message => ['sending', 'queued', 'failed'].includes(message.deliveryState || ''))
+      const fresh = wasAtBottom ? latest : first && last ? filterLocallyClearedMessages(cid, await fetchMessages(cid, owner, {
+        after: first.createdAt, afterId: '', before: last.createdAt, beforeId: '\uffff', limit: 500,
+      })) : latest
+      if (!chatViewMounted || cid !== conversationId.value || owner !== myUserId.value) return
+      if (wasAtBottom !== (stickToBottom && !showingLocatedWindow.value)) { localRefreshAgain = true; return }
+      const confirmed = new Set(fresh.filter(message => message.clientMsgId && isMine(message)).map(message => message.clientMsgId))
+      const merged = new Map((wasAtBottom ? pending : keep).filter(message =>
+        !(message.clientMsgId && confirmed.has(message.clientMsgId) && isMine(message))
+      ).map(message => [message.id, message]))
+      for (const message of fresh) merged.set(message.id, { ...message, mine: isMine(message) })
+      const next = [...merged.values()].sort((a, b) => Date.parse(a.createdAt || '') - Date.parse(b.createdAt || '') || a.id.localeCompare(b.id))
+      if (wasAtBottom) { historyHasMore.value = latest.length >= 40; newerLocalMessages = false }
+      else if (latest.some(message => !merged.has(message.id))) { newerLocalMessages = true; showJumpLatest.value = true }
+      if (JSON.stringify(next) !== JSON.stringify(current)) {
+        messages.value = next
+        warmAttachments(fresh)
+        prefetchVoiceMessages(fresh)
+        if (wasAtBottom) scrollToBottom()
+      }
       markReadNow()
-      return
-    }
-    // 全量窗口：用轻量签名对比，避免无变化时重渲染
-    const sig = (arr: ChatMessage[]) =>
-      arr
-        .map(
-          (m) =>
-            `${m.id}:${m.recalled ? 1 : 0}:${m.msgType}:${(m.content || '').length}:${m.clientMsgId || ''}:${m.burnExpiresAt || ''}`,
-        )
-        .join('|')
-    if (sig(mapped) !== sig(messages.value)) {
-      const wasAtBottom =
-        !!listRef.value &&
-        listRef.value.scrollHeight - listRef.value.scrollTop - listRef.value.clientHeight < 120
-      const pending = messages.value.filter(
-        (message) =>
-          message.deliveryState === 'queued' &&
-          !mapped.some(
-            (server) =>
-              server.id === message.id ||
-              (!!server.clientMsgId && server.clientMsgId === message.clientMsgId),
-          ),
-      )
-      messages.value = [...mapped, ...pending]
-      warmAttachments(messages.value)
-      syncConversationPreviewFromMessages()
-      prefetchVoiceMessages(messages.value)
-      if (wasAtBottom) scrollToBottom()
-    }
-    syncConversationPreviewFromMessages()
-    if (full || !readStatesLoaded) void loadReadStates()
-    markReadNow()
-  } catch {
-    // ignore poll errors
+    } catch { /* Keep the current bubbles when local storage is temporarily unavailable. */ }
+  })()
+  localRefreshTask = task
+  try { await task } finally {
+    if (localRefreshTask === task) localRefreshTask = null
+    if (localRefreshAgain && chatViewMounted) { localRefreshAgain = false; scheduleLocalRefresh() }
   }
+}
+const restoringHistory = ref(false)
+const canRestoreHistory = ref(true)
+async function restoreHistory() {
+  if (restoringHistory.value) return
+  restoringHistory.value = true
+  try {
+    const result = await restoreOlderServerMessages(conversationId.value)
+    canRestoreHistory.value = result.hasMore
+    if (!messages.value.length) {
+      messages.value = (await fetchMessages(conversationId.value, myUserId.value, { limit: HISTORY_PAGE_SIZE })).map(message => ({ ...message, mine: isMine(message) }))
+      historyHasMore.value = messages.value.length >= HISTORY_PAGE_SIZE
+    } else { historyHasMore.value = true; await loadOlderMessages() }
+    showToast(result.count ? `已恢复 ${result.count} 条记录` : result.hasMore ? '已跳过不可查看的旧记录，可继续恢复' : '没有更多可恢复的旧记录')
+  } catch (error) { showToast(error instanceof Error ? error.message : '恢复失败，请稍后重试') }
+  finally { restoringHistory.value = false }
 }
 
 let stickToBottom = true
@@ -3022,6 +3087,7 @@ let dockScrollFrame = 0
 let dockScrollFollowing = false
 
 function followDockBottom() {
+  if (jumpLatestFrame) return
   const el = listRef.value
   if (!el) return
   el.scrollTop = el.scrollHeight
@@ -3047,6 +3113,7 @@ function onDockTransitionEnd() {
 }
 let messageMutationObserver: MutationObserver | null = null
 let scrollSettleTimer: number | null = null
+let jumpLatestFrame = 0
 // A locate jump and the normal "stay at bottom" compensation can be queued
 // in the same frame. Keep the latter from winning while the target is being
 // centered, including delayed image/layout load callbacks.
@@ -3057,6 +3124,7 @@ function isLocateScrollActive(): boolean {
 }
 
 function scrollToBottom(smoothExtra = true, force = false) {
+  if (jumpLatestFrame) return
   if (!force && isLocateScrollActive()) {
     stickToBottom = false
     return
@@ -3064,7 +3132,7 @@ function scrollToBottom(smoothExtra = true, force = false) {
   stickToBottom = true
   nextTick(() => {
     const el = listRef.value
-    if (!el || (!force && isLocateScrollActive())) return
+    if (!el || jumpLatestFrame || (!force && isLocateScrollActive())) return
     el.scrollTop = el.scrollHeight
     showJumpLatest.value = false
     if (!smoothExtra) return
@@ -3072,12 +3140,12 @@ function scrollToBottom(smoothExtra = true, force = false) {
     requestAnimationFrame(() => {
       // 定位消息可能在同一帧覆盖默认的“滚到底部”；仅在仍然贴底时
       // 执行这次布局补偿，避免搜索结果定位后又跳回最新消息。
-      if (stickToBottom && (force || !isLocateScrollActive())) el.scrollTop = el.scrollHeight
+      if (!jumpLatestFrame && stickToBottom && (force || !isLocateScrollActive())) el.scrollTop = el.scrollHeight
     })
     if (scrollSettleTimer) clearTimeout(scrollSettleTimer)
     scrollSettleTimer = window.setTimeout(() => {
       const current = listRef.value
-      if (current && stickToBottom && (force || !isLocateScrollActive())) current.scrollTop = current.scrollHeight
+      if (current && !jumpLatestFrame && stickToBottom && (force || !isLocateScrollActive())) current.scrollTop = current.scrollHeight
       scrollSettleTimer = null
     }, 180)
   })
@@ -3105,7 +3173,7 @@ function onMessageListScroll() {
   if (!el) return
   // An expanding dock changes clientHeight and emits scroll events itself.
   // Do not misclassify those as the user leaving the latest message.
-  if (dockScrollFollowing) return
+  if (dockScrollFollowing || jumpLatestFrame) return
   const locateActive = isLocateScrollActive()
   if (locateActive) stickToBottom = false
   if (historyReady.value && el.scrollTop < 36 && historyHasMore.value && !historyLoading.value) {
@@ -3126,6 +3194,7 @@ async function loadOlderMessages() {
   try {
     const older = filterLocallyClearedMessages(conversationId.value, await fetchMessages(conversationId.value, myUserId.value || 'me', {
       before: oldest.createdAt,
+      beforeId: oldest.id,
       limit: HISTORY_PAGE_SIZE,
     }))
     const existingIds = new Set(messages.value.map((msg) => msg.id))
@@ -3133,9 +3202,10 @@ async function loadOlderMessages() {
     historyHasMore.value = older.length >= HISTORY_PAGE_SIZE
     if (unique.length) {
       messages.value = [...unique, ...messages.value]
+      warmAttachments(unique)
       prefetchVoiceMessages(unique)
       await nextTick()
-      el.scrollTop = el.scrollHeight - previousHeight + previousTop
+      if (!jumpLatestFrame && !stickToBottom) el.scrollTop = el.scrollHeight - previousHeight + previousTop
     }
   } catch {
     showToast('历史消息加载失败')
@@ -3148,8 +3218,60 @@ function onMessageContentLoad() {
   if (stickToBottom && !isLocateScrollActive()) scrollToBottom(false)
 }
 
-function jumpToLatest() {
-  scrollToBottom(true, true)
+function cancelJumpToLatest() {
+  if (!jumpLatestFrame) return
+  cancelAnimationFrame(jumpLatestFrame)
+  jumpLatestFrame = 0
+}
+
+function interruptJumpToLatest() {
+  if (!jumpLatestFrame) return
+  cancelJumpToLatest()
+  onMessageListScroll()
+  drainImageHydrations()
+}
+
+async function jumpToLatest() {
+  if (newerLocalMessages || showingLocatedWindow.value || messages.value.length > 200) {
+    const owner = myUserId.value, cid = conversationId.value
+    const latest = await fetchMessages(cid, owner, { limit: 40 })
+    if (!chatViewMounted || owner !== myUserId.value || cid !== conversationId.value) return
+    messages.value = latest.map(message => ({ ...message, mine: isMine(message) }))
+    historyHasMore.value = latest.length >= 40
+    showingLocatedWindow.value = false
+    newerLocalMessages = false
+    await nextTick()
+    scrollToBottom(true, true)
+    markReadNow()
+    return
+  }
+  const list = listRef.value
+  if (!list || jumpLatestFrame) return
+  locateScrollSuppressedUntil = 0
+  stopLocatedLayoutFollow?.()
+  const start = list.scrollTop
+  const distance = list.scrollHeight - list.clientHeight - start
+  if (distance <= 1 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    scrollToBottom(true, true)
+    return
+  }
+  const duration = Math.min(460, Math.max(220, 180 + distance * 0.18))
+  const startedAt = performance.now()
+  showJumpLatest.value = false
+  stickToBottom = false
+  const step = (now: number) => {
+    const progress = Math.min(1, (now - startedAt) / duration)
+    const eased = 1 - (1 - progress) ** 3
+    list.scrollTop = start + (list.scrollHeight - list.clientHeight - start) * eased
+    if (progress < 1) {
+      jumpLatestFrame = requestAnimationFrame(step)
+    } else {
+      jumpLatestFrame = 0
+      stickToBottom = true
+      drainImageHydrations()
+    }
+  }
+  jumpLatestFrame = requestAnimationFrame(step)
 }
 
 function goBack() {
@@ -3286,6 +3408,7 @@ function keepLocatedRowCentered(list: HTMLElement, row: HTMLElement) {
 
 async function scrollToMessageWithHistory(id: string) {
   if (!id || !listRef.value) return
+  cancelJumpToLatest()
   locateScrollSuppressedUntil = Date.now() + 2200
   if (scrollSettleTimer) {
     clearTimeout(scrollSettleTimer)
@@ -3331,6 +3454,7 @@ async function scrollToMessageWithHistory(id: string) {
         .map((message) => ({ ...message, mine: isMine(message) }))
       showingLocatedWindow.value = true
       historyHasMore.value = older.length >= HISTORY_PAGE_SIZE
+      warmAttachments(messages.value)
       prefetchVoiceMessages(messages.value)
       await nextTick()
       list = listRef.value
@@ -3378,6 +3502,7 @@ async function scrollToMessageWithHistory(id: string) {
 }
 
 function scrollToMessage(id: string) {
+  cancelJumpToLatest()
   if (!id || !listRef.value) return
   stickToBottom = false
   const target = messages.value.find((message) => message.id === id)
@@ -3505,15 +3630,15 @@ function onMsgAction(action: { name: string }) {
   if (fromPreview) {
     // 预览中长按弹出的菜单：执行操作前关闭全屏预览（不走 history.back()，
     // 避免 WebView 把它当成系统返回键退回消息列表页）。
-    if (imagePreviewMsg) closeImagePreview()
+    if (imagePreviewMsg.value) closeImagePreview()
     if (videoPlayerMsg) closeVideoPlayer()
   }
   if (
-    ['保存到相册', '编辑图片', '复制', '复制文件名', '转发', '收藏'].includes(action.name) &&
+    ['保存本地', '编辑图片', '复制', '转发', '收藏'].includes(action.name) &&
     blockBurnExport(msg)
   ) return
   switch (action.name) {
-    case '保存到相册':
+    case '保存本地':
       void doSaveMedia(msg)
       break
     case '编辑图片':
@@ -3523,7 +3648,6 @@ function onMsgAction(action: { name: string }) {
       void locateMessageInCurrentChat(msg)
       break
     case '复制':
-    case '复制文件名':
       void doCopy(msg)
       break
     case '转发':
@@ -3597,7 +3721,7 @@ function canSaveMsgMedia(msg: ChatMessage): boolean {
   if (msg.msgType === 1) return !!imageUrlOf(msg)
   if (msg.msgType !== 2) return false
   const f = fileOf(msg)
-  return !!f?.url && isVideoMedia(f.contentType, f.url || f.name)
+  return !!f?.url
 }
 
 async function doSaveMedia(msg: ChatMessage, preferredUrl = '') {
@@ -3612,12 +3736,13 @@ async function doSaveMedia(msg: ChatMessage, preferredUrl = '') {
     filename = `pulse_image_${Date.now()}`
   } else if (msg.msgType === 2) {
     const f = fileOf(msg)
-    if (!f?.url || !isVideoMedia(f.contentType, f.url || f.name)) {
-      showToast('仅支持保存图片或视频')
+    if (!f?.url) {
+      showToast('文件地址不可用')
       return
     }
-    url = preferredUrl || videoOriginalUrlOf(msg) || resolveFileUrl(f.url)
-    filename = f.name || `pulse_video_${Date.now()}.mp4`
+    const video = isVideoMedia(f.contentType, f.url || f.name)
+    url = preferredUrl || (video ? videoOriginalUrlOf(msg) : '') || resolveFileUrl(f.url)
+    filename = f.name || (video ? `pulse_video_${Date.now()}.mp4` : `pulse_file_${Date.now()}`)
     mimeType = f.contentType || ''
   }
   if (!url) {
@@ -3626,12 +3751,20 @@ async function doSaveMedia(msg: ChatMessage, preferredUrl = '') {
   }
   showLoadingToast({ message: '保存中...', forbidClick: true, duration: 0 })
   try {
+    if (msg.msgType === 2 && !isVideoMsg(msg) && isNativeApp && isAndroidDevice()) {
+      await nativeMediaGallery.downloadFile(url, filename, mimeType || 'application/octet-stream')
+      closeToast()
+      showToast('已开始下载，请在通知栏或文件管理中查看')
+      return
+    }
     const result = await saveMediaToDevice(url, {
       filename,
       ...(mimeType ? { mimeType } : {}),
     })
     closeToast()
-    const tip = toastForSaveResult(result)
+    const tip = msg.msgType === 2 && !isVideoMsg(msg)
+      ? result === 'shared' ? '请在系统分享菜单中保存文件' : result === 'opened' ? '请在打开的页面保存文件' : toastForSaveResult(result)
+      : toastForSaveResult(result)
     if (tip) showToast(tip)
   } catch (e) {
     closeToast()
@@ -4661,7 +4794,7 @@ function onPlusAction(key: (typeof plusActions.value)[number]['key']) {
   else if (key === 'videocall') startVideoCall()
 }
 
-/** 仅打开系统相册/文件选择，避免再带出「拍摄」（与 App 内超清拍摄重复） */
+/** 仅打开系统相册/文件选择，避免再带出「拍摄」（与 App 内拍摄重复） */
 type FilePickerHandle = { getFile: () => Promise<File> }
 type FilePickerWindow = Window & {
   showOpenFilePicker?: (options: {
@@ -4675,7 +4808,7 @@ type FilePickerWindow = Window & {
 }
 
 async function openAlbumFilePicker(input: HTMLInputElement | null) {
-  if (isNativeApp) {
+  if (isAndroid) {
     try {
       mediaPickerFiles.value = []
       mediaPickerGalleryAssets.value = []
@@ -4740,12 +4873,12 @@ async function openAlbumFilePicker(input: HTMLInputElement | null) {
 
 function pickVideoRecorderMime(): string {
   const list = [
-    'video/mp4;codecs=avc1.640028,mp4a.40.2',
-    'video/mp4;codecs=avc1,mp4a.40.2',
-    'video/mp4',
-    'video/webm;codecs=vp9,opus',
+    // Some Android WebViews advertise MP4 but crash when its encoder starts.
     'video/webm;codecs=vp8,opus',
     'video/webm',
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1,mp4a.40.2',
+    'video/mp4',
   ]
   for (const m of list) {
     if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) return m
@@ -4753,77 +4886,43 @@ function pickVideoRecorderMime(): string {
   return 'video/webm'
 }
 
-/** 尽量申请机型支持的最高清晰度 */
-async function openBestCameraStream(
+/** Bound camera capture before opening it; never request sensor maximums. */
+async function openBalancedCameraStream(
   facing: 'environment' | 'user',
   withAudio: boolean,
 ): Promise<MediaStream> {
-  // 先拿流再按 capabilities 拉满分辨率
-  const base = await navigator.mediaDevices.getUserMedia({
-    audio: withAudio
-      ? { echoCancellation: true, noiseSuppression: true, channelCount: 2 }
-      : false,
-    video: {
-      facingMode: { ideal: facing },
-      width: { ideal: 3840 },
-      height: { ideal: 2160 },
-      frameRate: { ideal: 60 },
-    },
-  })
-  const track = base.getVideoTracks()[0]
-  if (!track) return base
+  const audio = withAudio ? { echoCancellation: true, noiseSuppression: true, channelCount: 1 } : false
   try {
-    const caps = track.getCapabilities?.() as
-      | (MediaTrackCapabilities & { width?: { max?: number }; height?: { max?: number }; frameRate?: { max?: number } })
-      | undefined
-    const maxW = caps?.width?.max || 3840
-    const maxH = caps?.height?.max || 2160
-    const maxFps = caps?.frameRate?.max || 30
-    await track.applyConstraints({
-      width: { ideal: maxW },
-      height: { ideal: maxH },
-      frameRate: { ideal: Math.min(60, maxFps) },
-    })
-  } catch {
-    const profiles = [
-      { width: 3840, height: 2160 },
-      { width: 2560, height: 1440 },
-      { width: 1920, height: 1080 },
-    ]
-    for (const p of profiles) {
-      try {
-        await track.applyConstraints({
-          width: { ideal: p.width },
-          height: { ideal: p.height },
-          frameRate: { ideal: 30 },
-        })
-        break
-      } catch {
-        /* try next */
-      }
-    }
+    return await navigator.mediaDevices.getUserMedia({ audio, video: {
+      facingMode: { ideal: facing }, width: { ideal: 1280, max: 1280 },
+      height: { ideal: 720, max: 720 }, frameRate: { ideal: 24, max: 30 },
+    } })
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== 'OverconstrainedError') throw error
+    return navigator.mediaDevices.getUserMedia({ audio, video: {
+      facingMode: { ideal: facing }, width: { ideal: 640, max: 640 },
+      height: { ideal: 480, max: 480 }, frameRate: { ideal: 24, max: 30 },
+    } })
   }
-  return base
 }
 
 function bitrateForResolution(width: number, height: number): number {
-  const pixels = Math.max(1, width * height)
-  // 更高码率，减轻 MediaRecorder 发糊（最高约 40Mbps）
-  const estimated = Math.round(pixels * 0.22 * 30)
-  return Math.min(40_000_000, Math.max(16_000_000, estimated))
+  return width * height <= 640 * 480 ? 1_200_000 : 2_500_000
 }
 
 function stopVideoCaptureStream() {
+  videoCaptureSession++
   capturePreviewReady.value = false
   if (videoCaptureTimer) {
     clearInterval(videoCaptureTimer)
     videoCaptureTimer = null
   }
   try {
-    if (videoCaptureRecorder && videoCaptureRecorder.state !== 'inactive') {
+    if (videoCaptureRecorder) {
       videoCaptureRecorder.ondataavailable = null
       videoCaptureRecorder.onstop = null
-      videoCaptureRecorder.stop()
+      videoCaptureRecorder.onerror = null
+      if (videoCaptureRecorder.state !== 'inactive') videoCaptureRecorder.stop()
     }
   } catch {
     /* ignore */
@@ -4866,7 +4965,7 @@ async function confirmCaptureSend() {
   if (kind === 'photo') {
     await openImageEditorForSend([file], 0)
   } else {
-    openMediaPicker([file], { initialMode: 'trim', directSend: true })
+    openMediaPicker([file], { initialMode: 'preview', directSend: true })
   }
 }
 
@@ -4885,18 +4984,22 @@ async function openHdCapture(mode: 'video' | 'photo') {
   stopVideoCaptureStream()
   showVideoCapture.value = true
   await nextTick()
+  const session = videoCaptureSession
   try {
     // 相机入口采用“轻触拍照、长按录像”，因此预先申请音频轨道，
     // 长按录像时可以直接把麦克风声音一起写入 MediaRecorder。
-    const stream = await openBestCameraStream(videoCaptureFacing.value, true)
+    const stream = await openBalancedCameraStream(videoCaptureFacing.value, true)
+    if (session !== videoCaptureSession || !showVideoCapture.value) {
+      stream.getTracks().forEach((track) => track.stop())
+      return
+    }
     videoCaptureStream = stream
     const track = stream.getVideoTracks()[0]
     const settings = track?.getSettings?.() || {}
     const w = Number(settings.width || 0)
     const h = Number(settings.height || 0)
-    videoCaptureBitrate = bitrateForResolution(w || 1920, h || 1080)
-    videoCaptureInfo.value = w && h ? `${w}×${h}` : '超清'
-    if (w >= 2560) showToast(`已开启超清 ${w}×${h}`)
+    videoCaptureBitrate = bitrateForResolution(w || 1280, h || 720)
+    videoCaptureInfo.value = w && h ? `${w}×${h}` : '标准画质'
     const el = videoCapturePreviewRef.value
     if (el) {
       el.srcObject = stream
@@ -4906,6 +5009,7 @@ async function openHdCapture(mode: 'video' | 'photo') {
       capturePreviewReady.value = el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
     }
   } catch {
+    if (session !== videoCaptureSession) return
     showVideoCapture.value = false
     stopVideoCaptureStream()
     showToast('无法打开相机，请检查权限或改用相册')
@@ -5001,35 +5105,19 @@ async function takeHdPhotoAndSend() {
   if (!videoCaptureStream || photoCapturing.value || captureMode.value !== 'photo') return
   photoCapturing.value = true
   try {
-    const track = videoCaptureStream.getVideoTracks()[0]
-    let blob: Blob | null = null
-    const ImageCaptureCtor = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => {
-      takePhoto: (opts?: object) => Promise<Blob>
-      getPhotoCapabilities?: () => Promise<{ imageWidth?: { max?: number }; imageHeight?: { max?: number } }>
-    } }).ImageCapture
-    if (track && ImageCaptureCtor) {
-      try {
-        const ic = new ImageCaptureCtor(track)
-        const caps = await ic.getPhotoCapabilities?.().catch(() => null)
-        const opts: Record<string, number> = {}
-        if (caps?.imageWidth?.max) opts.imageWidth = caps.imageWidth.max
-        if (caps?.imageHeight?.max) opts.imageHeight = caps.imageHeight.max
-        blob = await ic.takePhoto(opts)
-      } catch {
-        blob = null
-      }
-    }
-    if (!blob) {
-      const el = videoCapturePreviewRef.value
-      if (!el || !el.videoWidth) throw new Error('预览未就绪')
-      const canvas = document.createElement('canvas')
-      canvas.width = el.videoWidth
-      canvas.height = el.videoHeight
-      const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('无法截图')
+    const el = videoCapturePreviewRef.value
+    if (!el || !el.videoWidth || !el.videoHeight) throw new Error('预览未就绪')
+    const scale = Math.min(1, 1280 / Math.max(el.videoWidth, el.videoHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(el.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(el.videoHeight * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('无法拍照')
+    let blob: Blob | null
+    try {
       ctx.drawImage(el, 0, 0, canvas.width, canvas.height)
-      blob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.95))
-    }
+      blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8))
+    } finally { canvas.width = 0; canvas.height = 0 }
     if (!blob || blob.size < 100) throw new Error('拍照失败')
     const file = new File([blob], `pulse_photo_${Date.now()}.jpg`, {
       type: blob.type || 'image/jpeg',
@@ -5053,20 +5141,31 @@ function startHdVideoRecord() {
     videoCaptureRecorder = new MediaRecorder(videoCaptureStream, {
       mimeType: videoCaptureMime,
       videoBitsPerSecond: videoCaptureBitrate,
-      audioBitsPerSecond: 256_000,
+      audioBitsPerSecond: 96_000,
     })
   } catch {
     try {
-      videoCaptureRecorder = new MediaRecorder(videoCaptureStream)
+      videoCaptureRecorder = new MediaRecorder(videoCaptureStream, { videoBitsPerSecond: videoCaptureBitrate, audioBitsPerSecond: 96_000 })
     } catch {
       showToast('无法开始录制')
       return
     }
   }
+  videoCaptureMime = videoCaptureRecorder.mimeType || videoCaptureMime
+  videoCaptureBytes = 0
   videoCaptureRecorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) videoCaptureChunks.push(ev.data)
+    if (ev.data && ev.data.size > 0) {
+      videoCaptureChunks.push(ev.data)
+      videoCaptureBytes += ev.data.size
+      if (videoCaptureBytes >= 24 * 1024 * 1024 && videoCapturing.value) void stopHdVideoRecordAndSend()
+    }
   }
-  videoCaptureRecorder.start(100)
+  videoCaptureRecorder.onerror = () => {
+    stopVideoCaptureStream()
+    showToast('录像失败，请重试或缩短拍摄时间')
+  }
+  try { videoCaptureRecorder.start(1000) }
+  catch { stopVideoCaptureStream(); showToast('无法开始录制，请重试'); return }
   videoCapturing.value = true
   videoCaptureSeconds.value = 0
   const started = Date.now()
@@ -5082,22 +5181,22 @@ async function stopHdVideoRecordAndSend() {
   if (!videoCaptureRecorder || !videoCapturing.value) return
   const rec = videoCaptureRecorder
   const mime = videoCaptureMime
-  const blob: Blob = await new Promise((resolve, reject) => {
+  videoCapturing.value = false
+  if (videoCaptureTimer) { clearInterval(videoCaptureTimer); videoCaptureTimer = null }
+  let blob: Blob
+  try { blob = await new Promise((resolve, reject) => {
     rec.onstop = () => {
       resolve(new Blob(videoCaptureChunks, { type: mime.split(';')[0] || 'video/webm' }))
     }
     rec.onerror = () => reject(new Error('录制失败'))
     try {
       if (rec.state !== 'inactive') rec.stop()
+      else resolve(new Blob(videoCaptureChunks, { type: mime.split(';')[0] || 'video/webm' }))
     } catch (e) {
       reject(e)
     }
   })
-  videoCapturing.value = false
-  if (videoCaptureTimer) {
-    clearInterval(videoCaptureTimer)
-    videoCaptureTimer = null
-  }
+  } catch { stopVideoCaptureStream(); showToast('录像失败，请重试'); return }
   if (blob.size < 1024) {
     showToast('录制失败，请重试')
     return
@@ -5107,9 +5206,9 @@ async function stopHdVideoRecordAndSend() {
     type: blob.type || (ext === 'mp4' ? 'video/mp4' : 'video/webm'),
     lastModified: Date.now(),
   })
-  // 录像完成进入视频编辑页，裁剪后点击底部“完成”直接发送。
+  // 录像完成进入预览页，确认后直接发送。
   closeVideoCapture()
-  openMediaPicker([file], { initialMode: 'trim', directSend: true })
+  openMediaPicker([file], { initialMode: 'preview', directSend: true })
 }
 
 function openMediaPicker(
@@ -5256,32 +5355,14 @@ async function sendImageFiles(files: File[], options: { fromCamera?: boolean; or
     return files.length
   }
   if (!files.length) return 0
-  const fileConfig = await fetchFileSendConfig(true)
-  for (const file of files) {
-    const error = await validateClientFileSend(file, fileConfig)
-    if (error) {
-      showToast(error)
-      return files.length
-    }
-  }
   uploading.value = true
-  showLoadingToast({
-    message: files.length > 1 ? `图片发送中 0/${files.length}` : '图片上传中...',
-    forbidClick: true,
-    duration: 0,
-    className: 'media-upload-toast',
-  })
   let failed = 0
   try {
     failed = await runMediaUploads(files, async (file) => {
-      await sendImageFile(file, { ...options, skipUi: true, fileConfig })
-    }, '图片')
+      await sendImageFile(file, { ...options, skipUi: true })
+    })
   } finally {
-    closeToast()
     uploading.value = false
-  }
-  if (failed > 0) {
-    showToast(failed === files.length ? '图片发送失败' : `${failed} 张发送失败`)
   }
   return failed
 }
@@ -5324,8 +5405,10 @@ async function onMediaPickerSend(payload: { files: File[]; original: boolean }) 
   mediaPickerEditIndices.value = []
   const images = payload.files.filter((file) => isImageMediaFile(file))
   const videos = payload.files.filter((file) => isVideoMedia(file.type, file.name))
-  if (images.length) await sendImageFiles(images, { original: payload.original })
-  if (videos.length) await sendVideoFiles(videos, { original: payload.original })
+  await Promise.all([
+    images.length ? sendImageFiles(images, { original: payload.original }) : Promise.resolve(0),
+    videos.length ? sendVideoFiles(videos, { original: payload.original }) : Promise.resolve(0),
+  ])
 }
 
 async function sendVideoFiles(files: File[], options: { original?: boolean } = {}): Promise<number> {
@@ -5338,32 +5421,14 @@ async function sendVideoFiles(files: File[], options: { original?: boolean } = {
     showToast('一次最多发送 3 个视频')
     files = files.slice(0, 3)
   }
-  const fileConfig = await fetchFileSendConfig(true)
-  for (const file of files) {
-    const error = await validateClientFileSend(file, fileConfig)
-    if (error) {
-      showToast(error)
-      return files.length
-    }
-  }
   uploading.value = true
-  showLoadingToast({
-    message: files.length > 1 ? `视频发送中 0/${files.length}` : '视频发送中...',
-    forbidClick: true,
-    duration: 0,
-    className: 'media-upload-toast',
-  })
   let failed = 0
   try {
     failed = await runMediaUploads(files, async (file) => {
-      await sendVideoFile(file, { skipUi: true, original: options.original, fileConfig })
-    }, '视频')
+      await sendVideoFile(file, { skipUi: true, original: options.original })
+    })
   } finally {
-    closeToast()
     uploading.value = false
-  }
-  if (failed > 0) {
-    showToast(failed === files.length ? '视频发送失败' : `${failed} 个发送失败`)
   }
   return failed
 }
@@ -5376,10 +5441,8 @@ async function sendVideoFiles(files: File[], options: { original?: boolean } = {
 async function runMediaUploads(
   files: File[],
   send: (file: File) => Promise<void>,
-  label: string,
 ): Promise<number> {
   let cursor = 0
-  let completed = 0
   let failed = 0
   const worker = async () => {
     while (true) {
@@ -5389,16 +5452,6 @@ async function runMediaUploads(
         await send(files[index]!)
       } catch {
         failed += 1
-      } finally {
-        completed += 1
-        if (files.length > 1 && completed < files.length) {
-          showLoadingToast({
-            message: `${label}发送中 ${completed}/${files.length}`,
-            forbidClick: true,
-            duration: 0,
-            className: 'media-upload-toast',
-          })
-        }
       }
     }
   }
@@ -5410,28 +5463,20 @@ async function runMediaUploads(
 
 async function sendImageFile(
   file: File,
-  options: { fromCamera?: boolean; skipUi?: boolean; original?: boolean; fileConfig?: FileSendConfig } = {},
+  options: { fromCamera?: boolean; skipUi?: boolean; original?: boolean; fileConfig?: FileSendConfig; existingId?: string } = {},
 ) {
-  const fileConfigError = await validateClientFileSend(file, options.fileConfig)
-  if (fileConfigError) {
-    if (options.skipUi) throw new Error(fileConfigError)
-    showToast(fileConfigError)
-    return
-  }
   if (!options.skipUi) {
     if (!canChat.value) {
       showToast(chatBlockTip.value || '无法发送消息')
       return
     }
     uploading.value = true
-    showLoadingToast({
-      message: '图片上传中...',
-      forbidClick: true,
-      duration: 0,
-      className: 'media-upload-toast',
-    })
   }
+  const uploadId = beginUploadMessage(file, 'image', options)
+  const includeInlineThumb = isGroup.value
   try {
+    const fileConfigError = await validateClientFileSend(file, options.fileConfig)
+    if (fileConfigError) throw new Error(fileConfigError)
     // 上传接近原图，服务端再生成预览图；GIF 不压
     const forUpload =
       options.original || file.type === 'image/gif'
@@ -5441,8 +5486,15 @@ async function sendImageFile(
             quality: options.fromCamera ? 0.92 : 0.88,
             maxBytes: options.fromCamera ? 12 * 1024 * 1024 : 8 * 1024 * 1024,
           })
-    const uploaded = await uploadChatFileWithTimeout(forUpload)
-    const payload = JSON.stringify({
+    const [uploaded, inlineThumb] = await Promise.all([
+      uploadChatFileWithTimeout(forUpload, { onProgress: (ratio) => updateUploadProgress(uploadId, ratio) }),
+      includeInlineThumb ? makeInlineImageThumb(forUpload).catch(() => undefined) : undefined,
+    ])
+    if (uploaded.fileId && uploadStates[uploadId]?.ownerId === userStore.userId) {
+      void storeChatFileBlob('image', uploaded.fileId, 'original', forUpload).catch(() => undefined)
+    }
+    if (uploadStates[uploadId]) uploadStates[uploadId].phase = 'sending'
+    const attachment = {
       fileId: uploaded.fileId,
       objectKey: uploaded.objectKey,
       thumbUrl: uploaded.thumbUrl || undefined,
@@ -5454,20 +5506,23 @@ async function sendImageFile(
       originalSize: uploaded.originalSize,
       contentType: normalizeFileContentType(uploaded.contentType, uploaded.name || file.name) || 'image/jpeg',
       originalSent: !!options.original,
-    })
-    await sendTypedMessage(payload, 1, uploaded.fileId)
+      width: uploaded.width,
+      height: uploaded.height,
+    }
+    const withThumb = inlineThumb && JSON.stringify({ ...attachment, inlineThumb })
+    const payload = withThumb && withThumb.length <= 5000 ? withThumb : JSON.stringify(attachment)
+    await sendTypedMessage(payload, 1, uploaded.fileId, uploadId)
   } catch (err) {
+    failUploadMessage(uploadId, err)
     if (options.skipUi) throw err
-    showToast(err instanceof Error ? err.message : '图片发送失败')
   } finally {
     if (!options.skipUi) {
-      closeToast()
       uploading.value = false
     }
   }
 }
 
-async function sendVideoFile(file: File, options: { skipUi?: boolean; original?: boolean; fileConfig?: FileSendConfig } = {}) {
+async function sendVideoFile(file: File, options: { skipUi?: boolean; original?: boolean; fileConfig?: FileSendConfig; existingId?: string } = {}) {
   if (!options.skipUi && !canChat.value) {
     showToast(chatBlockTip.value || '无法发送消息')
     return
@@ -5478,16 +5533,13 @@ async function sendVideoFile(file: File, options: { skipUi?: boolean; original?:
     showToast(err.message)
     return
   }
-  const fileConfigError = await validateClientFileSend(file, options.fileConfig)
-  if (fileConfigError) {
-    if (options.skipUi) throw new Error(fileConfigError)
-    showToast(fileConfigError)
-    return
-  }
   if (!options.skipUi) {
     uploading.value = true
   }
+  const uploadId = beginUploadMessage(file, 'video', options)
   try {
+    const fileConfigError = await validateClientFileSend(file, options.fileConfig)
+    if (fileConfigError) throw new Error(fileConfigError)
     // Do not transcode on the phone before uploading. Even H.264 videos over
     // 24 MiB used to spend the full video duration in a local MediaRecorder
     // pass. The API returns the original video immediately and prepares any
@@ -5499,14 +5551,6 @@ async function sendVideoFile(file: File, options: { skipUi?: boolean; original?:
     // rendition in the background when the source codec needs conversion.
     const videoCodecHint: 'avc' | 'hevc' | 'unknown' = 'unknown'
 
-    if (!options.skipUi) {
-      showLoadingToast({
-        message: '视频发送中...',
-        forbidClick: true,
-        duration: 0,
-        className: 'media-upload-toast',
-      })
-    }
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 180_000)
     let uploaded
@@ -5514,14 +5558,16 @@ async function sendVideoFile(file: File, options: { skipUi?: boolean; original?:
       // A small video is faster as one multipart request. Resumable upload is
       // reserved for larger files where retrying individual chunks matters.
       uploaded = uploadFile.size <= 16 * 1024 * 1024
-        ? await uploadChatFileWithTimeout(uploadFile, { videoCodecHint })
+        ? await uploadChatFileWithTimeout(uploadFile, { videoCodecHint, onProgress: (ratio) => updateUploadProgress(uploadId, ratio) })
         : await uploadVideoResumable(uploadFile, {
             signal: controller.signal,
             videoCodecHint,
+            onProgress: (ratio) => updateUploadProgress(uploadId, ratio),
           })
     } finally {
       window.clearTimeout(timeout)
     }
+    if (uploadStates[uploadId]) uploadStates[uploadId].phase = 'sending'
     const payload = JSON.stringify({
       fileId: uploaded.fileId,
        objectKey: uploaded.objectKey,
@@ -5535,7 +5581,10 @@ async function sendVideoFile(file: File, options: { skipUi?: boolean; original?:
       contentType: normalizeFileContentType(uploaded.contentType, uploaded.name || uploadFile.name || file.name) || 'video/mp4',
       originalSent: !!options.original,
     })
-    await sendTypedMessage(payload, 2, uploaded.fileId)
+    // Retain the sender's bytes so reopening a just-sent video needs no HTTP download.
+    if (uploaded.fileId) void storeChatFileBlob('video', uploaded.fileId, 'original', uploadFile).catch(() => undefined)
+    await sendTypedMessage(payload, 2, uploaded.fileId, uploadId)
+    if (uploadStates[uploadId]?.message.deliveryState === 'sent') uploadStates[uploadId].phase = 'processing'
   } catch (err) {
     const message =
       err instanceof Error && (err.name === 'AbortError' || /timeout|aborted/i.test(err.message))
@@ -5543,31 +5592,27 @@ async function sendVideoFile(file: File, options: { skipUi?: boolean; original?:
         : err instanceof Error
           ? err.message
           : '视频发送失败'
+    failUploadMessage(uploadId, new Error(message))
     if (options.skipUi) throw err
-    showToast(message)
   } finally {
     if (!options.skipUi) {
-      closeToast()
       uploading.value = false
     }
   }
 }
 
-async function sendGenericFile(file: File) {
+async function sendGenericFile(file: File, existingId?: string) {
   if (!canChat.value) {
     showToast(chatBlockTip.value || '无法发送消息')
     return
   }
-  const fileConfigError = await validateClientFileSend(file)
-  if (fileConfigError) {
-    showToast(normalizeFileSendError(fileConfigError))
-    return
-  }
   uploading.value = true
-  showLoadingToast({ message: '文件上传中...', forbidClick: true, duration: 0 })
-  let errorMessage = ''
+  const uploadId = beginUploadMessage(file, 'file', { existingId })
   try {
-    const uploaded = await uploadChatFileWithTimeout(file)
+    const fileConfigError = await validateClientFileSend(file)
+    if (fileConfigError) throw new Error(fileConfigError)
+    const uploaded = await uploadChatFileWithTimeout(file, { onProgress: (ratio) => updateUploadProgress(uploadId, ratio) })
+    if (uploadStates[uploadId]) uploadStates[uploadId].phase = 'sending'
     const payload = JSON.stringify({
       fileId: uploaded.fileId,
       objectKey: uploaded.objectKey,
@@ -5576,14 +5621,13 @@ async function sendGenericFile(file: File) {
       size: uploaded.size,
       contentType: uploaded.contentType,
     })
-    await sendTypedMessage(payload, 2, uploaded.fileId)
+    await sendTypedMessage(payload, 2, uploaded.fileId, uploadId)
+    if (uploadStates[uploadId]?.message.deliveryState === 'sent') finishUploadMessage(uploadId)
   } catch (err) {
-    errorMessage = normalizeFileSendError(err)
+    failUploadMessage(uploadId, new Error(normalizeFileSendError(err)))
   } finally {
-    closeToast()
     uploading.value = false
   }
-  if (errorMessage) showToast(errorMessage)
 }
 
 function normalizeFileSendError(error: unknown): string {
@@ -5597,7 +5641,7 @@ function normalizeFileSendError(error: unknown): string {
 /** 普通附件也必须有明确的终止时间，避免网络半断开时一直显示上传中。 */
 async function uploadChatFileWithTimeout(
   file: File,
-  options: { videoCodecHint?: 'avc' | 'hevc' | 'unknown'; durationMs?: number } = {},
+  options: { videoCodecHint?: 'avc' | 'hevc' | 'unknown'; durationMs?: number; onProgress?: (ratio: number) => void } = {},
 ) {
   const sizeMb = file.size / (1024 * 1024)
   const timeout = Math.min(180_000, Math.max(45_000, 45_000 + Math.ceil(sizeMb) * 1_500))
@@ -5619,8 +5663,38 @@ async function uploadChatFileWithTimeout(
   }
 }
 
-async function sendTypedMessage(content: string, msgType: MsgType, fileId?: string) {
-  const clientMsgId = `c_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+async function sendTypedMessage(content: string, msgType: MsgType, fileId?: string, uploadId?: string) {
+  if (uploadId) {
+    const task = uploadStates[uploadId]
+    if (!task || task.ownerId !== myUserId.value) throw new Error('发送账号已切换，请回到原账号重试')
+    const original = task.message
+    const cid = original.conversationId
+    task.message = { ...original, content, msgType, fileId, deliveryState: 'queued' }
+    const saved = await sendTextMessage({
+      conversationId: cid,
+      toUserId: original.toUserId || undefined,
+      fromUserId: task.ownerId,
+      content, msgType, fileId, clientMsgId: uploadId,
+    })
+    if (saved.deliveryState === 'queued') {
+      task.message = { ...task.message, ...saved, clientMsgId: uploadId, deliveryState: 'queued', mine: true }
+      return
+    }
+    const message: ChatMessage = { ...saved, ...outgoingRetention(saved, original),
+      fromUserId: task.ownerId, fromNickname: saved.fromNickname || original.fromNickname,
+      fromAvatarUrl: saved.fromAvatarUrl || original.fromAvatarUrl, clientMsgId: uploadId, mine: true, deliveryState: 'sent' }
+    completeAttachmentUpload(uploadId, message)
+    if (task.ownerId === userStore.userId) {
+      const cached = getCachedChatMessages(cid) || []
+      const rest = cached.filter(m => m.id !== original.id && m.clientMsgId !== uploadId)
+      setCachedChatMessages(cid, [...rest, message])
+      inbox.notifyLocalMessage(cid, msgLabel(message), msgType)
+    }
+    if (chatViewMounted && conversationId.value === cid && task.ownerId === myUserId.value) void hydrateAttachment(message)
+    else finishUploadMessage(uploadId)
+    return
+  }
+  const clientMsgId = uploadId || `c_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   const optimistic: ChatMessage = {
     id: clientMsgId,
     conversationId: conversationId.value,
@@ -5635,9 +5709,11 @@ async function sendTypedMessage(content: string, msgType: MsgType, fileId?: stri
     createdAt: new Date().toISOString(),
     mine: true,
   }
-  messages.value.push(optimistic)
+  const pendingIndex = uploadId ? messages.value.findIndex((m) => m.clientMsgId === uploadId) : -1
+  if (pendingIndex >= 0) messages.value[pendingIndex] = { ...messages.value[pendingIndex], content, fileId, deliveryState: 'queued' }
+  else messages.value.push(optimistic)
   scrollToBottom()
-  inbox.notifyLocalMessage(conversationId.value, msgLabel(optimistic), msgType)
+  if (!uploadId) inbox.notifyLocalMessage(conversationId.value, msgLabel(optimistic), msgType)
 
   try {
     const saved = await sendTextMessage({
@@ -5657,11 +5733,13 @@ async function sendTypedMessage(content: string, msgType: MsgType, fileId?: stri
         fromUserId: myUserId.value || saved.fromUserId,
         fromNickname: saved.fromNickname || userStore.nickname || '我',
         fromAvatarUrl: saved.fromAvatarUrl || userStore.avatar || '',
+        clientMsgId,
         mine: true,
       }
       if (msgType === 1 || msgType === 2) void hydrateAttachment(messages.value[idx])
     }
   } catch (e) {
+    if (uploadId) throw e
     messages.value = messages.value.filter((m) => m.clientMsgId !== clientMsgId)
     const tip = e instanceof Error ? e.message : '发送失败，请重试'
     showToast(tip)
@@ -5673,11 +5751,27 @@ async function sendTypedMessage(content: string, msgType: MsgType, fileId?: stri
 function imageUrlOf(msg: ChatMessage): string {
   if (msg.msgType !== 1) return ''
   if (cachedFileUrls[msg.id]) return cachedFileUrls[msg.id]
+  const localPreview = uploadStateOf(msg)?.previewUrl
+  if (localPreview) return localPreview
   const f = parseFilePayload(msg.content)
   // Private fileId URLs require an Authorization header and cannot be used as
   // a raw <img> fallback. hydrateAttachment will populate the local thumb.
-  if (f?.fileId) return ''
+  if (f?.fileId) return isGroup.value && !isBurnMessage(msg) ? f.inlineThumb || '' : ''
   return resolveFileUrl(f?.thumbUrl || f?.url || msg.content)
+}
+
+function onImageBubbleClick(msg: ChatMessage) {
+  if (multiMode.value || uploadStateOf(msg)) return
+  onInlineMediaClick(msg)
+}
+
+function imageBubbleAspectRatio(msg: ChatMessage): number {
+  const previous = imageBubbleRatios.get(msg.id)
+  if (previous != null) return previous
+  const { width, height } = fileOf(msg) || {}
+  const ratio = width && height && width > 0 && height > 0 ? Math.max(0.56, Math.min(2.2, width / height)) : 4 / 3
+  imageBubbleRatios.set(msg.id, ratio)
+  return ratio
 }
 
 function imagePreviewUrlOf(msg: ChatMessage): string {
@@ -5708,14 +5802,24 @@ function attachmentKind(msg: ChatMessage, payload: ReturnType<typeof parseFilePa
 }
 
 async function hydrateAttachment(msg: ChatMessage) {
+  if (!chatViewMounted || msg.conversationId !== conversationId.value) return
   const payload = parseFilePayload(msg.content)
   const normalizedType = normalizeMessageType(msg.msgType, msg.content, payload)
   if (normalizedType !== 1 && normalizedType !== 2) return
   const normalizedMessage = msg.msgType === normalizedType ? msg : { ...msg, msgType: normalizedType }
   const initialKind = attachmentKind(normalizedMessage, payload)
-  if (!payload?.fileId || fileHydrationInFlight.has(msg.id)) return
+  if (!payload?.fileId || msg.recalled || fileHydrationInFlight.has(msg.id)) return
   fileHydrationInFlight.add(msg.id)
   try {
+    if (initialKind === 'image' && isMine(msg)) {
+      const local = getStableChatFileUrl(payload.fileId, 'original')
+        || await getCachedChatFile('image', payload.fileId, 'original')
+      if (local) {
+        if (chatViewMounted && msg.conversationId === conversationId.value) cachedFileUrls[msg.id] = local
+        if (msg.clientMsgId && uploadStates[msg.clientMsgId]?.message.deliveryState === 'sent') finishUploadMessage(msg.clientMsgId)
+        return
+      }
+    }
     // The REST message already contains rendition URLs on current servers.
     // Use them immediately and avoid one metadata request per message on a
     // chat reopen. Older rows without a rendition still poll metadata until
@@ -5725,14 +5829,19 @@ async function hydrateAttachment(msg: ChatMessage) {
     // both cases; otherwise the message stays a generic file forever and the
     // player falls back to downloading an incompatible original video.
     const metadata = initialKind === 'image'
-      ? payload.thumbUrl || payload.previewUrl ? payload : await fetchFileMetadata(payload.fileId)
-      : initialKind === 'video' && payload.previewUrl
+      ? payload.previewUrl ? payload : await fetchFileMetadata(payload.fileId)
+      : initialKind === 'video' && payload.thumbUrl
         ? payload
         : await fetchFileMetadata(payload.fileId)
     const merged = { ...payload, ...metadata, fileId: payload.fileId }
+    if (!chatViewMounted || msg.conversationId !== conversationId.value) {
+      if (msg.clientMsgId && uploadStates[msg.clientMsgId]?.message.deliveryState === 'sent') finishUploadMessage(msg.clientMsgId)
+      return
+    }
     const hydratedType = normalizeMessageType(normalizedType, msg.content, merged)
     const hydratedMessage = msg.msgType === hydratedType ? msg : { ...msg, msgType: hydratedType }
     const idx = messages.value.findIndex((item) => item.id === msg.id)
+    if (idx >= 0 && messages.value[idx].recalled) return
     if (idx >= 0) {
       messages.value[idx] = {
         ...messages.value[idx],
@@ -5751,46 +5860,112 @@ async function hydrateAttachment(msg: ChatMessage) {
       }
     }
     const kind = attachmentKind(hydratedMessage, merged)
-    // A video preview is an MP4, not an image.  Never put it into the
-    // thumbnail slot: the bubble renders that slot with <img>, and doing so
-    // would stop the cover retry loop while leaving a broken preview.  The
-    // compressed video is still downloaded on explicit play; only its cover
-    // is warmed while the chat list is being hydrated.
+    // The same image preview backs the bubble and viewer. Video bubbles use a cover.
     const warmVariant = kind === 'image'
-      ? metadata.thumbUrl ? 'thumb' : metadata.previewUrl ? 'preview' : ''
+      ? merged.previewUrl ? 'preview' : merged.thumbUrl ? 'thumb' : ''
       : kind === 'video' && metadata.thumbUrl
         ? 'thumb'
         : ''
     const warmUrl = warmVariant === 'thumb'
-      ? metadata.thumbUrl || ''
+      ? merged.thumbUrl || ''
       : warmVariant === 'preview'
-        ? metadata.previewUrl || ''
+        ? merged.previewUrl || ''
         : ''
     if (warmVariant && warmUrl) {
       const url = await cacheChatFile(kind, payload.fileId, warmVariant, resolveFileUrl(warmUrl))
-      // Public rendition URLs can be painted immediately. Replacing them a
-      // moment later with a new blob URL makes every chat reopen visibly blink.
-      // Keep the local object URL for private fileId-only media, where a raw
-      // <img>/<video> URL cannot be loaded with the required Authorization.
+      if (!chatViewMounted || msg.conversationId !== conversationId.value) return
       if (url && payload.fileId) cachedFileUrls[msg.id] = url
+      if (kind === 'image' && !url) failedImageHydrations.add(msg.id)
+      else failedImageHydrations.delete(msg.id)
       fileHydrationRetryCounts.delete(msg.id)
-    } else if (kind === 'image' || kind === 'video') {
+      if (url && msg.clientMsgId) finishUploadMessage(msg.clientMsgId)
+    } else if (kind === 'image') {
+      failedImageHydrations.add(msg.id)
+    } else if (kind === 'video') {
       const retries = fileHydrationRetryCounts.get(msg.id) || 0
       if (retries < 45) {
         fileHydrationRetryCounts.set(msg.id, retries + 1)
         window.setTimeout(() => { void hydrateAttachment(msg) }, 2000)
+      } else if (msg.clientMsgId) {
+        finishUploadMessage(msg.clientMsgId)
       }
     }
   } catch {
-    // Metadata/thumbnail warm-up is best effort; the bubble remains usable.
+    if (initialKind === 'image') {
+      failedImageHydrations.add(msg.id)
+      return
+    }
     const retries = fileHydrationRetryCounts.get(msg.id) || 0
     if (retries < 45) {
       fileHydrationRetryCounts.set(msg.id, retries + 1)
       window.setTimeout(() => { void hydrateAttachment(msg) }, 2000)
+    } else if (msg.clientMsgId) {
+      finishUploadMessage(msg.clientMsgId)
     }
   } finally {
     fileHydrationInFlight.delete(msg.id)
   }
+}
+
+function observeNearbyChatImages(list: HTMLElement) {
+  if (typeof IntersectionObserver === 'undefined') return
+  imageBubbleObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const bubble = entry.target as HTMLElement
+      const id = bubble.dataset.imageMessageId
+      if (!id || observedImageBubbles.get(id) !== bubble) continue
+      if (entry.isIntersecting) nearbyImageIds.add(id)
+      else nearbyImageIds.delete(id)
+    }
+    drainImageHydrations()
+  }, { root: list, rootMargin: '160px 0px' })
+  for (const bubble of observedImageBubbles.values()) imageBubbleObserver.observe(bubble)
+}
+
+function observeImageBubble(id: string, element: unknown) {
+  const previous = observedImageBubbles.get(id)
+  if (element === previous) return
+  if (previous) imageBubbleObserver?.unobserve(previous)
+  nearbyImageIds.delete(id)
+  if (element instanceof HTMLElement) {
+    observedImageBubbles.set(id, element)
+    imageBubbleObserver?.observe(element)
+  } else {
+    observedImageBubbles.delete(id)
+  }
+}
+
+function drainImageHydrations() {
+  if (!chatViewMounted || jumpLatestFrame || imagePreviewLoading.value || imageOriginalLoading.value) return
+  if (activeImageHydrations >= MAX_IMAGE_HYDRATIONS || !pendingImageHydrations.size) return
+  const listRect = listRef.value?.getBoundingClientRect()
+  const candidates: { msg: ChatMessage; distance: number }[] = []
+  for (const msg of pendingImageHydrations.values()) {
+    if (imageBubbleObserver && !nearbyImageIds.has(msg.id)) continue
+    const rect = observedImageBubbles.get(msg.id)?.getBoundingClientRect()
+    const distance = rect && listRect ? Math.max(0, listRect.top - rect.bottom, rect.top - listRect.bottom) : 0
+    candidates.push({ msg, distance })
+  }
+  candidates.reverse().sort((a, b) => a.distance - b.distance)
+  for (const { msg } of candidates) {
+    if (activeImageHydrations >= MAX_IMAGE_HYDRATIONS) break
+    pendingImageHydrations.delete(msg.id)
+    if (!observedImageBubbles.has(msg.id)) continue
+    activeImageHydrations += 1
+    void hydrateAttachment(msg).finally(() => {
+      activeImageHydrations -= 1
+      drainImageHydrations()
+    })
+  }
+}
+
+function scheduleAttachmentHydration(msg: ChatMessage) {
+  if (msg.msgType !== 1) {
+    void hydrateAttachment(msg)
+    return
+  }
+  if (msg.recalled || isBurnMediaLocked(msg) || cachedFileUrls[msg.id] || fileHydrationInFlight.has(msg.id)) return
+  pendingImageHydrations.set(msg.id, msg)
 }
 
 function mediaCacheVariant(msg: ChatMessage, variant: ChatCacheVariant): ChatCacheVariant {
@@ -5804,6 +5979,11 @@ async function loadChatMedia(msg: ChatMessage, variant: ChatCacheVariant): Promi
   if (!payload) return { url: '', variant }
   const kind = attachmentKind(msg, payload)
   const actualVariant = mediaCacheVariant(msg, variant)
+  if (payload.fileId) {
+    const cached = getStableChatFileUrl(payload.fileId, actualVariant)
+      || await getCachedChatFile(kind, payload.fileId, actualVariant)
+    if (cached) return { url: cached, variant: actualVariant }
+  }
   const source = actualVariant === 'thumb'
     ? payload.thumbUrl
     : actualVariant === 'preview'
@@ -5817,6 +5997,8 @@ async function loadChatMedia(msg: ChatMessage, variant: ChatCacheVariant): Promi
   // stream the MP4 instead of waiting for cacheChatFile() to download the
   // complete compressed rendition before the first frame can appear.
   if (kind === 'video' && payload.fileId) {
+    const cached = getStableChatFileUrl(payload.fileId, actualVariant)
+    if (cached) return { url: cached, variant: actualVariant }
     return { url: toAbsoluteMediaUrl(resolveFileUrl(source)), variant: actualVariant }
   }
   if (!payload.fileId) return { url: resolveFileUrl(source), variant: actualVariant }
@@ -5856,7 +6038,6 @@ async function activateVideoPlayerSource(
   resetMediaPreviewGesture()
   videoPlayerReady.value = false
   markChatCacheInUse(fileOf(message)?.fileId || '', videoPlayerVariant, false)
-  revokeVideoBlob()
   // 服务端播放版带 faststart，直接使用 Range 流式播放，避免安卓先下载完整视频。
   videoPlayerUrl.value = loaded.url
   markChatCacheInUse(fileOf(message)?.fileId || '', loaded.variant, true)
@@ -5927,15 +6108,17 @@ function warmAttachments(list: ChatMessage[]) {
     if (payload?.fileId && (kind === 'image' || kind === 'video') && !cachedFileUrls[message.id]) {
       const stableUrl = kind === 'video'
         ? getStableChatFileUrl(payload.fileId, 'thumb')
-        : getStableChatFileUrl(payload.fileId, 'thumb') || getStableChatFileUrl(payload.fileId, 'preview')
+        : (isMine(message) ? getStableChatFileUrl(payload.fileId, 'original') : '')
+          || getStableChatFileUrl(payload.fileId, 'preview')
       if (stableUrl) cachedFileUrls[message.id] = stableUrl
     }
     if (normalizedMessage !== message) {
       const index = messages.value.findIndex((item) => item.id === message.id)
       if (index >= 0) messages.value[index] = normalizedMessage
     }
-    void hydrateAttachment(normalizedMessage)
+    scheduleAttachmentHydration(normalizedMessage)
   })
+  void nextTick(drainImageHydrations)
 }
 
 function isVideoMsg(msg: ChatMessage): boolean {
@@ -5996,14 +6179,18 @@ const videoPlayerReady = ref(false)
 const videoPlayerRef = ref<HTMLVideoElement | null>(null)
 /** 当前全屏播放对应的消息，失败时用于兜底 */
 let videoPlayerMsg: ChatMessage | null = null
-let videoBlobUrl = ''
 let videoPlayerErrorAttempts = 0
 let videoPlayerCacheFallbackAttempted = false
 let videoPlayerOpenToken = 0
 
 const imagePreviewVisible = ref(false)
 const imagePreviewUrl = ref('')
-let imagePreviewMsg: ChatMessage | null = null
+const imagePreviewMsg = ref<ChatMessage | null>(null)
+const imagePreviewVariant = ref<ChatCacheVariant>('thumb')
+const imagePreviewLoading = ref(false)
+const imageOriginalLoading = ref(false)
+watch([imagePreviewLoading, imageOriginalLoading], () => drainImageHydrations())
+let imagePreviewOpenToken = 0
 const imagePreviewList = ref<ChatMessage[]>([])
 const imagePreviewIndex = ref(0)
 // 长按预览媒体时，操作菜单是叠加层；菜单打开、取消或遮罩点击都不能
@@ -6096,7 +6283,7 @@ function updateMediaPreviewPinch(touches: TouchList) {
 
 /** 图片/视频放大后长按：弹出与消息列表一致的操作菜单（转发/编辑/定位/保存/收藏等）。 */
 function openPreviewMediaActions(kind: 'image' | 'video') {
-  const msg = kind === 'image' ? imagePreviewMsg : videoPlayerMsg
+  const msg = kind === 'image' ? imagePreviewMsg.value : videoPlayerMsg
   if (!msg) return
   activeMsg.value = msg
   msgActionsFromPreview.value = true
@@ -6259,7 +6446,7 @@ function previewableMediaMessages(msg: ChatMessage): ChatMessage[] {
 }
 
 async function switchMediaPreview(delta: number) {
-  const current = imagePreviewMsg || videoPlayerMsg
+  const current = imagePreviewMsg.value || videoPlayerMsg
   if (!current) return
   const list = previewableMediaMessages(current)
   if (list.length < 2) return
@@ -6301,13 +6488,6 @@ function toAbsoluteMediaUrl(url: string): string {
     return resolved
   }
   return `${window.location.origin}${resolved.startsWith('/') ? '' : '/'}${resolved}`
-}
-
-function revokeVideoBlob() {
-  if (videoBlobUrl) {
-    URL.revokeObjectURL(videoBlobUrl)
-    videoBlobUrl = ''
-  }
 }
 
 function mergeVideoMetadata(message: ChatMessage, metadata: Awaited<ReturnType<typeof fetchFileMetadata>>): ChatMessage {
@@ -6358,7 +6538,9 @@ async function waitForVideoPreview(
 async function openVideoPlayer(msg: ChatMessage, forceOriginal = false) {
   if (multiMode.value) return
   if (!(await unlockBurnMedia(msg))) return
-  const wantOriginal = forceOriginal
+  const originalId = fileOf(msg)?.fileId || ''
+  const originalCached = originalId ? await getCachedChatFile('video', originalId, 'original') : ''
+  const wantOriginal = forceOriginal || Boolean(originalCached)
   const openToken = ++videoPlayerOpenToken
   videoPlayerMsg = msg
   videoPlayerErrorAttempts = 0
@@ -6375,9 +6557,18 @@ async function openVideoPlayer(msg: ChatMessage, forceOriginal = false) {
   // Normal playback should use the server's compatible rendition. Waiting a
   // few short polls is much cheaper than immediately downloading an HEVC
   // original that Android WebView may not decode.
-  const playableMessage = wantOriginal ? msg : await waitForVideoPreview(msg)
+  const fileId = fileOf(msg)?.fileId || ''
+  const cachedPlayback = fileId ? await getCachedChatFile('video', fileId, wantOriginal ? 'original' : 'preview') : ''
+  const localOriginal = !wantOriginal && isMine(msg) && !cachedPlayback
+    ? getStableChatFileUrl(fileId, 'original') || await getCachedChatFile('video', fileId, 'original')
+    : ''
+  const playableMessage = wantOriginal || localOriginal || cachedPlayback ? msg : await waitForVideoPreview(msg)
   if (openToken !== videoPlayerOpenToken || !videoPlayerVisible.value) return
-  const loaded = await loadVideoPlaybackMedia(playableMessage, wantOriginal ? 'original' : 'preview')
+  const loaded = cachedPlayback
+    ? { url: cachedPlayback, variant: wantOriginal ? 'original' as const : 'preview' as const }
+    : localOriginal
+    ? { url: localOriginal, variant: 'original' as const }
+    : await loadVideoPlaybackMedia(playableMessage, wantOriginal ? 'original' : 'preview')
   if (!loaded.url) {
     // A just-uploaded video has no previewUrl until the background ffmpeg
     // job commits the compressed MP4. Keep the overlay alive and attach it
@@ -6427,6 +6618,7 @@ async function onVideoPlayerError() {
   if (!videoPlayerVisible.value || videoPlayerLoading.value) return
   const msg = videoPlayerMsg
   if (!msg) return
+  const openToken = videoPlayerOpenToken
   videoPlayerErrorAttempts += 1
   if (videoPlayerErrorAttempts > 3) {
     return
@@ -6445,9 +6637,8 @@ async function onVideoPlayerError() {
           || fileDownloadUrl(fileId, 'preview')
         try {
           const cached = await cacheChatFile('video', fileId, 'preview', toAbsoluteMediaUrl(resolveFileUrl(previewSource)))
-          if (cached && videoPlayerVisible.value) {
-            revokeVideoBlob()
-            videoBlobUrl = cached
+          if (cached && openToken === videoPlayerOpenToken && videoPlayerVisible.value) {
+            // Shared cache owns this URL; closing a player must not revoke it.
             videoPlayerUrl.value = cached
             videoPlayerReady.value = false
             videoPlayerLoading.value = false
@@ -6466,11 +6657,13 @@ async function onVideoPlayerError() {
     const fileId = fileOf(msg)?.fileId || parseFilePayload(msg.content)?.fileId || ''
     if (fileId) {
       for (let attempt = 0; attempt < 6; attempt += 1) {
+        if (openToken !== videoPlayerOpenToken || !videoPlayerVisible.value) return
         try {
           const metadata = await fetchFileMetadata(fileId)
           const latest = mergeVideoMetadata(msg, metadata)
           videoPlayerMsg = latest
           const preview = await loadVideoPlaybackMedia(latest, 'preview')
+          if (openToken !== videoPlayerOpenToken || !videoPlayerVisible.value) return
           if (preview.url && preview.url !== videoPlayerUrl.value) {
             markChatCacheInUse(fileId, videoPlayerVariant, false)
             markChatCacheInUse(fileId, preview.variant, true)
@@ -6490,7 +6683,7 @@ async function onVideoPlayerError() {
     }
   } catch {
   } finally {
-    videoPlayerLoading.value = false
+    if (openToken === videoPlayerOpenToken) videoPlayerLoading.value = false
   }
 }
 
@@ -6510,9 +6703,18 @@ function playVideoFromButton() {
   }
 }
 
+function onVideoPlayerReady() {
+  videoPlayerReady.value = true
+  if (!videoPlayerMsg || videoPlayerUrl.value.startsWith('blob:')) return
+  const payload = parseFilePayload(videoPlayerMsg.content)
+  if (!payload?.fileId) return
+  const source = videoPlayerVariant === 'original' ? payload.originalUrl || payload.url : payload.previewUrl
+  if (source) void cacheChatFile('video', payload.fileId, videoPlayerVariant, toAbsoluteMediaUrl(source)).catch(() => undefined)
+}
+
 function onInlineVideoPlaying(event: Event) {
   void playVideoFromButton
-  videoPlayerReady.value = true
+  onVideoPlayerReady()
   videoPlayerErrorAttempts = 0
   const video = event.currentTarget as HTMLVideoElement
   video.muted = false
@@ -6542,7 +6744,6 @@ function closeVideoPlayer(consumeHistory = true) {
   videoPlayerErrorAttempts = 0
   videoPlayerMsg = null
   mediaPreviewMenuOpen.value = false
-  revokeVideoBlob()
   if (consumeHistory) consumeMediaPreviewHistory()
 }
 
@@ -6551,41 +6752,77 @@ function contactCardOf(msg: ChatMessage) {
 }
 
 async function openImagePreview(msg: ChatMessage, forceOriginal = false) {
-  if (multiMode.value) return
-  if (!(await unlockBurnMedia(msg))) return
-  let loaded: { url: string; variant: ChatCacheVariant }
-  try {
-    const payload = parseFilePayload(msg.content)
-    if (!forceOriginal && payload?.fileId && !payload.previewUrl) {
-      try {
-        const metadata = await fetchFileMetadata(payload.fileId)
-        msg = { ...msg, content: JSON.stringify({ ...payload, ...metadata }) }
-        const index = messages.value.findIndex((item) => item.id === msg.id)
-        if (index >= 0) messages.value[index] = msg
-      } catch { /* retain the existing message if metadata is unavailable */ }
-    }
-    loaded = await loadChatMedia(msg, forceOriginal ? 'original' : 'preview')
-    // A missing private rendition must not silently download the large original.
-    // The bubble has a separate "查看原图" action when the user wants it.
-    if (!loaded.url && !payload?.fileId && loaded.variant !== 'original') {
-      loaded = await loadChatMedia(msg, 'original')
-    }
-  } catch { showToast('图片加载失败'); return }
-  if (!loaded.url) {
-    showToast('图片预览暂不可用，可选择查看原图')
-    return
-  }
+  if (multiMode.value || msg.recalled) return
+  const token = ++imagePreviewOpenToken
+  if (isBurnMediaLocked(msg) && !(await unlockBurnMedia(msg))) return
+  if (!chatViewMounted || token !== imagePreviewOpenToken) return
+
+  const payload = fileOf(msg)
+  const fileId = payload?.fileId || ''
+  const original = getStableChatFileUrl(fileId, 'original')
+  const preview = getStableChatFileUrl(fileId, 'preview')
+  const cachedThumb = getStableChatFileUrl(fileId, 'thumb')
+  const thumb = cachedThumb || imageUrlOf(msg)
+  const ready = original || preview || (payload?.previewUrl ? '' : cachedThumb)
+  setImagePreviewSource('', 'thumb')
+  imagePreviewMsg.value = msg
+  setImagePreviewSource(original || preview || thumb, original ? 'original' : preview ? 'preview' : 'thumb')
+  imagePreviewLoading.value = !ready && !forceOriginal
+  imageOriginalLoading.value = false
   const list = previewableMediaMessages(msg)
   imagePreviewList.value = list
   const idx = list.findIndex((m) => m.id === msg.id)
   imagePreviewIndex.value = idx >= 0 ? idx : 0
   resetMediaPreviewGesture()
-  imagePreviewMsg = msg
-  imagePreviewUrl.value = loaded.url
-  markChatCacheInUse(fileOf(msg)?.fileId || parseFilePayload(msg.content)?.fileId || '', loaded.variant, true)
-  imagePreviewVariant = loaded.variant
   imagePreviewVisible.value = true
   pushMediaPreviewHistory()
+
+  if (original) return
+  if (forceOriginal) {
+    await openOriginalImage()
+    return
+  }
+  try {
+    const cachedOriginal = fileId ? await getCachedChatFile('image', fileId, 'original') : ''
+    if (!canUpgradeImagePreview(token)) return
+    if (cachedOriginal) {
+      setImagePreviewSource(cachedOriginal, 'original')
+      return
+    }
+    if (ready) return
+    if (fileId && !payload?.previewUrl) {
+      try {
+        const metadata = await fetchFileMetadata(fileId)
+        if (token !== imagePreviewOpenToken) return
+        const index = messages.value.findIndex((item) => item.id === msg.id && !item.recalled)
+        if (index >= 0) {
+          msg = { ...messages.value[index], content: JSON.stringify({ ...payload, ...metadata, fileId }) }
+          messages.value[index] = msg
+          imagePreviewMsg.value = msg
+        }
+      } catch { /* Use the rendition already known to the message. */ }
+    }
+    if (!canUpgradeImagePreview(token)) return
+    const variant = fileId && !fileOf(msg)?.previewUrl ? 'thumb' : 'preview'
+    let loaded = await loadChatMedia(msg, variant)
+    if (!loaded.url && !fileId) loaded = await loadChatMedia(msg, 'original')
+    if (!canUpgradeImagePreview(token)) return
+    if (loaded.url) {
+      if (fileId) {
+        cachedFileUrls[msg.id] = loaded.url
+        pendingImageHydrations.delete(msg.id)
+        failedImageHydrations.delete(msg.id)
+      }
+      setImagePreviewSource(loaded.url, loaded.variant)
+    }
+    else if (imagePreviewUrl.value) showToast('图片预览暂不可用')
+  } catch {
+    if (canUpgradeImagePreview(token) && imagePreviewUrl.value) {
+      showToast('图片预览加载失败')
+    }
+  } finally {
+    if (token === imagePreviewOpenToken) imagePreviewLoading.value = false
+  }
 }
 
 function openOriginalFromBubble(msg: ChatMessage) {
@@ -6593,31 +6830,44 @@ function openOriginalFromBubble(msg: ChatMessage) {
   else if (msg.msgType === 2) void openVideoPlayer(msg, true)
 }
 
-let imagePreviewVariant: ChatCacheVariant = 'preview'
+function canUpgradeImagePreview(token: number): boolean {
+  return token === imagePreviewOpenToken && imagePreviewVariant.value !== 'original'
+}
+
+function setImagePreviewSource(url: string, variant: ChatCacheVariant) {
+  if (url === imagePreviewUrl.value && variant === imagePreviewVariant.value) return
+  const fileId = parseFilePayload(imagePreviewMsg.value?.content)?.fileId
+  if (fileId && imagePreviewUrl.value) markChatCacheInUse(fileId, imagePreviewVariant.value, false)
+  imagePreviewVariant.value = variant
+  imagePreviewUrl.value = url
+  if (fileId && url) markChatCacheInUse(fileId, variant, true)
+}
 
 async function openOriginalImage() {
-  const msg = imagePreviewMsg
-  if (!msg || !imageOriginalUrlOf(msg)) return
+  const msg = imagePreviewMsg.value
+  if (!msg || !imageOriginalUrlOf(msg) || imageOriginalLoading.value) return
+  const token = imagePreviewOpenToken
+  imageOriginalLoading.value = true
   try {
     const loaded = await loadChatMedia(msg, 'original')
+    if (token !== imagePreviewOpenToken) return
     if (!loaded.url) throw new Error('原图不存在')
-    const fileId = parseFilePayload(msg.content)?.fileId || ''
-    markChatCacheInUse(fileId, imagePreviewVariant, false)
-    markChatCacheInUse(fileId, loaded.variant, true)
-    imagePreviewVariant = loaded.variant
-    imagePreviewUrl.value = loaded.url
+    setImagePreviewSource(loaded.url, loaded.variant)
   } catch (error) {
-    showToast(error instanceof Error ? error.message : '原图加载失败')
+    if (token === imagePreviewOpenToken) showToast(error instanceof Error ? error.message : '原图加载失败')
+  } finally {
+    if (token === imagePreviewOpenToken) imageOriginalLoading.value = false
   }
 }
 
 function closeImagePreview(consumeHistory = true) {
-  const fileId = parseFilePayload(imagePreviewMsg?.content)?.fileId || ''
-  markChatCacheInUse(fileId, imagePreviewVariant, false)
+  imagePreviewOpenToken += 1
+  setImagePreviewSource('', 'thumb')
   imagePreviewVisible.value = false
+  imagePreviewLoading.value = false
+  imageOriginalLoading.value = false
   resetMediaPreviewGesture()
-  imagePreviewUrl.value = ''
-  imagePreviewMsg = null
+  imagePreviewMsg.value = null
   mediaPreviewMenuOpen.value = false
   if (consumeHistory) consumeMediaPreviewHistory()
 }
@@ -6627,11 +6877,10 @@ function closeImagePreviewFromOverlay() {
   closeImagePreview()
 }
 
-function onImagePreviewError() {
-  // Do not leave an <img src="">/broken-image fallback in the overlay's
-  // closing transition. That fallback renders the alt text and image icon at
-  // the top-left corner on Android WebView.
-  closeImagePreview()
+function onImagePreviewError(event: Event) {
+  const img = event.currentTarget as HTMLImageElement
+  if (img.getAttribute('src') !== imagePreviewUrl.value) return
+  setImagePreviewSource('', 'thumb')
 }
 
 function closeVideoPlayerFromOverlay() {
@@ -7496,27 +7745,6 @@ function openForwardDetail(msg: ChatMessage) {
   router.push(`/chat/${conversationId.value}/forward/${encodeURIComponent(msg.id)}`)
 }
 
-function formatMsgTime(iso?: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const now = new Date()
-  const hm = d.toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const startOfMsg = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-  const diffDays = Math.round((startOfToday.getTime() - startOfMsg.getTime()) / 86400000)
-  if (diffDays === 0) return hm
-  if (diffDays === 1) return `昨天 ${hm}`
-  if (d.getFullYear() !== now.getFullYear()) {
-    return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
-  }
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
-}
-
 function locationOf(msg: ChatMessage): LocationPayload | null {
   return msg.msgType === 6 ? parseLocationPayload(msg.content) : null
 }
@@ -7842,7 +8070,7 @@ async function onReceiveBusiness() {
 
 function senderAvatar(msg: ChatMessage): string {
   if (isMine(msg)) {
-    return resolveAvatarUrl(msg.fromAvatarUrl || userStore.avatar || '')
+    return resolveAvatarUrl(userStore.avatar || msg.fromAvatarUrl || '')
   }
   if (!isGroup.value && peerUserId.value && String(msg.fromUserId || '') === peerUserId.value) {
     return peerAvatar.value
@@ -7900,7 +8128,16 @@ function onAvatarImgError(e: Event) {
 }
 function displayAvatar(url: string, targetId = '', kind: 'user' | 'group' = 'user'): string {
   const u = resolveAvatarUrl(url)
-  if (!u) return ''
+  if (!u) {
+    if (kind !== 'user' || !targetId) return ''
+    const key = `default:${targetId}`
+    if (!cachedAvatarObjectUrls[key] && !avatarWarmInFlight.has(key)) {
+      avatarWarmInFlight.add(key)
+      void defaultAvatarUrl(targetId).then((src) => { cachedAvatarObjectUrls[key] = src })
+        .catch(() => undefined).finally(() => avatarWarmInFlight.delete(key))
+    }
+    return cachedAvatarObjectUrls[key] || ''
+  }
   const ownerId = chatAvatarOwnerId()
   const target = String(targetId || '').trim()
   const key = ownerId && target ? chatAvatarCacheKey(u, target, kind) : ''
@@ -7929,6 +8166,8 @@ function displayAvatar(url: string, targetId = '', kind: 'user' | 'group' = 'use
 }
 
 function peerAvatarSrc(): string {
+  if (isFileTransferAssistant.value) return new URL('pulse-flow-logo.png', window.location.origin + '/').href
+  if (isFileTransferAssistant.value) return new URL('pulse-flow-logo.png', window.location.origin + '/').href
   return displayAvatar(
     peerAvatar.value,
     isGroup.value ? conversationId.value : peerUserId.value,
@@ -8003,7 +8242,7 @@ function onDeleteModeSelect(action: { name?: string }) {
        already de-duplicated against adjustResize/visualViewport. -->
   <div
     class="chat-page"
-    :class="{ 'multi-mode': multiMode, 'keyboard-open': keyboardOpen || composerFocused }"
+    :class="{ 'multi-mode': multiMode, 'keyboard-open': keyboardOpen }"
     :style="
       viewportHeightPx
         ? {
@@ -8014,26 +8253,28 @@ function onDeleteModeSelect(action: { name?: string }) {
         : undefined
     "
   >
-    <header class="pulse-page-nav chat-header glass-header unified-back-header">
+    <header class="pulse-page-nav chat-header glass-header unified-back-header" :class="{ 'group-header': isGroup && !multiMode }">
       <div class="header-left">
-        <button
-          type="button"
-          class="icon-btn back-btn detail-back-button"
-          :aria-label="multiMode ? '退出多选' : '返回'"
-          @click="multiMode ? exitMultiMode() : goBack()"
-        >
-          <AppIcon name="close" v-if="multiMode"  />
-          <IconBack v-else />
-      </button>
-        <button
-          v-if="!multiMode && !isFileTransferAssistant && headerUnreadCount > 0"
-          type="button"
-          class="header-unread-btn"
-          :aria-label="`查看 ${headerUnreadCount} 条未读消息`"
-          @click="openHeaderUnread"
-        >
-          <span class="header-unread-count">{{ headerUnreadCount > 99 ? '99+' : headerUnreadCount }}</span>
-        </button>
+        <div class="header-back-actions">
+          <button
+            type="button"
+            class="icon-btn back-btn detail-back-button"
+            :aria-label="multiMode ? '退出多选' : '返回'"
+            @click="multiMode ? exitMultiMode() : goBack()"
+          >
+            <AppIcon name="close" v-if="multiMode"  />
+            <IconBack v-else />
+          </button>
+          <button
+            v-if="!multiMode && !isFileTransferAssistant && headerUnreadCount > 0"
+            type="button"
+            class="header-unread-btn"
+            :aria-label="`查看 ${headerUnreadCount} 条未读消息`"
+            @click="openHeaderUnread"
+          >
+            <span class="pulse-unread-badge">{{ headerUnreadCount > 99 ? '99+' : headerUnreadCount }}</span>
+          </button>
+        </div>
         <template v-if="multiMode">
           <div class="peer-text">
             <div class="peer-name">已选 {{ selectedCount }} 条</div>
@@ -8065,11 +8306,9 @@ function onDeleteModeSelect(action: { name?: string }) {
             />
         </div>
           <div class="peer-text" :class="{ 'group-peer-text': isGroup }">
-            <div ref="peerNameRowRef" class="peer-name-row">
+            <div class="peer-name-row">
               <div
-                ref="peerNameTrackRef"
                 class="peer-name-track"
-                :class="{ scrolling: peerNameScrolling }"
               >
                 <div class="peer-name">{{ peerTitle }}</div>
                 <span
@@ -8080,7 +8319,7 @@ function onDeleteModeSelect(action: { name?: string }) {
               </div>
             </div>
             <div class="peer-status-row">
-              <div v-if="isGroup" class="peer-status">群聊</div>
+              <div v-if="isGroup" class="peer-status">{{ groupMembers.length ? groupMembers.length + ' 人' : '群聊' }}</div>
               <div v-else-if="!peerOnlineHidden && !isFileTransferAssistant" class="peer-status" :class="{ online: peerOnline }">
                 {{ peerOnline ? '在线' : '离线' }}
               </div>
@@ -8156,7 +8395,7 @@ function onDeleteModeSelect(action: { name?: string }) {
             <div class="cover-amount">{{ yuan(Number(businessCover?.amount)) }}</div>
             <div class="cover-remark">{{ businessCover?.remark || '转账' }}</div>
             <div v-if="businessCoverReceived" class="cover-status">
-              <span class="material-symbols-outlined">check_circle</span>
+              <AppIcon class="material-symbols-outlined" name="check_circle" />
               已收款，款项已存入零钱
             </div>
             <button
@@ -8182,12 +8421,12 @@ function onDeleteModeSelect(action: { name?: string }) {
             </div>
             <div class="cover-greeting">{{ businessCover?.greeting || '恭喜发财，大吉大利' }}</div>
             <div class="cover-pack">
-              <span class="material-symbols-outlined filled">redeem</span>
+              <AppIcon class="material-symbols-outlined filled" name="redeem" />
             </div>
             <template v-if="businessCoverReceived">
               <div class="cover-amount">{{ businessCoverMyAmount || '已领取' }}</div>
               <div class="cover-status">
-                <span class="material-symbols-outlined">check_circle</span>
+                <AppIcon class="material-symbols-outlined" name="check_circle" />
                 红包已存入零钱
               </div>
             </template>
@@ -8233,6 +8472,7 @@ function onDeleteModeSelect(action: { name?: string }) {
     <div
       ref="listRef"
       class="message-list scrollbar-hide"
+      @wheel.passive="interruptJumpToLatest"
       @scroll.passive="onMessageListScroll"
       @touchstart.passive="onMessageListTouchStart"
       @touchmove.passive="onMessageListTouchMove"
@@ -8242,6 +8482,8 @@ function onDeleteModeSelect(action: { name?: string }) {
     >
       <div v-if="loading" class="loading-state">加载中...</div>
       <template v-else>
+      <div v-if="!messages.length" class="history-end">新消息将保存在本机，旧记录可按需恢复。</div>
+      <button v-if="canRestoreHistory" type="button" class="history-loader" :disabled="restoringHistory" @click="restoreHistory">{{ restoringHistory ? '正在恢复旧记录…' : '恢复以前的聊天记录' }}</button>
       <button
         v-if="historyHasMore || historyLoading"
         type="button"
@@ -8252,18 +8494,18 @@ function onDeleteModeSelect(action: { name?: string }) {
         <span v-if="historyLoading" class="history-spinner"></span>
         <span>{{ historyLoading ? '正在加载历史消息' : '点击加载更早消息' }}</span>
       </button>
-      <div v-else-if="messages.length" class="history-end">已显示全部消息</div>
+      <div v-else-if="messages.length" class="history-end">已显示全部本地消息</div>
       <div v-if="!isGroup && (myAutoDeleteSeconds || peerAutoDeleteSeconds)" class="auto-delete-notice">
-        <span class="material-symbols-outlined">auto_delete</span>
+        <AppIcon class="material-symbols-outlined" name="auto_delete" />
         <div>
           <p v-if="effectiveAutoDeleteSeconds">自动删除记录：双方发送的新消息，都会在{{ autoDeleteTimeLabel(effectiveAutoDeleteSeconds) }}后从双方的聊天记录中删除。</p>
           <small>从发送时开始计时，即使未读，到期也会删除；同时开启阅后即焚时，以先到期的时间为准。</small>
         </div>
       </div>
-      <div
-        v-for="msg in messages"
-        :key="msg.id"
-        class="message-row"
+      <template v-for="(msg, index) in messages" :key="msg.id">
+        <time v-if="timeLabels[index]" class="chat-time-divider" :datetime="msg.createdAt">{{ timeLabels[index] }}</time>
+        <div
+          class="message-row"
           :class="{
             mine: isMine(msg) && (!isSystemTip(msg) || isCallRecord(msg)),
             selected: multiMode && isSelected(msg.id),
@@ -8319,9 +8561,6 @@ function onDeleteModeSelect(action: { name?: string }) {
               </button>
             </template>
             <div v-else class="system-tip-wrap">
-              <div v-if="formatMsgTime(msg.createdAt)" class="system-tip-time">
-                {{ formatMsgTime(msg.createdAt) }}
-              </div>
                 <div
                   class="system-tip"
                   :class="{ 'business-system-tip': isBusinessSystemTip(msg) }"
@@ -8403,6 +8642,7 @@ function onDeleteModeSelect(action: { name?: string }) {
               class="bubble"
               :class="{
                 mine: isMine(msg),
+                uploading: !!uploadStateOf(msg),
                 card:
                   msg.msgType === 4 ||
                   msg.msgType === 5 ||
@@ -8460,7 +8700,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                       :src="replyQuoteMediaUrl(msg)"
                       alt=""
                     />
-                    <span class="material-symbols-outlined">play_circle</span>
+                    <AppIcon class="material-symbols-outlined" name="play_circle" />
                   </div>
                   <div
                     v-else-if="!msg.replyToRecalled && replyQuoteType(msg) === 2"
@@ -8481,7 +8721,7 @@ function onDeleteModeSelect(action: { name?: string }) {
               >
                 <span class="live-location-card-map">
                   <i /><i /><i />
-                  <span class="material-symbols-outlined">place</span>
+                  <AppIcon class="material-symbols-outlined" name="place" />
                 </span>
                 <span class="live-location-card-body">
                   <span class="live-location-card-copy">
@@ -8522,7 +8762,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                 @click.stop="openLocation(msg)"
               >
                 <div class="location-card-map">
-                  <span class="material-symbols-outlined">place</span>
+                  <AppIcon class="material-symbols-outlined" name="place" />
                   <i></i><i></i><i></i>
                 </div>
                 <div class="location-card-meta">
@@ -8581,7 +8821,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                 @touchend.stop="endMediaLongPress"
                 @touchcancel.stop="endMediaLongPress"
                 @contextmenu.prevent.stop="onInlineMediaContextMenu(msg, $event)"
-                @click.stop="onInlineMediaClick(msg)"
+                @click.stop="!uploadStateOf(msg) && onInlineMediaClick(msg)"
               >
                 <img
                   v-if="videoThumbUrlOf(msg)"
@@ -8590,12 +8830,21 @@ function onDeleteModeSelect(action: { name?: string }) {
                   alt="视频封面"
                   draggable="false"
                 />
+                <video
+                  v-else-if="uploadStateOf(msg)?.previewUrl"
+                  class="msg-video-thumb-img"
+                  :src="`${uploadStateOf(msg)!.previewUrl}#t=0.15`"
+                  muted
+                  playsinline
+                  preload="metadata"
+                  aria-hidden="true"
+                />
                 <span v-else class="msg-video-pending">
-                  <span class="material-symbols-outlined">movie</span>
+                  <AppIcon class="material-symbols-outlined" name="movie" />
                   <span>视频准备中</span>
                 </span>
-                <span v-if="videoThumbUrlOf(msg)" class="video-play-mask" aria-hidden="true">
-                  <span class="material-symbols-outlined">play_circle</span>
+                <span v-if="videoThumbUrlOf(msg) && !uploadStateOf(msg)" class="video-play-mask" aria-hidden="true">
+                  <AppIcon class="material-symbols-outlined" name="play_circle" />
                 </span>
                 <span
                   v-if="videoOriginalUrlOf(msg)"
@@ -8612,7 +8861,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                 type="button"
                 class="file-card"
                 :class="{ mine: isMine(msg) }"
-                @click.stop="openFileMsg(msg)"
+                @click.stop="!uploadStateOf(msg) && openFileMsg(msg)"
               >
                 <AppIcon name="description" class="file-card-icon" />
                 <div class="file-card-meta">
@@ -8671,12 +8920,15 @@ function onDeleteModeSelect(action: { name?: string }) {
                 v-else-if="msg.msgType === 1 && parseFilePayload(msg.content)"
                 type="button"
                 class="msg-image-wrap"
+                :ref="(element) => observeImageBubble(msg.id, element)"
+                :data-image-message-id="msg.id"
+                :style="{ aspectRatio: String(imageBubbleAspectRatio(msg)) }"
                 @touchstart.stop="onInlineMediaLongPressStart(msg, $event)"
                 @touchmove.stop="moveMediaLongPress"
                 @touchend.stop="endMediaLongPress"
                 @touchcancel.stop="endMediaLongPress"
                 @contextmenu.prevent.stop="onInlineMediaContextMenu(msg, $event)"
-                @click.stop="onInlineMediaClick(msg)"
+                @click.stop="onImageBubbleClick(msg)"
               >
                 <img
                   v-if="imageUrlOf(msg)"
@@ -8688,7 +8940,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                 />
                 <span v-else class="msg-image-pending">
                   <AppIcon name="image"  />
-                  <span>图片准备中</span>
+                  <span>{{ failedImageHydrations.has(msg.id) ? '图片加载失败，点击重试' : '图片准备中' }}</span>
                 </span>
                 <span
                   v-if="imageOriginalUrlOf(msg)"
@@ -8709,6 +8961,15 @@ function onDeleteModeSelect(action: { name?: string }) {
                 </template>
                 <template v-else>{{ msgLabel(msg) }}</template>
               </span>
+              <div v-if="uploadStateOf(msg)" class="message-upload-progress" :class="{ failed: uploadStateOf(msg)!.phase === 'failed' }">
+                <div class="message-upload-label">
+                  <span>{{ uploadStateOf(msg)!.phase === 'failed' ? (uploadStateOf(msg)!.error || '发送失败') : uploadStateOf(msg)!.phase === 'processing' ? (uploadStateOf(msg)!.kind === 'video' ? '上传完成，正在生成视频封面…' : '图片处理中…') : uploadStateOf(msg)!.phase === 'sending' ? '发送中…' : `上传中 ${uploadStateOf(msg)!.progress}%` }}</span>
+                  <button v-if="uploadStateOf(msg)!.phase === 'failed'" type="button" @click.stop="retryUploadMessage(msg.clientMsgId || msg.id)">重试</button>
+                </div>
+                <div v-if="uploadStateOf(msg)!.phase !== 'failed'" class="message-upload-track">
+                  <span :style="{ width: `${uploadStateOf(msg)!.phase === 'processing' ? 100 : uploadStateOf(msg)!.progress}%` }" />
+                </div>
+              </div>
         </div>
 
             <div
@@ -8716,18 +8977,16 @@ function onDeleteModeSelect(action: { name?: string }) {
               class="burn-status"
               :class="{ mine: isMine(msg) }"
             >
-              <span class="material-symbols-outlined">local_fire_department</span>
+              <AppIcon class="material-symbols-outlined" name="local_fire_department" />
               <span>{{ burnStatusLabel(msg) }}</span>
               <span v-if="burnRemainingSeconds(msg) != null && Number(burnRemainingSeconds(msg)) > 0" class="burn-progress-track">
                 <span class="burn-progress-fill" :style="{ width: `${burnProgressPercent(msg)}%` }" />
               </span>
             </div>
 
-            <div v-if="!msg.recalled" class="msg-meta" :class="{ mine: isMine(msg) }">
-              <span v-if="formatMsgTime(msg.createdAt)" class="msg-time">{{ formatMsgTime(msg.createdAt) }}</span>
-              <template v-if="isMine(msg)">
+            <div v-if="!msg.recalled && isMine(msg) && (readReceiptsVisible || showRetryState(msg))" class="msg-meta mine">
                 <button
-                  v-if="msg.deliveryState === 'queued' || msg.deliveryState === 'failed'"
+                  v-if="showRetryState(msg)"
                   type="button"
                   class="delivery-state"
                   :class="{ failed: msg.deliveryState === 'failed' }"
@@ -8747,11 +9006,11 @@ function onDeleteModeSelect(action: { name?: string }) {
                   role="img"
                   :aria-label="isPrivateMsgRead(msg) ? 'Read' : 'Unread'"
                 ></span>
-              </template>
             </div>
           </div>
           </template>
         </div>
+      </template>
       </template>
     </div>
 
@@ -8797,9 +9056,9 @@ function onDeleteModeSelect(action: { name?: string }) {
       </button>
     </footer>
 
-    <footer v-else class="chat-footer glass-header">
+    <footer v-else class="chat-footer glass-header" :class="{ 'types-open': canChat && showPlusSheet }">
       <div v-if="muteBannerTip && canChat" class="mute-soft-tip">
-        <span class="material-symbols-outlined">volume_off</span>
+        <AppIcon class="material-symbols-outlined" name="volume_off" />
         <span>{{ muteBannerTip }}</span>
       </div>
       <div v-if="showChatBlockTip" class="chat-block-tip" :class="{ mute: isMuteBlock }">
@@ -8828,7 +9087,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                 :src="replyQuoteMediaUrl(replyTarget)"
                 alt=""
               />
-              <span class="material-symbols-outlined">play_circle</span>
+              <AppIcon class="material-symbols-outlined" name="play_circle" />
             </div>
             <div v-else-if="replyTarget.msgType === 2" class="reply-bar-file-icon">
               <AppIcon name="description"  />
@@ -8913,12 +9172,15 @@ function onDeleteModeSelect(action: { name?: string }) {
             v-if="inputText.trim()"
             type="button"
             class="send-btn"
+            aria-label="发送"
             :disabled="composerChecking"
             @pointerdown="captureSendKeyboardState"
             @mousedown.prevent
             @click="sendMessage"
           >
-            发送
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path fill="currentColor" d="M21.6 2.5a.8.8 0 0 1 .9 1L19 21a.8.8 0 0 1-1.3.5l-5.3-4.2-3 2.9a.6.6 0 0 1-1-.4v-5.6L18.9 5 6.5 12.4l-4.3-1.6a.8.8 0 0 1 0-1.5z"/>
+            </svg>
           </button>
         </template>
         <button v-if="voiceMode || !inputText.trim()" type="button" class="plus-btn" :disabled="composerChecking" :aria-expanded="showPlusSheet" aria-label="切换消息类型" @pointerdown.prevent @click.stop="onPlusClick">
@@ -9109,10 +9371,10 @@ function onDeleteModeSelect(action: { name?: string }) {
           <span class="video-capture-title">
             {{
               captureMode === 'photo'
-                ? '超清拍照'
+                ? '拍照'
                 : videoCapturing
                   ? `录制中 ${videoCaptureSeconds}s`
-                  : '超清摄像'
+                  : '录像'
             }}
             <small v-if="videoCaptureInfo">{{ videoCaptureInfo }}</small>
           </span>
@@ -9122,7 +9384,7 @@ function onDeleteModeSelect(action: { name?: string }) {
             class="video-capture-icon-btn"
             @click.stop="flipVideoCaptureCamera"
           >
-            <span class="material-symbols-outlined">cameraswitch</span>
+            <AppIcon class="material-symbols-outlined" name="cameraswitch" />
           </button>
         </div>
         <div class="video-capture-bottom">
@@ -9206,7 +9468,7 @@ function onDeleteModeSelect(action: { name?: string }) {
               :disabled="imageEditorLoading || !canUndoImageEditor()"
               @click="undoImageEditor"
             >
-              <span class="material-symbols-outlined">undo</span>
+              <AppIcon class="material-symbols-outlined" name="undo" />
             </button>
             <button
               type="button"
@@ -9215,7 +9477,7 @@ function onDeleteModeSelect(action: { name?: string }) {
               :disabled="imageEditorLoading || !canRedoImageEditor()"
               @click="redoImageEditor"
             >
-              <span class="material-symbols-outlined">redo</span>
+              <AppIcon class="material-symbols-outlined" name="redo" />
             </button>
           </div>
         </div>
@@ -9240,15 +9502,15 @@ function onDeleteModeSelect(action: { name?: string }) {
             :disabled="!!imageEditorCropRect"
             @click="toggleImageEditorDrawing"
           >
-            <span class="material-symbols-outlined">edit</span>
+            <AppIcon class="material-symbols-outlined" name="edit" />
             <span>画笔</span>
           </button>
           <button type="button" :class="{ active: !!imageEditorCropRect }" @click="toggleImageEditorCrop">
-            <span class="material-symbols-outlined">crop</span>
+            <AppIcon class="material-symbols-outlined" name="crop" />
             <span>裁剪</span>
           </button>
           <button type="button" @click="rotateImageEditor">
-            <span class="material-symbols-outlined">rotate_right</span>
+            <AppIcon class="material-symbols-outlined" name="rotate_right" />
             <span>旋转</span>
           </button>
           <button
@@ -9290,6 +9552,7 @@ function onDeleteModeSelect(action: { name?: string }) {
       @touchend="onMediaSwipeEnd"
     >
       <div class="video-player-overlay" @click.stop>
+        <PreviewBackBar title="视频预览" @back="closeVideoPlayer()" />
         <div class="video-player-stage">
           <div v-if="videoPlayerLoading" class="video-player-loading">
             {{ videoPlayerPreparingPreview ? '视频播放版准备中…' : '视频加载中…' }}
@@ -9305,18 +9568,18 @@ function onDeleteModeSelect(action: { name?: string }) {
             :key="videoPlayerUrl"
             ref="videoPlayerRef"
             :src="videoPlayerUrl"
-            crossorigin="use-credentials"
             class="video-player-el"
             :style="mediaPreviewTransform"
             :class="{ 'is-waiting': !videoPlayerReady }"
             controls
+            controlslist="nofullscreen"
             playsinline
             webkit-playsinline
             preload="auto"
             autoplay
             muted
-            @loadeddata="videoPlayerReady = true"
-            @canplay="videoPlayerReady = true"
+            @loadeddata="onVideoPlayerReady"
+            @canplay="onVideoPlayerReady"
             @touchstart="onPreviewMediaTouchStart('video', $event)"
             @touchmove="onPreviewMediaTouchMove"
             @touchend="onPreviewMediaTouchEnd"
@@ -9341,15 +9604,30 @@ function onDeleteModeSelect(action: { name?: string }) {
       @touchend="onMediaSwipeEnd"
     >
       <div class="image-preview-overlay" @click.stop>
-        <div class="image-preview-stage">
+        <PreviewBackBar title="图片预览" @back="closeImagePreview()" />
+        <div class="image-preview-stage" @click.self="closeImagePreviewFromOverlay">
           <button
             v-if="imagePreviewMsg && imagePreviewVariant !== 'original' && imageOriginalUrlOf(imagePreviewMsg)"
             type="button"
             class="media-original-action"
+            :disabled="imageOriginalLoading"
             @click.stop="openOriginalImage"
-          >查看原图</button>
+          >{{ imageOriginalLoading ? '原图加载中…' : '查看原图' }}</button>
+          <div
+            v-if="(imagePreviewLoading && imagePreviewVariant !== 'original') || (!imagePreviewUrl && imageOriginalLoading)"
+            class="image-preview-status"
+            :class="{ 'over-image': imagePreviewUrl }"
+            role="status"
+          >{{ imageOriginalLoading && !imagePreviewUrl ? '原图加载中…' : '预览加载中…' }}</div>
+          <button
+            v-else-if="!imagePreviewUrl && imagePreviewMsg"
+            type="button"
+            class="image-preview-status"
+            @click.stop="openImagePreview(imagePreviewMsg)"
+          >图片加载失败，点击重试</button>
           <img
             v-if="imagePreviewUrl"
+            :key="imagePreviewMsg?.id"
             :src="imagePreviewUrl"
             alt=""
             class="image-preview-el"
@@ -9374,7 +9652,8 @@ function onDeleteModeSelect(action: { name?: string }) {
         @click.stop @touchstart.stop @contextmenu.prevent @keydown.esc="showMsgSheet = false">
         <button v-for="action in msgActions" :key="action.name" type="button"
           role="menuitem" class="message-menu-action" @click="onMsgAction(action)">
-          <VanIcon :name="messageActionIcon(action.name)" aria-hidden="true" />
+          <AppIcon v-if="action.name === '收藏'" name="bookmark" :size="22" aria-hidden="true" />
+          <VanIcon v-else :name="messageActionIcon(action.name)" aria-hidden="true" />
           <span>{{ action.name }}</span>
         </button>
         <span class="message-menu-arrow" :style="{ left: messageMenuArrowLeft }" />
@@ -9451,7 +9730,7 @@ function onDeleteModeSelect(action: { name?: string }) {
             :class="{ active: forwardMode === 'separate' }"
             @click="forwardMode = 'separate'"
           >
-            <span class="material-symbols-outlined">format_list_bulleted</span>
+            <AppIcon class="material-symbols-outlined" name="format_list_bulleted" />
             <span>
               <strong>逐条转发</strong>
               <small>消息逐条发送</small>
@@ -9462,7 +9741,7 @@ function onDeleteModeSelect(action: { name?: string }) {
             :class="{ active: forwardMode === 'merge' }"
             @click="forwardMode = 'merge'"
           >
-            <span class="material-symbols-outlined">library_books</span>
+            <AppIcon class="material-symbols-outlined" name="library_books" />
             <span>
               <strong>合并转发</strong>
               <small>生成一条聊天记录</small>
@@ -9558,6 +9837,7 @@ function onDeleteModeSelect(action: { name?: string }) {
 .message-float-menu { position: fixed; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); padding: 8px; box-sizing: border-box; border-radius: 5px; background: #4b4b4b; color: #fff; box-shadow: 0 4px 16px rgb(0 0 0 / 12%); }
 .message-menu-action { min-width: 0; height: 72px; padding: 8px 1px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 4px; background: transparent; color: #fff; font: inherit; font-size: var(--pulse-font-caption); line-height: calc(16px * var(--pulse-font-scale, 1)); cursor: pointer; }
 .message-menu-action .van-icon { font-size: 22px; color: #fff; }
+.message-menu-action .pulse-icon { width: 22px; height: 22px; color: #fff; }
 .message-menu-action:active, .message-menu-action:focus-visible { background: rgb(255 255 255 / 14%); }
 .message-menu-arrow { position: absolute; bottom: -5px; width: 10px; height: 10px; background: #4b4b4b; transform: translateX(-50%) rotate(45deg); pointer-events: none; }
 .message-float-menu.below .message-menu-arrow { bottom: auto; top: -5px; }
@@ -9674,37 +9954,26 @@ function onDeleteModeSelect(action: { name?: string }) {
   color: var(--pulse-primary);
 }
 
+.header-back-actions {
+  position: relative;
+  flex: 0 0 44px;
+}
+
 .header-unread-btn {
-  margin-inline: 6px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 28px;
-  min-width: 28px;
-  padding: 0 7px;
-  border: 1px solid color-mix(in srgb, var(--pulse-primary) 48%, transparent);
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-start: 24px;
+  display: flex;
+  padding: 0;
+  border: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--pulse-primary) 12%, transparent);
-  color: var(--pulse-primary);
-  font-size: var(--pulse-font-caption);
-  line-height: 1;
-  text-align: center;
-  white-space: nowrap;
+  background: transparent;
   cursor: pointer;
 }
 
 .header-unread-btn:active {
-  background: color-mix(in srgb, var(--pulse-primary) 22%, transparent);
-}
-
-.header-unread-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100%;
-  font-weight: 700;
-  line-height: 1;
+  opacity: 0.75;
 }
 
 .icon-btn:active {
@@ -9741,12 +10010,12 @@ function onDeleteModeSelect(action: { name?: string }) {
   height: 12px;
   border-radius: 50%;
   z-index: 1;
-  background: var(--pulse-outline);
+  background: var(--pulse-presence-offline);
   border: 2px solid var(--pulse-bg);
 }
 
 .online-dot.online {
-  background: var(--pulse-secondary);
+  background: var(--pulse-presence-online);
 }
 
 .online-dot.hidden {
@@ -9776,24 +10045,15 @@ function onDeleteModeSelect(action: { name?: string }) {
   gap: 6px;
   max-width: 100%;
   min-width: 0;
-  will-change: transform;
-}
-
-.peer-name-track.scrolling {
-  max-width: none;
-  animation: peer-name-marquee 9s ease-in-out infinite;
 }
 
 .peer-name {
-  flex: none;
+  flex: 0 1 auto;
   font-size: var(--pulse-font-body);
   font-weight: 700;
   line-height: calc(22px * var(--pulse-font-scale, 1));
   color: var(--pulse-text);
   white-space: nowrap;
-}
-
-.peer-name-track:not(.scrolling) .peer-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -9811,20 +10071,6 @@ function onDeleteModeSelect(action: { name?: string }) {
   text-overflow: unset;
 }
 
-@keyframes peer-name-marquee {
-  0%,
-  12% {
-    transform: translateX(0);
-  }
-  45%,
-  55% {
-    transform: translateX(var(--peer-marquee-x, 0px));
-  }
-  88%,
-  100% {
-    transform: translateX(0);
-  }
-}
 
 .peer-status {
   font-size: var(--pulse-font-caption);
@@ -9851,7 +10097,7 @@ function onDeleteModeSelect(action: { name?: string }) {
 }
 
 .peer-status.online {
-  color: var(--pulse-secondary);
+  color: var(--pulse-presence-online);
 }
 
 .call-actions {
@@ -10419,6 +10665,39 @@ function onDeleteModeSelect(action: { name?: string }) {
   -webkit-touch-callout: default;
 }
 
+.message-upload-progress {
+  box-sizing: border-box;
+  width: min(220px, 70vw);
+  min-width: 170px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--pulse-surface-high);
+  color: var(--pulse-text);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.message-upload-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.message-upload-label button {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pulse-primary);
+  font: inherit;
+  font-weight: 600;
+}
+
+.message-upload-progress.failed { color: var(--pulse-danger); }
+.message-upload-track { height: 3px; margin-top: 6px; border-radius: 3px; background: var(--pulse-surface-low); overflow: hidden; }
+.message-upload-track span { display: block; height: 100%; background: var(--pulse-primary); transition: width 0.15s ease; }
+
 .bubble *:not(video):not(.msg-video):not(.msg-video-wrap):not(.video-play-btn),
 .file-card,
 .voice-bubble,
@@ -10722,6 +11001,28 @@ function onDeleteModeSelect(action: { name?: string }) {
   overflow: visible;
 }
 
+.bubble.image.uploading,
+.bubble.video.uploading {
+  width: min(240px, 70vw);
+  max-width: min(240px, 70vw);
+  background: var(--pulse-surface-high) !important;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.bubble.image.uploading .msg-image-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}
+
+.bubble.uploading .message-upload-progress {
+  width: 100%;
+  min-width: 0;
+  margin-top: 0;
+  border-radius: 0;
+}
+
 .bubble.video {
   width: min(240px, 100%);
   max-width: 100%;
@@ -10744,24 +11045,31 @@ function onDeleteModeSelect(action: { name?: string }) {
   display: inline-block;
   padding: 0;
   border: none;
-  background: transparent;
+  width: min(220px, 70vw);
   max-width: min(220px, 70vw);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--pulse-surface-high);
   cursor: zoom-in;
 }
 
 .msg-image-wrap .msg-image {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
 }
 
 .msg-image-pending {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  width: min(220px, 70vw);
-  min-height: 120px;
-  aspect-ratio: 4 / 3;
   border-radius: 10px;
   color: rgba(255, 255, 255, 0.82);
   background: linear-gradient(145deg, #28313d, #111820);
@@ -10873,56 +11181,6 @@ function onDeleteModeSelect(action: { name?: string }) {
   box-sizing: border-box;
 }
 
-.video-player-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  color: #fff;
-  flex-shrink: 0;
-}
-
-.video-player-title {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.video-player-close {
-  width: 44px;
-  height: 44px;
-  border: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.video-player-close-bar {
-  flex-shrink: 0;
-  margin: 8px 16px 0;
-  border: none;
-  border-radius: 10px;
-  height: 44px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
 .video-player-stage {
   position: relative;
   flex: 1 1 auto;
@@ -10966,7 +11224,6 @@ function onDeleteModeSelect(action: { name?: string }) {
   object-fit: contain;
   touch-action: none;
   transform-origin: center center;
-  will-change: transform;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -11054,49 +11311,14 @@ function onDeleteModeSelect(action: { name?: string }) {
   background: #000;
 }
 
-.image-preview-top {
-  position: absolute;
-  z-index: 5;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  padding-top: calc(12px + env(safe-area-inset-top, 0px));
-  color: #fff;
-  background: linear-gradient(to bottom, rgba(0,0,0,.58), transparent);
-  pointer-events: none;
-}
-
-.image-preview-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
-}
-
 .media-preview-type-icon {
   flex: none;
   font-size: 20px;
 }
 
-.image-preview-close {
-  border: none;
-  background: transparent;
-  color: #fff;
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  pointer-events: auto;
-}
-
 .image-preview-stage {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -11107,18 +11329,33 @@ function onDeleteModeSelect(action: { name?: string }) {
 
 .image-preview-el {
   display: block;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   border-radius: 0;
   touch-action: none;
   transform-origin: center center;
   transition: none !important;
-  will-change: transform;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+.image-preview-status {
+  position: absolute;
+  z-index: 2;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .65);
+  color: #fff;
+  font: inherit;
+  font-size: var(--pulse-font-small);
+}
+
+.image-preview-status.over-image {
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
 }
 
 .image-nav {
@@ -11142,22 +11379,6 @@ function onDeleteModeSelect(action: { name?: string }) {
 
 .image-nav.next {
   right: 8px;
-}
-
-.image-preview-close-bar {
-  position: absolute;
-  z-index: 5;
-  left: 16px;
-  right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  margin: 0;
-  border: none;
-  border-radius: 10px;
-  height: 44px;
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
 }
 
 .image-preview-original {
@@ -11622,12 +11843,6 @@ function onDeleteModeSelect(action: { name?: string }) {
   margin-right: 2px;
 }
 
-.msg-time {
-  font-size: calc(var(--chat-font-size, 15px) * 0.72);
-  font-weight: 600;
-  color: var(--pulse-text-secondary);
-}
-
 .private-read-receipt {
   position: relative;
   display: inline-block;
@@ -11988,7 +12203,11 @@ function onDeleteModeSelect(action: { name?: string }) {
   opacity: 0.75;
 }
 
-.system-tip-time {
+.chat-time-divider {
+  display: block;
+  flex: none;
+  width: 100%;
+  text-align: center;
   font-size: calc(var(--chat-font-size, 15px) * 0.72);
   font-weight: 600;
   color: var(--pulse-text-secondary);
@@ -12292,6 +12511,7 @@ function onDeleteModeSelect(action: { name?: string }) {
 
 /* Both panels occupy the same dock; switching never moves the input row. */
 .composer-panel {
+  background: transparent;
   box-sizing: border-box;
   height: min(212px, 38vh);
   flex-shrink: 0;
@@ -12617,7 +12837,6 @@ function onDeleteModeSelect(action: { name?: string }) {
 
 /* 图片/视频上传：独立合成层持续旋转，避免主线程忙碌时出现明显顿挫。 */
 .media-upload-toast .van-loading__spinner {
-  will-change: transform;
   transform: translateZ(0);
   animation: media-upload-spin 0.72s linear infinite !important;
 }

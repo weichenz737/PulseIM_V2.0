@@ -1,6 +1,7 @@
 package com.pulse.im.service;
 
 import com.pulse.common.constant.RedisKeys;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.pulse.im.config.ImProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,7 +35,7 @@ public class ImMessageService {
     private final TransactionTemplate transactionTemplate;
     private final ImMessageExpiryPolicy expiryPolicy;
 
-    public record EnqueuedMessage(String msgId, ImMessageExpiryPolicy.Snapshot expiry) {}
+    public record EnqueuedMessage(String msgId, ImMessageExpiryPolicy.Snapshot expiry, String inlineThumb) {}
 
     public void markOnline(Long userId, String channelId) {
         markOnline(userId, null, channelId);
@@ -186,17 +187,17 @@ public class ImMessageService {
     public EnqueuedMessage enqueueMessage(Long fromUserId, long conversationId, long toUserId,
                                   int msgType, String content, String clientMsgId) {
         return enqueueMessage(fromUserId, conversationId, toUserId, msgType, content, clientMsgId,
-                "", List.of(), false);
+                "", List.of(), false, "");
     }
 
     /**
      * Metadata-only WebSocket enqueue with the same reply/mention semantics as
-     * the HTTP message endpoint. Attachment bytes never enter this payload.
+     * the HTTP message endpoint. Group images may include a small JPEG thumbnail.
      */
     public EnqueuedMessage enqueueMessage(Long fromUserId, long conversationId, long toUserId,
                                   int msgType, String content, String clientMsgId,
-                                  String replyToMsgId, List<Long> mentionUserIds, boolean atAll) {
-        validateMessage(fromUserId, conversationId, toUserId, msgType, content);
+                                  String replyToMsgId, List<Long> mentionUserIds, boolean atAll, String inlineImageThumb) {
+        int conversationType = validateMessage(fromUserId, conversationId, toUserId, msgType, content);
         String fileId = fileIdFromContent(content);
         if (msgType == 1 || msgType == 2 || msgType == 3) {
             if (!StringUtils.hasText(fileId)) {
@@ -244,6 +245,12 @@ public class ImMessageService {
         String msgId = UUID.randomUUID().toString().replace("-", "");
         ImMessageExpiryPolicy.Snapshot expiry = expiryPolicy.resolve(
                 fromUserId, conversationId, msgType, OffsetDateTime.now());
+        String inlineThumb = msgType == 1 && conversationType == 2 && !expiry.burnAfterRead()
+                ? sanitizeInlineThumb(inlineImageThumb) : "";
+        if (!inlineThumb.isEmpty()) {
+            content = JsonNodeFactory.instance.objectNode()
+                    .put("fileId", fileId).put("inlineThumb", inlineThumb).toString();
+        }
         Map<String, Object> fields = new HashMap<>();
         fields.put("msgId", msgId);
         fields.put("conversationId", String.valueOf(conversationId));
@@ -273,11 +280,11 @@ public class ImMessageService {
                         RedisStreamCommands.XAddOptions.maxlen(100_000).approximateTrimming(true));
                 return null;
             });
-            return new EnqueuedMessage(msgId, expiry);
+            return new EnqueuedMessage(msgId, expiry, inlineThumb);
         } catch (Exception e) {
             log.warn("IM stream enqueue failed, fallback to sync persist: {}", e.getMessage());
-            return new EnqueuedMessage(persistSync(fromUserId, conversationId, toUserId, msgType, content, clientMsgId, msgId,
-                    normalizedReplyToMsgId, normalizedMentions, useAtAll, expiry), expiry);
+            return new EnqueuedMessage(persistSync(fromUserId, conversationId, toUserId, msgType, content, fileId, clientMsgId, msgId,
+                    normalizedReplyToMsgId, normalizedMentions, useAtAll, expiry), expiry, inlineThumb);
         }
     }
 
@@ -285,7 +292,7 @@ public class ImMessageService {
      * 同步落库（回退路径/兜底）：单事务写入，尽量少 commit。
      */
     private String persistSync(Long fromUserId, long conversationId, long toUserId,
-                               int msgType, String content, String clientMsgId, String msgId,
+                               int msgType, String content, String fileId, String clientMsgId, String msgId,
                                String replyToMsgId, List<Long> mentionUserIds, boolean atAll,
                                ImMessageExpiryPolicy.Snapshot expiry) {
         transactionTemplate.executeWithoutResult(status -> {
@@ -295,7 +302,7 @@ public class ImMessageService {
                                                     burn_after_read, burn_seconds, auto_delete_expires_at, send_time)
                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())
                             """,
-                    msgId, conversationId, fromUserId, msgType, content, fileIdFromContent(content), clientMsgId,
+                    msgId, conversationId, fromUserId, msgType, content, fileId, clientMsgId,
                     StringUtils.hasText(replyToMsgId) ? replyToMsgId : null, joinIds(mentionUserIds), atAll,
                     expiry.burnAfterRead(), expiry.burnSeconds(), expiry.autoDeleteExpiresAt());
             jdbcTemplate.update("""
@@ -303,7 +310,7 @@ public class ImMessageService {
                             SET last_msg_preview = ?, last_msg_time = NOW(), updated_at = NOW()
                             WHERE id = ?
                             """,
-                    content == null ? "" : (content.length() > 100 ? content.substring(0, 100) : content),
+                    msgType == 1 ? "[图片]" : (content == null ? "" : content.substring(0, Math.min(content.length(), 100))),
                     conversationId);
             jdbcTemplate.update("""
                             UPDATE im_conversation_member
@@ -321,7 +328,7 @@ public class ImMessageService {
     }
 
     /** 只读校验，与原有同步路径保持一致：拒绝越权/非法消息 */
-    private void validateMessage(Long fromUserId, long conversationId, long toUserId,
+    private int validateMessage(Long fromUserId, long conversationId, long toUserId,
                                  int msgType, String content) {
         if (conversationId <= 0) {
             throw new IllegalArgumentException("invalid conversationId");
@@ -395,6 +402,13 @@ public class ImMessageService {
         if (content != null && content.length() > 5000) {
             throw new IllegalArgumentException("message too long");
         }
+        return convType;
+    }
+
+    static String sanitizeInlineThumb(String thumb) {
+        if (thumb == null || thumb.length() > 1800
+                || !thumb.matches("data:image/jpeg;base64,/9j/[A-Za-z0-9+/]*={0,2}")) return "";
+        return thumb;
     }
 
     /** 会话内除发送者外的接收者列表（私聊定向 / 群聊广播共用） */

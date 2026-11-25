@@ -1,3 +1,4 @@
+import { isNativeApp } from '@/native/platform'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { showToast } from 'vant'
@@ -13,6 +14,7 @@ import {
 import { useUserStore } from '@/stores/user'
 import { sendTextMessage } from '@/api/message'
 import { openPrivateConversation } from '@/api/conversation'
+import { fetchUserProfile } from '@/api/contact'
 import { useConversationInboxStore } from '@/stores/conversationInbox'
 import {
   startCallRingtone,
@@ -115,7 +117,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
   const cameraOn = ref(true)
   /** 本地预览朝向：user 前置（镜像），environment 后置 */
   const cameraFacing = ref<'user' | 'environment'>('user')
-  const speakerOn = ref(true)
+  const speakerOn = ref(false)
   const statusText = ref('')
   const connectedAt = ref(0)
   const elapsedSec = ref(0)
@@ -224,7 +226,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     muted.value = false
     cameraOn.value = true
     cameraFacing.value = 'user'
-    speakerOn.value = true
+    speakerOn.value = false
     statusText.value = ''
     connectedAt.value = 0
     elapsedSec.value = 0
@@ -601,6 +603,15 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     }
   }
 
+  function refreshPeerDisplayName(id: string, userId: string) {
+    void fetchUserProfile(userId).then(profile => {
+      if (callId.value !== id || peer.value?.userId !== userId || uiState.value === 'idle') return
+      const nickname = profile.remark?.trim() || profile.displayName?.trim() || profile.nickname?.trim()
+      if (!nickname) return
+      peer.value = { ...peer.value, nickname, avatarUrl: profile.avatarUrl || peer.value.avatarUrl }
+    }).catch(() => { /* Keep the existing name when profile lookup is unavailable. */ })
+  }
+
   async function startOutgoing(
     peerInfo: VoicePeerInfo,
     mt: CallMediaType = 'audio',
@@ -629,7 +640,9 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     callId.value = id
     peer.value = peerInfo
     mediaType.value = mt
+    speakerOn.value = mt === 'video'
     uiState.value = 'outgoing'
+    refreshPeerDisplayName(id, peerInfo.userId)
     statusText.value = mt === 'video' ? '正在打开摄像头...' : '正在呼叫...'
     // Android 打开麦克风/摄像头时会重新分配音频焦点。先起铃会在
     // 权限弹窗或 getUserMedia 完成时出现一次断音，因此等媒体稳定后再播放。
@@ -654,10 +667,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
         // fully settled. Starting ringback immediately is audible as a short
         // cut when the route switches a moment later.
         await new Promise<void>((resolve) => window.setTimeout(resolve, 1500))
-        if (
-          callId.value === id &&
-          (uiState.value === 'outgoing' || uiState.value === 'connecting')
-        ) {
+        if (callId.value === id && uiState.value === 'outgoing') {
           startOutgoingRingtone()
         }
       }
@@ -685,7 +695,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       void openPrivateConversation(peerInfo.userId)
         .then((conv) => {
           if (callId.value !== id) return
-          peerInfo = { ...peerInfo, conversationId: conv.id }
+          peerInfo = { ...peerInfo, ...peer.value, conversationId: conv.id }
           peer.value = peerInfo
           invitePayload.conversationId = conv.id
         })
@@ -738,6 +748,9 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
 
   async function acceptIncoming() {
     if (uiState.value !== 'incoming' || !session || !peer.value) return
+    const activeSession = session
+    const id = callId.value
+    const isCurrent = () => session === activeSession && callId.value === id
     const userStore = useUserStore()
     const mt = mediaType.value
     // 已接听：清掉来电通知
@@ -752,7 +765,9 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     statusText.value = mt === 'video' ? '正在打开摄像头...' : '正在接通...'
     startConnectingTimer()
 
-    const mediaTask = session.prepareMediaAndPc()
+    const mediaTask = activeSession.prepareMediaAndPc()
+    // Signaling reconnects in parallel; handle a media rejection immediately.
+    void mediaTask.catch(() => {})
 
     // 先通知主叫「已接听」，再等媒体（与开麦并行）
     sendAcceptSignal()
@@ -760,13 +775,16 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
 
     try {
       const wsOk = await ensureWsReady(userStore.token)
+      if (!isCurrent()) return
       if (!wsOk) {
         showToast('信令未连接，请检查网络后重试')
         hangupLocal('ws_closed', false)
         return
       }
       await mediaTask
+      if (!isCurrent()) return
       const signalOk = await ensureSignalAfterMedia(userStore.token)
+      if (!isCurrent()) return
       if (!signalOk) {
         showToast('信令连接已断开，请稍后重试')
         sendCallSignal({
@@ -779,12 +797,13 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
         hangupLocal('ws_closed', false)
         return
       }
-      cameraOn.value = mt !== 'video' ? true : session.cameraOn
-      cameraFacing.value = session.cameraFacing
+      cameraOn.value = mt !== 'video' ? true : activeSession.cameraOn
+      cameraFacing.value = activeSession.cameraFacing
       statusText.value = '正在接通...'
       // 重连后补发 ACCEPT，避免主叫漏接
       sendAcceptSignal()
     } catch (err) {
+      if (!isCurrent()) return
       const reason = mediaDeniedReason(err, mt)
       mediaDeniedToast(mt, reason)
       sendCallSignal({
@@ -798,12 +817,12 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       return
     }
 
-    if (pendingOfferSdp && session?.isPcReady) {
+    if (isCurrent() && pendingOfferSdp && activeSession.isPcReady) {
       const sdp = pendingOfferSdp
       pendingOfferSdp = null
       void (async () => {
-        const ok = await session!.handleRemoteOffer(sdp)
-        if (ok) {
+        const ok = await activeSession.handleRemoteOffer(sdp)
+        if (ok && isCurrent()) {
           offerHandled = true
           clearAcceptRetry()
         }
@@ -898,23 +917,19 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       callId.value = sid
       peer.value = peerInfo
       mediaType.value = mt
+      speakerOn.value = mt === 'video'
       uiState.value = 'incoming'
+      refreshPeerDisplayName(sid, fromUserId)
       statusText.value = mt === 'video' ? '邀请你视频通话' : '邀请你语音通话'
       // 来电弹系统通知：锁屏/后台也能看到来电提醒
       void notifyIncomingCall({ callId: sid, nickname: peerInfo.nickname, mediaType: mt })
-      // 来电：依赖此前页面手势已解锁 AudioContext；无缓存时走本地合成回铃
-      unlockCallRingtoneAudio()
-      void startCallRingtone()
-      window.setTimeout(() => {
-        if (uiState.value === 'incoming') {
-          unlockCallRingtoneAudio()
-          void keepCallRingtoneAlive()
-          if (!isCallRingtonePlaying()) void startCallRingtone()
-        }
-      }, 80)
-      window.setTimeout(() => {
-        if (uiState.value === 'incoming') void keepCallRingtoneAlive()
-      }, 320)
+      if (!isNativeApp) {
+        unlockCallRingtoneAudio()
+        void startCallRingtone()
+        window.setTimeout(() => {
+          if (uiState.value === 'incoming' && callId.value === sid && !isCallRingtonePlaying()) void startCallRingtone()
+        }, 120)
+      }
       const s = makeSession('callee', sid, peerInfo, mt)
       bindSession(s)
       sendCallSignal({

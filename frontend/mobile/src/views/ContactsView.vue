@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { onActivated, onDeactivated } from 'vue'
+import { ref, computed, onMounted, onActivated, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { fetchContacts, type ContactItem } from '@/api/contact'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { fetchMyGroupNotifications } from '@/api/conversation'
+import VirtualRows from '@/components/VirtualRows.vue'
+import { reconcileRows } from '@/utils/virtualRange'
 import { useFriendRequestStore } from '@/stores/friendRequest'
 import { storeToRefs } from 'pinia'
 import { nameFirstLetter, compareLetters, compareNamesZh } from '@/utils/nameLetter'
@@ -21,11 +21,8 @@ const contacts = ref<ContactItem[]>(initialSnapshot || [])
 watch(contacts, (items) => {
   writeListSnapshot('contacts', String(userStore.userId || ''), items)
 }, { deep: true })
-const groupInviteCount = ref(0)
-const hasGroupNotifications = ref(false)
 const loading = ref(initialSnapshot === null)
 const refreshing = ref(false)
-let onlineTimer: ReturnType<typeof setInterval> | null = null
 let hasMounted = false
 let lastContactsLoadAt = 0
 let contactsLoadTask: Promise<void> | null = null
@@ -64,7 +61,7 @@ async function loadContacts(_silent = false) {
   if (contactsLoadTask) return contactsLoadTask
   const task = (async () => {
   try {
-    contacts.value = (await fetchContacts()).filter((contact) => !isFileTransferAssistant(contact))
+    contacts.value = reconcileRows(contacts.value, (await fetchContacts()).filter(contact => !isFileTransferAssistant(contact)), contact => contact.userId)
     lastContactsLoadAt = Date.now()
   } catch {
     // Connection feedback is shown only on the messages page.
@@ -80,76 +77,25 @@ async function loadContacts(_silent = false) {
   }
 }
 
-async function loadGroupInviteCount(silent = false) {
-  try {
-    const data = await fetchMyGroupNotifications()
-    groupInviteCount.value = data.pendingCount
-    hasGroupNotifications.value = data.invites.length > 0 || data.events.length > 0
-  } catch {
-    if (!silent) {
-      groupInviteCount.value = 0
-      hasGroupNotifications.value = false
-    }
-  }
-}
-
 async function onPullRefresh() {
   refreshing.value = true
   try {
     await Promise.all([
       loadContacts(true),
       friendRequest.refresh(),
-      loadGroupInviteCount(true),
     ])
   } finally {
     refreshing.value = false
   }
 }
 
-function startOnlinePoll() {
-  stopOnlinePoll()
-  // 首屏 12 秒内 1.5s 轮询一次，尽快刷新对方在线（尤其 iOS 刷新后）
-  let ticks = 0
-  onlineTimer = setInterval(() => {
-    ticks += 1
-    void loadContacts(true)
-    if (ticks >= 8 && onlineTimer) {
-      clearInterval(onlineTimer)
-      onlineTimer = setInterval(() => {
-        void loadContacts(true)
-      }, 5000)
-    }
-  }, 1500)
-}
-
-function stopOnlinePoll() {
-  if (onlineTimer) {
-    clearInterval(onlineTimer)
-    onlineTimer = null
-  }
-}
-
-function onPresence(e: Event) {
-  const d = (e as CustomEvent<{ userId?: string | number; online?: boolean; onlineHidden?: boolean }>).detail
-  if (!d || d.userId === undefined) return
-  const userId = String(d.userId)
-  contacts.value = contacts.value.map((c) =>
-    c.userId === userId
-      ? { ...c, online: !!d.online, onlineHidden: !!d.onlineHidden }
-      : c,
-  )
-}
-
 onMounted(async () => {
   hasMounted = true
   friendRequest.startWsBridge()
-  window.addEventListener('pulse:presence', onPresence)
   await Promise.all([
     loadContacts(),
     friendRequest.refresh(),
-    loadGroupInviteCount(true),
   ])
-  startOnlinePoll()
 })
 
 onActivated(() => {
@@ -157,17 +103,6 @@ onActivated(() => {
   if (hasMounted && Date.now() - lastContactsLoadAt > 2000) {
     void loadContacts(true)
   }
-  void loadGroupInviteCount(true)
-  startOnlinePoll()
-})
-
-onDeactivated(() => {
-  stopOnlinePoll()
-})
-
-onUnmounted(() => {
-  stopOnlinePoll()
-  window.removeEventListener('pulse:presence', onPresence)
 })
 
 watch(
@@ -186,10 +121,6 @@ function goNewFriends() {
   router.push('/contacts/new-friends')
 }
 
-function goGroupInvites() {
-  router.push('/contacts/group-notifications')
-}
-
 function goGroups() {
   router.push('/contacts/groups')
 }
@@ -203,23 +134,24 @@ function openContact(userId: string) {
 }
 
 function scrollToLetter(letter: string) {
-  const el = document.getElementById(`section-${letter}`)
-  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById(`section-${letter}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 </script>
 
 <template>
   <div class="contacts-page">
-    <header class="pulse-page-nav page-header tab-home-header home-tab-header">
-      <h1 class="page-title">联系人</h1>
-      <button type="button" class="icon-btn" aria-label="添加好友" @click="goAddFriend">
-        <AppIcon name="person_add" />
-      </button>
-    </header>
+    <div class="contacts-head">
+      <header class="pulse-page-nav page-header tab-home-header home-tab-header">
+        <h1 class="page-title">联系人</h1>
+        <button type="button" class="icon-btn" aria-label="添加好友" @click="goAddFriend">
+          <AppIcon name="person_add" />
+        </button>
+      </header>
 
-    <div class="search-entry" @click="goSearch">
-      <AppIcon name="search" :size="20" />
-      <span>搜索</span>
+      <button type="button" class="search-entry" @click="goSearch">
+        <AppIcon name="search" :size="20" />
+        <span>搜索</span>
+      </button>
     </div>
 
     <van-pull-refresh
@@ -234,29 +166,17 @@ function scrollToLetter(letter: string) {
 
     <div v-else class="contact-sections">
       <div class="quick-sections">
-        <div class="section-item" @click="goNewFriends">
-          <div class="section-icon new-friend">
-            <AppIcon name="person_add" />
-          </div>
+        <button type="button" class="section-item new-friend" @click="goNewFriends">
+          <AppIcon name="person_add" class="section-icon" :size="30" />
           <span class="section-label">新的朋友</span>
-          <span v-if="pendingCount > 0" class="pending-badge">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
-          <AppIcon name="chevronRight" class="chevron" :size="16" />
-        </div>
-        <div class="section-item" @click="goGroupInvites">
-          <div class="section-icon group-invite">
-            <AppIcon name="group_add" />
-          </div>
-          <span class="section-label">群通知</span>
-          <span v-if="groupInviteCount > 0" class="pending-badge">{{ groupInviteCount > 99 ? '99+' : groupInviteCount }}</span>
-          <AppIcon name="chevronRight" class="chevron" :size="16" />
-        </div>
-        <div class="section-item" @click="goGroups">
-          <div class="section-icon group">
-            <AppIcon name="group" />
-          </div>
+          <span v-if="pendingCount > 0" class="pending-badge pulse-unread-badge">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
+          <AppIcon name="chevron_right" class="section-chevron" :size="16" />
+        </button>
+        <button type="button" class="section-item group" @click="goGroups">
+          <AppIcon name="group" class="section-icon" :size="30" />
           <span class="section-label">群聊</span>
-          <AppIcon name="chevronRight" class="chevron" :size="16" />
-        </div>
+          <AppIcon name="chevron_right" class="section-chevron" :size="16" />
+        </button>
       </div>
 
       <div v-if="!groupedContacts.length" class="empty-friends">
@@ -265,9 +185,8 @@ function scrollToLetter(letter: string) {
 
       <div v-for="group in groupedContacts" :key="group.letter" :id="`section-${group.letter}`" class="letter-group">
         <div class="letter-label">{{ group.letter }}</div>
+        <VirtualRows :items="group.list" :item-key="contact => contact.userId" :estimate-height="64" v-slot="{ item: contact }">
         <div
-          v-for="contact in group.list"
-          :key="contact.userId"
           class="contact-item"
           @click="openContact(contact.userId)"
         >
@@ -279,7 +198,6 @@ function scrollToLetter(letter: string) {
               :initial-name="contact.nickname"
               :size="42"
             />
-            <span class="online-dot" :class="{ online: contact.online }" />
           </div>
           <div class="contact-text">
             <div class="contact-name-row">
@@ -296,6 +214,7 @@ function scrollToLetter(letter: string) {
             >昵称：{{ contact.nickname }}</span>
           </div>
         </div>
+        </VirtualRows>
       </div>
     </div>
     </van-pull-refresh>
@@ -374,56 +293,60 @@ function scrollToLetter(letter: string) {
 }
 
 .quick-sections {
-  margin: 0 12px 10px;
-  overflow: hidden;
-  border: 1px solid var(--pulse-border);
-  border-radius: 16px;
-  background: var(--pulse-surface-container);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 16px 14px;
 }
 
 .section-item {
+  position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 104px;
+  padding: 14px 8px;
+  border: 0;
+  border-radius: 16px;
   cursor: pointer;
-  transition: background 0.2s;
+  font: inherit;
+  transition: transform 0.15s, filter 0.15s;
 }
 
 .section-item:active {
-  background: var(--pulse-surface-low);
+  transform: scale(0.98);
+  filter: brightness(0.96);
+}
+
+.section-chevron {
+  display: none;
+  color: var(--pulse-text-secondary);
+}
+
+:root[data-theme='light'] .section-chevron {
+  display: block;
 }
 
 .section-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--pulse-radius);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
 }
 
-.section-icon.new-friend {
-  background: rgba(75, 142, 255, 0.2);
+.section-item.new-friend {
+  background: color-mix(in srgb, var(--pulse-primary) 13%, var(--pulse-surface-container));
   color: var(--pulse-primary);
 }
 
-.section-icon.group-invite {
-  background: rgba(255, 171, 64, 0.18);
-  color: #ffab40;
-}
-
-.section-icon.group {
-  background: rgba(66, 227, 85, 0.15);
+.section-item.group {
+  background: color-mix(in srgb, var(--pulse-secondary) 11%, var(--pulse-surface-container));
   color: var(--pulse-secondary);
 }
 
 .section-label {
-  flex: 1;
   font-size: calc(var(--pulse-content-font-size, 15px) + 1px);
-  font-weight: 400;
+  font-weight: 600;
   color: var(--pulse-text);
 }
 
@@ -434,23 +357,7 @@ function scrollToLetter(letter: string) {
   color: var(--pulse-text-secondary);
 }
 
-.pending-badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: #ff6b6b;
-  color: #fff;
-  font-size: var(--pulse-font-caption);
-  font-weight: 700;
-  line-height: calc(18px * var(--pulse-font-scale, 1));
-  text-align: center;
-}
-
-.chevron {
-  flex-shrink: 0;
-  color: var(--pulse-text-secondary);
-}
+.pending-badge { position: absolute; top: 8px; right: 8px; }
 
 .letter-group {
   margin: 0 12px 10px;
@@ -483,24 +390,7 @@ function scrollToLetter(letter: string) {
 }
 
 .avatar-wrap {
-  position: relative;
   flex-shrink: 0;
-}
-
-.online-dot {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  z-index: 1;
-  background: var(--pulse-outline);
-  border: 2px solid var(--pulse-bg);
-}
-
-.online-dot.online {
-  background: var(--pulse-secondary);
 }
 
 .contact-text {

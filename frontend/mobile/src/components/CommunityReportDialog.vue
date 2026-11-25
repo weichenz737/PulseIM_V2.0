@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { showImagePreview, showToast } from 'vant'
+import { showToast } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import {
   fetchCommunityReportReasons,
   reportCommunity,

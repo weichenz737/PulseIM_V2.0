@@ -1,10 +1,15 @@
+import { callAudio, cacheRingbackFile } from '@/native/callAudio'
+import { isNativeApp } from '@/native/platform'
 import {
-  fetchCallRingtoneConfig,
+  setMyRingtone,
+  type MyRingtoneState,
   fetchMyRingtone,
   fetchPeerRingtone,
 } from '@/api/callRingtone'
 
-const LS_RING_URL = 'pulse_ringtone_url'
+import { prepareDeviceRingtone, writeWavHeader } from '@/native/incomingRingtone'
+import { SERVER_ORIGIN } from '@/config/endpoints'
+import { currentLocalUser } from '@/localMessages/repository'
 /** 本地合成回铃 — v5 清晰加响 + 更快生成 */
 const LOCAL_RINGBACK_ID = '__pulse_local_ringback_v5__'
 /** 苹果 WebAudio 仅作 HTML 失败兜底 */
@@ -20,16 +25,21 @@ let audioCtx: AudioContext | null = null
 let playing = false
 let currentUrl = ''
 let unlockBound = false
-let prefetching = false
+let prefetchOwner = ''
 let webAudioPrimed = false
 let localWavUrl = ''
-let preferredMineUrl = ''
-try {
-  preferredMineUrl = (localStorage.getItem(LS_RING_URL) || '').trim()
-} catch {
-  preferredMineUrl = ''
+function ownerKey() {
+  const user = currentLocalUser()
+  return user ? 'pulse:incoming-tone:' + JSON.stringify([SERVER_ORIGIN, user]) : ''
 }
+function selection(): { url?: string; key?: string } {
+  try { return JSON.parse(localStorage.getItem(ownerKey()) || '{}') || {} } catch { return {} }
+}
+let revision = 0
+let loadingTone: { owner: string; task: Promise<MyRingtoneState> } | undefined
+
 const peerUrlCache = new Map<string, string>()
+let nativeRingback = false
 let playGen = 0
 let previewGen = 0
 let ringWatchTimer = 0
@@ -61,13 +71,52 @@ export function promoteCallAudioSession(mode: 'playback' | 'play-and-record' = '
   }
 }
 
-function persistMineUrl(url: string) {
-  preferredMineUrl = (url || '').trim()
-  try {
-    if (preferredMineUrl) localStorage.setItem(LS_RING_URL, preferredMineUrl)
-  } catch {
-    /* ignore */
+async function applyPersonalTone(owner: string, version: number, state: MyRingtoneState) {
+  if (!owner || owner !== ownerKey() || version !== revision) return
+  const url = state.enabled ? state.url : ''
+  const key = url && isNativeApp ? await prepareDeviceRingtone(url, ensureRingtoneCached) : ''
+  if (owner === ownerKey() && version === revision) {
+    localStorage.setItem(owner, JSON.stringify({ url, key }))
   }
+}
+
+export function loadPersonalRingtone(): Promise<MyRingtoneState> {
+  const owner = ownerKey()
+  if (loadingTone?.owner === owner) return loadingTone.task
+  const version = ++revision
+  const task = fetchMyRingtone().then(async state => {
+    // Browsing the list should remain possible even if the effective sound cannot download.
+    await applyPersonalTone(owner, version, state).catch(error => console.warn('[Pulse Call] Ringtone sync failed', error))
+    return state
+  }).finally(() => { if (loadingTone?.task === task) loadingTone = undefined })
+  loadingTone = { owner, task }
+  return task
+}
+
+export async function choosePersonalRingtone(item: { id: number; url: string }) {
+  const owner = ownerKey()
+  if (isNativeApp) await prepareDeviceRingtone(item.url, ensureRingtoneCached)
+  if (!owner || owner !== ownerKey()) throw new Error('账号已切换')
+  const state = await setMyRingtone(item.id)
+  if (owner !== ownerKey()) throw new Error('账号已切换')
+  loadingTone = undefined
+  await applyPersonalTone(owner, ++revision, state)
+  return state
+}
+
+export async function incomingRingtoneKey() {
+  const owner = ownerKey()
+  if (!owner) return ''
+  const saved = selection()
+  if ('key' in saved) return saved.key || ''
+  // Only a fresh installation needs to wait briefly for its first configuration.
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([loadPersonalRingtone().catch(() => {}), new Promise<void>(resolve => {
+      timeout = setTimeout(resolve, 1500)
+    })])
+  } finally { clearTimeout(timeout) }
+  return owner === ownerKey() ? selection().key || '' : ''
 }
 
 function attachToDom(el: HTMLAudioElement) {
@@ -123,8 +172,9 @@ function getSilentKeepAlive() {
   return silentKeepAlive
 }
 
-function getCtx() {
+function getCtx(activate = false) {
   if (audioCtx) return audioCtx
+  if (isNativeApp && !activate && !playing) return null
   const Ctx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
@@ -133,30 +183,9 @@ function getCtx() {
   return audioCtx
 }
 
-function writeWavHeader(view: DataView, sampleRate: number, numSamples: number) {
-  const byteRate = sampleRate * 2
-  const blockAlign = 2
-  const dataSize = numSamples * 2
-  const writeStr = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i))
-  }
-  writeStr(0, 'RIFF')
-  view.setUint32(4, 36 + dataSize, true)
-  writeStr(8, 'WAVE')
-  writeStr(12, 'fmt ')
-  view.setUint32(16, 16, true)
-  view.setUint16(20, 1, true)
-  view.setUint16(22, 1, true)
-  view.setUint32(24, sampleRate, true)
-  view.setUint32(28, byteRate, true)
-  view.setUint16(32, blockAlign, true)
-  view.setUint16(34, 16, true)
-  writeStr(36, 'data')
-  view.setUint32(40, dataSize, true)
-}
-
 /** 生成本地回铃：22.05k 双音（电话铃足够清晰，首通生成更快） */
 function ensureLocalRingback() {
+  if (localWavUrl && (bufferCache.has(LOCAL_RINGBACK_ID) || !audioCtx)) return localWavUrl
   const sr = 22050
   const leadSec = 0
   const ringSec = 2.2
@@ -296,11 +325,12 @@ function fallbackAppleToHtml(key?: string) {
  * 以前在铃声元素上 muted play 再 pause，会异步把刚起播的铃声掐掉（苹果典型无声）。
  */
 export function unlockCallRingtoneAudio() {
+  if (isNativeApp) return
   try {
     promoteCallAudioSession(micAudioSession ? 'play-and-record' : 'playback')
     ensureLocalRingback()
 
-    const ctx = getCtx()
+    const ctx = getCtx(true)
     if (ctx) {
       const afterResume = () => {
         if (!webAudioPrimed && ctx.state === 'running') {
@@ -340,13 +370,19 @@ export function unlockCallRingtoneAudio() {
 export function bindCallRingtoneUnlock() {
   if (unlockBound || typeof window === 'undefined') return
   unlockBound = true
-  const onGesture = () => unlockCallRingtoneAudio()
+  const onGesture = () => {
+    // Native WebViews allow media playback without a navigation gesture.
+    // Idle taps must not repeatedly synthesize tones or acquire audio focus.
+    if (isNativeApp && !playing) return
+    if (webAudioPrimed && audioCtx?.state === 'running') return
+    unlockCallRingtoneAudio()
+  }
   window.addEventListener('pointerdown', onGesture, { capture: true, passive: true })
   window.addEventListener('touchstart', onGesture, { capture: true, passive: true })
   window.addEventListener('keydown', onGesture, { capture: true, passive: true })
   window.addEventListener('click', onGesture, { capture: true, passive: true })
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' && playing) {
       unlockCallRingtoneAudio()
       void keepCallRingtoneAlive()
     }
@@ -609,6 +645,7 @@ function playBestAvailableSync(preferredUrl?: string): boolean {
 
 /** 开麦前调用：切到 play-and-record，避免铃声被静音键/开麦路由掐掉 */
 export function prepareCallRingtoneForMic() {
+  if (isNativeApp) return
   micAudioSession = true
   promoteCallAudioSession('play-and-record')
   void keepCallRingtoneAlive()
@@ -616,6 +653,7 @@ export function prepareCallRingtoneForMic() {
 
 export async function keepCallRingtoneAlive() {
   if (!playing) return false
+  if (nativeRingback) return true
   try {
     if (!isAppleClient() && activeEngine === 'html') {
       const el = getAudioEl()
@@ -681,14 +719,15 @@ export async function resumeCallRingtone() {
 }
 
 export async function prefetchCallRingtones() {
-  if (prefetching) return
-  prefetching = true
+  const owner = ownerKey()
+  if (!owner || prefetchOwner === owner) return
+  prefetchOwner = owner
   try {
-    unlockCallRingtoneAudio()
     // 登录后立刻预热本地回铃，避免首通点击同帧生成 WAV 卡顿
     ensureLocalRingback()
-    const mine = await fetchMyRingtone(true)
-    if (mine.enabled !== false && mine.url) persistMineUrl(mine.url)
+    const mine = await loadPersonalRingtone()
+    if (owner !== ownerKey()) return
+    const preferredMineUrl = mine.enabled ? mine.url : ''
     const urls = new Set<string>()
     if (mine.url) urls.add(mine.url)
     for (const item of mine.list || []) {
@@ -701,7 +740,7 @@ export async function prefetchCallRingtones() {
   } catch {
     /* ignore */
   } finally {
-    prefetching = false
+    if (prefetchOwner === owner) prefetchOwner = ''
   }
 }
 
@@ -715,7 +754,6 @@ export function warmLocalCallRingtone() {
 }
 
 export async function prefetchRingtoneList(urls: string[]) {
-  unlockCallRingtoneAudio()
   const list = [...new Set(urls.map((u) => (u || '').trim()).filter(Boolean))]
   await Promise.all(list.map((u) => ensureRingtoneCached(u)))
 }
@@ -735,6 +773,7 @@ export function prefetchPeerRingtone(peerUserId: string | number) {
 }
 
 export async function startCallRingtone(overrideUrl?: string, opts?: { vibrate?: boolean }) {
+  if (isNativeApp && !overrideUrl) return false
   try {
     unlockCallRingtoneAudio()
     if (opts?.vibrate !== false) {
@@ -751,13 +790,9 @@ export async function startCallRingtone(overrideUrl?: string, opts?: { vibrate?:
       return ok
     }
 
-    const instant = preferredMineUrl
-    const ok = playBestAvailableSync(instant || undefined)
-    void fetchCallRingtoneConfig().then(async (cfg) => {
-      if (!cfg.url || cfg.enabled === false) return
-      persistMineUrl(cfg.url)
-      await ensureRingtoneCached(cfg.url)
-    })
+    const instant = selection().url
+    const ok = playBestAvailableSync(instant)
+    if (!instant) void loadPersonalRingtone().catch(() => {})
     return ok
   } catch {
     playing = false
@@ -765,16 +800,33 @@ export async function startCallRingtone(overrideUrl?: string, opts?: { vibrate?:
   }
 }
 
+export function startOutgoingRingback(preferred?: string): boolean {
+  if (!isNativeApp) return playBestAvailableSync(preferred || LOCAL_RINGBACK_ID)
+  const local = ensureLocalRingback()
+  const generation = ++playGen
+  playing = nativeRingback = true
+  const src = preferred && blobCache.get(preferred) || local
+  const play = async (url: string) => {
+    const uri = await cacheRingbackFile(url)
+    if (generation === playGen && nativeRingback) await callAudio.playRingback({ uri })
+  }
+  void play(src).catch(async error => {
+    if (generation !== playGen) return
+    if (src === local) throw error
+    await play(local)
+  }).catch(error => {
+    if (generation !== playGen) return
+    playing = nativeRingback = false
+    console.warn('[Pulse Call] Ringback playback failed', error)
+  })
+  return true
+}
+
 export function startPeerCallRingtone(peerUserId: string | number): boolean {
-  unlockCallRingtoneAudio()
-  ensureLocalRingback()
   const key = String(peerUserId)
-
   const cachedPeer = peerUrlCache.get(key)
-  const readyPeer =
-    cachedPeer && (bufferCache.has(cachedPeer) || blobCache.has(cachedPeer)) ? cachedPeer : undefined
-  const ok = playBestAvailableSync(readyPeer)
-
+  const preferred = cachedPeer && blobCache.has(cachedPeer) ? cachedPeer : undefined
+  const ok = startOutgoingRingback(preferred)
   void fetchPeerRingtone(peerUserId)
     .then(async (peer) => {
       if (peer.url && peer.enabled !== false) {
@@ -788,6 +840,10 @@ export function startPeerCallRingtone(peerUserId: string | number): boolean {
 }
 
 export function stopCallRingtone() {
+  if (nativeRingback) {
+    nativeRingback = false
+    void callAudio.stopRingback().catch(() => {})
+  }
   playGen += 1
   playing = false
   currentUrl = ''
@@ -885,5 +941,5 @@ export function isCallRingtonePlaying() {
 }
 
 export function getPreferredRingtoneUrl() {
-  return preferredMineUrl
+  return selection().url || ''
 }

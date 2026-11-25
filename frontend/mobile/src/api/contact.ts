@@ -41,7 +41,9 @@ function mapContact(vo: BackendContactVO): ContactItem {
     pulseId: vo.pulseId ? String(vo.pulseId) : undefined,
     nickname: name,
     displayName: vo.displayName ? String(vo.displayName) : name,
-    avatarUrl: resolveAvatarUrl(vo.avatarUrl || ''),
+    avatarUrl: vo.fileTransferAssistant
+      ? new URL('pulse-flow-logo.png', window.location.origin + '/').href
+      : resolveAvatarUrl(vo.avatarUrl || ''),
     online: !!vo.online,
     onlineHidden: !!vo.onlineHidden,
     letter: vo.letter || name.charAt(0).toUpperCase(),
@@ -139,7 +141,9 @@ function mapProfile(p: UserProfile & { momentsCoverUrl?: string; commonGroupCoun
     pulseId: p.pulseId ? String(p.pulseId) : undefined,
     nickname: p.nickname,
     displayName: p.displayName ? String(p.displayName) : undefined,
-    avatarUrl: resolveAvatarUrl(p.avatarUrl || ''),
+    avatarUrl: p.fileTransferAssistant
+      ? new URL('pulse-flow-logo.png', window.location.origin + '/').href
+      : resolveAvatarUrl(p.avatarUrl || ''),
     momentsCoverUrl: resolveFileUrl(p.momentsCoverUrl || ''),
     gender: p.gender,
     birthday: p.birthday,

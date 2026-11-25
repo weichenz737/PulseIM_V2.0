@@ -392,8 +392,8 @@ public class SocialController {
     }
 
     @GetMapping("/search")
-    public R<GlobalSearchVO> globalSearch(@RequestParam("q") String q) {
-        return R.ok(socialService.globalSearch(AuthContext.currentUserId(), q));
+    public R<GlobalSearchVO> globalSearch(@RequestParam("q") String q, @RequestParam(defaultValue="true") boolean includeMessages) {
+        return R.ok(socialService.globalSearch(AuthContext.currentUserId(), q, includeMessages));
     }
 
     @GetMapping("/user/search")

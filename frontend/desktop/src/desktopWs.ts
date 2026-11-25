@@ -206,7 +206,7 @@ export function connectDesktopWs(nextToken: string): void {
         const nonMessageCommand = cmd === 'RECALL_MSG' || cmd === 'BUSINESS_STATUS'
         const hasMessageFields = !nonMessageCommand && payload.conversationId != null
           && (payload.id != null || payload.msgId != null || payload.clientMsgId != null)
-        if (cmd === 'PUSH_MSG' || cmd === 'PUSH_MESSAGE' || cmd === 'MSG' || cmd === 'MESSAGE' || cmd === 'MESSAGE_PUSH' || cmd === 'NEW_MESSAGE' || cmd === 'CHAT_MESSAGE' || hasMessageFields || cmd === 'PRESENCE' || isReadReceipt || cmd === 'FRIEND_REQUEST' || cmd === 'BURN_STARTED' || cmd === 'BURN_EXPIRED' || cmd === 'RECALL_MSG' || cmd === 'BUSINESS_STATUS' || cmd === 'AUTH_ACK' || cmd === 'KICK' || cmd === 'DEVICE_REVOKED' || cmd === 'SESSION_REVOKED' || cmd === 'FORCE_LOGOUT' || cmd === 'TOKEN_REVOKED' || cmd === 'AUTH_REVOKED' || cmd.startsWith('CALL_')) {
+        if (cmd === 'PUSH_MSG' || cmd === 'PUSH_MESSAGE' || cmd === 'MSG' || cmd === 'MESSAGE' || cmd === 'MESSAGE_PUSH' || cmd === 'NEW_MESSAGE' || cmd === 'CHAT_MESSAGE' || hasMessageFields || cmd === 'PRESENCE' || isReadReceipt || cmd === 'FRIEND_REQUEST' || cmd === 'BURN_STARTED' || cmd === 'BURN_EXPIRED' || cmd === 'RECALL_MSG' || cmd === 'BUSINESS_STATUS' || cmd === 'WALLET_CHANGED' || cmd === 'AUTH_ACK' || cmd === 'KICK' || cmd === 'DEVICE_REVOKED' || cmd === 'SESSION_REVOKED' || cmd === 'FORCE_LOGOUT' || cmd === 'TOKEN_REVOKED' || cmd === 'AUTH_REVOKED' || cmd.startsWith('CALL_')) {
           handlers.forEach((handler) => handler(payload))
         }
       } catch {

@@ -22,6 +22,8 @@ public final class AdminPermissionCodes {
     public static final String USER_PHONE_CHANGE_LOGS = "user_phone_change_logs";
     public static final String USER_DELETION_LOGS = "user_deletion_logs";
     public static final String USER_BALANCE_RECORDS = "user_balance_records";
+    public static final String WALLET_RECHARGE_METHODS = "wallet_recharge_methods";
+    public static final String WALLET_RECHARGE_REVIEW = "wallet_recharge_review";
     public static final String USER_LOGIN_LOGS = "user_login_logs";
     public static final String GROUPS = "groups";
     public static final String GROUP_MEMBER_EVENTS = "group_member_events";
@@ -104,6 +106,8 @@ public final class AdminPermissionCodes {
             USER_PHONE_CHANGE_LOGS,
             USER_DELETION_LOGS,
             USER_BALANCE_RECORDS,
+            WALLET_RECHARGE_METHODS,
+            WALLET_RECHARGE_REVIEW,
             USER_LOGIN_LOGS,
             GROUPS,
             GROUP_MEMBER_EVENTS,
@@ -148,6 +152,8 @@ public final class AdminPermissionCodes {
         LABELS.put(USER_PHONE_CHANGE_LOGS, "手机号修改记录");
         LABELS.put(USER_DELETION_LOGS, "用户注销记录");
         LABELS.put(USER_BALANCE_RECORDS, "用户余额记录");
+        LABELS.put(WALLET_RECHARGE_METHODS, "平台收款方式");
+        LABELS.put(WALLET_RECHARGE_REVIEW, "充值审核");
         LABELS.put(USER_LOGIN_LOGS, "用户登录日志");
         LABELS.put(GROUPS, "群聊列表");
         LABELS.put(GROUP_MEMBER_EVENTS, "群出入与解散记录");
@@ -196,6 +202,8 @@ public final class AdminPermissionCodes {
             MODULE_GROUPS.put(code, "用户管理");
         }
         MODULE_GROUPS.put(GROUPS, "群聊管理");
+        MODULE_GROUPS.put(WALLET_RECHARGE_METHODS, "钱包管理");
+        MODULE_GROUPS.put(WALLET_RECHARGE_REVIEW, "钱包管理");
         MODULE_GROUPS.put(GROUP_MEMBER_EVENTS, "群聊管理");
         MODULE_GROUPS.put(GROUP_OWNER_TRANSFERS, "群聊管理");
         MODULE_GROUPS.put(GROUP_OPERATION_LOGS, "群聊管理");

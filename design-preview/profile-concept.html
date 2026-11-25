@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse 个人资料页视觉预览</title>
+  <style>
+    :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; color: #14243a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #e9f1fa; }
+    .presentation { max-width: 1020px; margin: auto; padding: 32px 28px 48px; }
+    h1 { margin: 0 0 6px; font-size: 27px; letter-spacing: -.03em; }
+    .intro { margin: 0 0 25px; color: #526574; font-size: 14px; }
+    .screens { display: flex; justify-content: center; gap: 32px; align-items: flex-start; }
+    .column { flex: 0 0 390px; }
+    .caption { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 12px; font-size: 15px; font-weight: 700; }
+    .tag { color: #087ed7; background: #d9eeff; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .phone { position: relative; width: 390px; height: 844px; overflow: hidden; border: 1px solid #d2e1ee; border-radius: 31px; background: #f7faff; box-shadow: 0 18px 45px #6483a13b; }
+    .top { height: 190px; background: linear-gradient(155deg,#d6efff 0%,#eaf7ff 65%,#f7faff 100%); }
+    .status { display: flex; justify-content: space-between; align-items: center; height: 36px; padding: 0 22px; font-size: 14px; font-weight: 700; }
+    .status-icons { display:flex; align-items:center; gap:5px; font-size: 12px; }
+    .nav { display:flex; align-items:center; justify-content: space-between; padding: 13px 18px 0; }
+    .nav-title { font-size: 18px; color: #087ed7; font-weight: 700; }
+    .nav-button { width: 32px; height: 32px; display:grid; place-items:center; font-size: 27px; line-height: 1; color: #087ed7; }
+    .content { position: absolute; top: 119px; left: 16px; right: 16px; bottom: 95px; }
+    .hero,.card { background: #fff; border: 1px solid #cbdfee; box-shadow: 0 8px 24px #34536f15; border-radius: 20px; }
+    .hero { padding: 22px 20px 20px; min-height: 190px; }
+    .identity { display:flex; align-items:center; gap:17px; }
+    .avatar { width: 69px; height: 69px; flex: 0 0 69px; border-radius: 22px; display:grid; place-items:center; color:#087ed7; font-size: 27px; font-weight: 700; background: linear-gradient(145deg,#d6e6ff,#c6f4f6); border:1px solid #bed3eb; }
+    .avatar.second { color:#7655ad; background:linear-gradient(145deg,#e9ddff,#d3eaff); }
+    .name { margin-bottom: 6px; font-size: 23px; font-weight: 750; letter-spacing: -.02em; }
+    .id { color: #526574; font-size: 13px; }
+    .copy { color: #087ed7; margin-left: 5px; }
+    .hero-rule { height:1px; background:#e3edf5; margin: 18px 0 14px; }
+    .meta-line { display:flex; gap:8px; align-items:center; color:#526574; font-size:13px; line-height:21px; }
+    .meta-line + .meta-line { margin-top:6px; }
+    .meta-dot { width:4px; height:4px; background:#a5b8c8; border-radius:50%; }
+    .card { margin-top: 12px; padding: 18px 19px; }
+    .card-title { display:flex; align-items:center; justify-content:space-between; margin-bottom:15px; font-size:16px; font-weight:700; }
+    .chev { color:#7c90a0; font-size:20px; font-weight:400; }
+    .info-row { display:flex; gap:20px; line-height:25px; font-size:14px; }
+    .info-row + .info-row { margin-top:9px; }
+    .key { flex:0 0 58px; color:#738796; }
+    .val { color:#14243a; }
+    .moments { display:flex; align-items:center; justify-content:space-between; margin-top:12px; padding:14px 17px 14px 19px; }
+    .moments-title { font-size:16px; font-weight:700; }
+    .thumbs { display:flex; gap:5px; margin-left:auto; margin-right:10px; }
+    .thumb { width:51px; height:51px; border-radius:8px; }
+    .t1 { background:linear-gradient(135deg,#a9d9ec 0 41%,#f1d5a7 42% 61%,#7ca68b 62%); }
+    .t2 { background:linear-gradient(150deg,#b9dbf7 0 48%,#e2caa7 49% 68%,#7ba2a5 69%); }
+    .t3 { background:linear-gradient(145deg,#c9d4ef 0 42%,#7cb2c9 43% 58%,#e7d8af 59%); }
+    .bottom { position:absolute; bottom:0; left:0; right:0; display:flex; gap:10px; padding:14px 16px 26px; background:#ffffffed; border-top:1px solid #dce8f1; }
+    .action { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:3px; min-height:58px; border-radius:14px; font-size:12px; font-weight:700; }
+    .action.primary { flex:1; color:white; background:linear-gradient(135deg,#00c6ff,#007aff); box-shadow:0 6px 14px #007aff31; }
+    .action.secondary { flex:1; border:1px solid #b8d6ec; color:#087ed7; background:#eef8ff; }
+    .action.wide { width:100%; }
+    .action-icon { width:21px; height:21px; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; fill:none; }
+    .action-icon.filled { fill:currentColor; stroke:none; }
+    .hint { padding: 15px 8px 0; color:#526574; font-size:13px; line-height:1.6; }
+    @media (max-width: 850px) { .presentation { padding:22px 12px; } .screens { flex-direction:column; align-items:center; gap:24px; } .column { flex-basis:auto; } h1,.intro { margin-left:auto; margin-right:auto; max-width:390px; } }
+  </style>
+</head>
+<body>
+  <div class="presentation">
+    <h1>个人资料 · 视觉预览</h1>
+    <p class="intro">沿用“我的”页面的浅蓝背景、白色圆角卡片、蓝色图标与操作按钮。以下为示意内容。</p>
+    <div class="screens">
+      <div class="column">
+        <div class="caption">已添加好友 <span class="tag">资料 / 朋友圈 / 联系</span></div>
+        <div class="phone">
+          <div class="top"><div class="status"><span>9:41</span><span class="status-icons">▮▮▮　◕　▰</span></div><div class="nav"><span class="nav-button">‹</span><span class="nav-title">个人资料</span><span class="nav-button">⋯</span></div></div>
+          <div class="content">
+            <div class="hero"><div class="identity"><div class="avatar">林</div><div><div class="name">林屿</div><div class="id">PulseID: linyu2026 <span class="copy">▢</span></div></div></div><div class="hero-rule"></div><div class="meta-line">昵称：小林 <span class="meta-dot"></span> 河南 · 郑州</div><div class="meta-line">签名：保持热爱，奔赴山海。</div></div>
+            <div class="card"><div class="card-title">朋友资料 <span class="chev">›</span></div><div class="info-row"><span class="key">备注</span><span class="val">林屿</span></div><div class="info-row"><span class="key">来源</span><span class="val">通过 PulseID 添加</span></div><div class="info-row"><span class="key">共同群聊</span><span class="val">2 个</span></div></div>
+            <div class="card moments"><span class="moments-title">朋友圈</span><div class="thumbs"><span class="thumb t1"></span><span class="thumb t2"></span><span class="thumb t3"></span></div><span class="chev">›</span></div>
+          </div>
+          <div class="bottom"><div class="action primary"><svg class="action-icon filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2ZM6 7h12v2H6Zm0 4h9v2H6Z"/></svg>发消息</div><div class="action secondary"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>语音通话</div><div class="action secondary"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="12" height="14" rx="2"/><path d="m15 9 6-3v12l-6-3"/></svg>视频通话</div></div>
+        </div>
+        <div class="hint">已建立好友关系时，展示备注、来源、共同群聊和朋友圈入口；底部保留聊天与通话操作。</div>
+      </div>
+      <div class="column">
+        <div class="caption">待添加联系人 <span class="tag">资料 / 添加好友</span></div>
+        <div class="phone">
+          <div class="top"><div class="status"><span>9:41</span><span class="status-icons">▮▮▮　◕　▰</span></div><div class="nav"><span class="nav-button">‹</span><span class="nav-title">个人资料</span><span class="nav-button">⋯</span></div></div>
+          <div class="content">
+            <div class="hero"><div class="identity"><div class="avatar second">陈</div><div><div class="name">陈予安</div><div class="id">PulseID: yuan_88 <span class="copy">▢</span></div></div></div><div class="hero-rule"></div><div class="meta-line">广东 · 深圳</div><div class="meta-line">签名：记录生活中的小确幸。</div></div>
+            <div class="card"><div class="card-title">个人资料 <span class="chev">›</span></div><div class="info-row"><span class="key">来源</span><span class="val">通过 PulseID 搜索</span></div><div class="info-row"><span class="key">地区</span><span class="val">广东 · 深圳</span></div></div>
+          </div>
+          <div class="bottom"><div class="action primary wide"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M20 7v6M17 10h6"/></svg>添加好友</div></div>
+        </div>
+        <div class="hint">尚未成为好友时，资料精简展示；底部用一个清晰的添加好友按钮。</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

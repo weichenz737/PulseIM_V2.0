@@ -577,6 +577,12 @@ html[data-electron='true'] .desktop-login-shell select { -webkit-app-region: no-
 .wallet-balance-actions .btn:hover { background: rgba(255,255,255,.23); }
 .wallet-balance-actions .ui-icon { width: 14px; }
 .wallet-summary-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.wallet-quick-action{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:7px;min-height:42px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--primary);font-size:14px;font-weight:700;text-align:left;cursor:pointer}.wallet-quick-action small{color:var(--muted);font-size:11px;font-weight:400}.wallet-quick-action:hover{background:var(--primary-soft)}
+.wallet-withdraw-form select,.wallet-withdraw-form input[type=file]{width:100%;min-height:38px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)}
+.wallet-withdraw-form [hidden]{display:none!important}
+.wallet-receive-qr{display:grid;justify-items:center;gap:12px;padding:16px;text-align:center}.wallet-receive-qr img{width:min(100%,320px);border-radius:12px}.wallet-receive-qr p{margin:0;color:var(--muted)}
+.wallet-withdrawal-history{display:grid;gap:12px;max-height:55vh;overflow:auto}.wallet-withdrawal-history>div{display:grid;gap:5px;padding:14px;border:1px solid var(--line);border-radius:10px}.wallet-withdrawal-history span,.wallet-withdrawal-history small{color:var(--muted)}
+.wallet-more{display:block;margin:18px auto}
 .wallet-summary-grid > div { display: flex; align-items: center; gap: 10px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); box-shadow: var(--shadow-small); }
 .wallet-summary-grid > div > span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--primary-soft); color: var(--primary); }
 .wallet-summary-grid .ui-icon { width: 15px; }

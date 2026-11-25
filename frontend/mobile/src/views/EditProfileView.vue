@@ -10,7 +10,9 @@ import { uploadChatFile, resolveAvatarUrl } from '@/api/file'
 import { compressAvatarFile } from '@/utils/media'
 import { useUserStore } from '@/stores/user'
 import { smartBack } from '@/utils/navBack'
+import { markRouteTransitionBack } from '@/router/transition'
 import UserAvatar from '@/components/UserAvatar.vue'
+import { conversationNameTooLong } from '@/utils/conversationNames'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -22,7 +24,7 @@ const GENDER_OPTIONS = [
 ] as const
 
 const nickname = ref('')
-const nicknameMaxLength = ref(20)
+const nicknameMaxLength = ref(12)
 const gender = ref('未知')
 const birthday = ref('')
 const region = ref('')
@@ -138,7 +140,7 @@ onMounted(async () => {
   region.value = userStore.region
   signature.value = userStore.signature
   void fetchNicknameConfig().then((config) => {
-    nicknameMaxLength.value = Number(config.userNicknameMaxLength) || 20
+    nicknameMaxLength.value = Math.min(12, Number(config.userNicknameMaxLength) || 12)
   }).catch(() => undefined)
   try {
     const profile = await fetchUserProfile()
@@ -233,6 +235,9 @@ function onRegionConfirm({ selectedOptions, selectedValues }: PickerConfirmEvent
 
 async function handleSave(leaveAfterSave = true): Promise<boolean> {
   if (uploadingAvatar.value) return false
+  if (nickname.value !== savedProfile.value.nickname && conversationNameTooLong(nickname.value)) {
+    showToast('用户昵称不能超过12个字'); return false
+  }
   uploadingAvatar.value = true
   showLoadingToast({ message: '保存中...', forbidClick: true })
   try {
@@ -265,7 +270,12 @@ async function handleSave(leaveAfterSave = true): Promise<boolean> {
     savedProfile.value = profileSnapshot()
     closeToast()
     showToast('保存成功')
-    if (leaveAfterSave) router.back()
+    if (leaveAfterSave) {
+      markRouteTransitionBack()
+      // The profile's parent is fixed; browser history may point to messages
+      // after a direct entry or an interrupted back navigation.
+      void router.replace('/app/me')
+    }
     return true
   } catch (err) {
     closeToast()
@@ -277,6 +287,7 @@ async function handleSave(leaveAfterSave = true): Promise<boolean> {
 }
 
 function goBack() {
+  if (leavePromptInFlight || uploadingAvatar.value) return
   smartBack(router)
 }
 
@@ -290,6 +301,8 @@ onBeforeRouteLeave(async () => {
       message: '是否保存当前修改？',
       confirmButtonText: '保存',
       cancelButtonText: '不保存',
+      // A popstate must not hide this dialog without settling its Promise.
+      closeOnPopstate: false,
     })
     return await handleSave(false)
   } catch {

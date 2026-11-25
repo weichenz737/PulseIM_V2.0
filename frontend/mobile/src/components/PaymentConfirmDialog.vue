@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { yuan } from '@/api/wallet'
+import { isNativeApp, nativeKeyboard } from '@/native'
 
 const props = defineProps<{
   amount: number
@@ -17,7 +18,11 @@ const visible = defineModel<boolean>({ default: false })
 const password = ref('')
 
 watch(visible, (next) => {
-  if (next) password.value = ''
+  if (next) {
+    password.value = ''
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    if (isNativeApp) void nativeKeyboard.hideKeyboard().catch(() => {})
+  }
 })
 
 watch(() => props.submitting, (next, previous) => {

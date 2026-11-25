@@ -67,6 +67,7 @@ public class ChatFileStorageService {
     });
     private static final int LIFECYCLE_BATCH_SIZE = 100;
     private final Set<String> videoRenditionInFlight = ConcurrentHashMap.newKeySet();
+    private final Set<String> videoRenditionAttempted = ConcurrentHashMap.newKeySet();
 
     private final MinioClient minioClient;
     private final MinioProperties minioProperties;
@@ -182,7 +183,12 @@ public class ChatFileStorageService {
     }
 
     public FileMetadataVO metadata(Long userId, String fileId) {
-        return toMetadata(requireReadable(userId, fileId));
+        ImFile file = requireReadable(userId, fileId);
+        if (file.getContentType() != null && file.getContentType().startsWith("video/")
+                && !StringUtils.hasText(file.getThumbObjectKey())) {
+            scheduleVideoRenditions(file);
+        }
+        return toMetadata(file);
     }
 
     public ImFile requireReadable(Long userId, String fileId) {
@@ -648,7 +654,8 @@ public class ChatFileStorageService {
 
     private void scheduleVideoRenditions(ImFile entity) {
         if (entity == null || !StringUtils.hasText(entity.getFileId())
-                || !videoRenditionInFlight.add(entity.getFileId())) return;
+                || !videoRenditionAttempted.add(entity.getFileId())) return;
+        videoRenditionInFlight.add(entity.getFileId());
         try {
             VIDEO_RENDITION_EXECUTOR.execute(() -> {
                 try {
@@ -832,6 +839,14 @@ public class ChatFileStorageService {
             } catch (Exception ignored) {
                 // Fall back to PATH below.
             }
+        }
+        Path workingDirectory = Paths.get(System.getProperty("user.dir"));
+        for (Path candidate : List.of(
+                workingDirectory.resolve("tools/ffmpeg/node_modules/ffmpeg-static/ffmpeg.exe"),
+                workingDirectory.resolve("../tools/ffmpeg/node_modules/ffmpeg-static/ffmpeg.exe"),
+                workingDirectory.resolve("../../tools/ffmpeg/node_modules/ffmpeg-static/ffmpeg.exe"))) {
+            Path resolved = candidate.toAbsolutePath().normalize();
+            if (Files.isRegularFile(resolved)) return resolved.toString();
         }
         return "ffmpeg";
     }

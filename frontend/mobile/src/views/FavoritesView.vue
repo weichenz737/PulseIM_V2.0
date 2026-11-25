@@ -426,7 +426,7 @@ async function removeSelected() {
               @click="managing ? toggleSelected(item) : openDetail(item)"
             >
               <span v-if="managing" class="fav-check" :class="{ checked: isSelected(item) }">
-                <span v-if="isSelected(item)" class="material-symbols-outlined">check</span>
+                <AppIcon v-if="isSelected(item)" class="material-symbols-outlined" name="check" />
               </span>
               <div class="fav-top">
                 <span class="fav-from">
@@ -440,7 +440,7 @@ async function removeSelected() {
                 <div v-if="item.kind === 'community' && item.favorite.images[0]" class="fav-thumb-wrap" :class="{ video: item.favorite.mediaTypes[0] === 'video' }">
                   <img v-if="item.favorite.mediaTypes[0] === 'video' && favoriteMediaUrl(item, 0)" :src="favoriteMediaUrl(item, 0)" alt="视频封面" class="fav-thumb" />
                   <img v-else-if="favoriteMediaUrl(item, 0)" :src="favoriteMediaUrl(item, 0)" alt="" class="fav-thumb" />
-                  <span v-if="item.favorite.mediaTypes[0] === 'video'" class="material-symbols-outlined play-badge">play_circle</span>
+                  <AppIcon v-if="item.favorite.mediaTypes[0] === 'video'" class="material-symbols-outlined play-badge" name="play_circle" />
                 </div>
                 <div
                   v-else-if="item.kind === 'message' && item.favorite.msgType === 10 && item.favorite.images?.length"
@@ -454,17 +454,17 @@ async function removeSelected() {
                     class="fav-thumb"
                   />
                   <img v-else-if="favoriteMediaUrl(item, 0)" :src="favoriteMediaUrl(item, 0)" alt="" class="fav-thumb" />
-                  <span
+                  <AppIcon
                     v-if="item.favorite.mediaTypes?.[0] === 'video'"
                     class="material-symbols-outlined play-badge"
-                  >play_circle</span>
+                   name="play_circle" />
                 </div>
                 <div v-else-if="item.kind === 'message' && item.favorite.msgType === 1 && messageThumbUrl(item.favorite)" class="fav-thumb-wrap">
                   <img :src="messageThumbUrl(item.favorite)" alt="" class="fav-thumb" />
                 </div>
                 <div v-else-if="item.kind === 'message' && isVideoItem(item.favorite) && messageThumbUrl(item.favorite)" class="fav-thumb-wrap video">
                   <img :src="messageThumbUrl(item.favorite)" alt="视频封面" class="fav-thumb" />
-                  <span class="material-symbols-outlined play-badge">play_circle</span>
+                  <AppIcon class="material-symbols-outlined play-badge" name="play_circle" />
                 </div>
                 <div v-else-if="item.kind === 'message' && item.favorite.msgType === 2" class="fav-file-chip">
                   <AppIcon :name="isVideoItem(item.favorite) ? 'movie' : 'description'"  />

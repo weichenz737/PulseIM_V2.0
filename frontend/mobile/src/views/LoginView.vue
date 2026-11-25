@@ -3,7 +3,6 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Dialog as VanDialog, showToast, showLoadingToast, closeToast } from 'vant'
 import PulseLogo from '@/components/PulseLogo.vue'
-import IconPhone from '@/components/icons/IconPhone.vue'
 import IconLock from '@/components/icons/IconLock.vue'
 import LegalTextDialog from '@/components/LegalTextDialog.vue'
 import { useUserStore } from '@/stores/user'
@@ -216,12 +215,10 @@ function safeLocalPath(value: unknown) {
 
 <template>
   <div class="login-page">
-    <button type="button" class="server-settings-toggle" :disabled="loading" @click="openServerSettings">服务器设置</button>
     <main class="login-main">
       <header class="login-header">
         <PulseLogo />
         <h1 class="title">欢迎回来</h1>
-        <p class="subtitle">Pulse 团队极速沟通</p>
       </header>
 
       <section class="login-card">
@@ -249,7 +246,7 @@ function safeLocalPath(value: unknown) {
           <div class="field-group">
             <label class="field-label">手机号</label>
             <div class="field glass-focus">
-              <span class="field-icon"><IconPhone /></span>
+              <span class="field-icon"><AppIcon name="smartphone" /></span>
               <input
                 v-model="phone"
                 type="tel"
@@ -325,7 +322,7 @@ function safeLocalPath(value: unknown) {
           <div v-if="securityCodeRequired && activeTab === 'password'" class="field-group">
             <label class="field-label">安全码</label>
             <div class="field glass-focus">
-              <span class="field-icon material-symbols-outlined">shield_lock</span>
+              <AppIcon class="field-icon material-symbols-outlined" name="shield_lock" />
               <input
                 v-model="securityCode"
                 class="field-input"
@@ -339,19 +336,19 @@ function safeLocalPath(value: unknown) {
 
           <p v-if="loginError" class="login-error" role="alert">{{ loginError }}</p>
           <AppButton variant="primary" type="button" class="login-btn" :disabled="loading" @click="handleLogin">
-            <span>登录</span>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+            登录
           </AppButton>
+        </div>
+        <div class="login-secondary">
+          <button type="button" class="register-link" @click="goRegister">注册账号</button>
+          <button type="button" class="server-settings-toggle" :disabled="loading" @click="openServerSettings">
+            <AppIcon name="sliders" :size="18" />
+            服务器设置
+          </button>
         </div>
       </section>
 
       <footer class="login-footer">
-        <p class="register-hint">
-          没有账号？
-          <a href="javascript:void(0)" @click="goRegister">注册</a>
-        </p>
         <div class="legal-links">
           <a href="javascript:void(0)" @click="openLegalText('privacy_policy')">隐私政策</a>
           <a href="javascript:void(0)" @click="openLegalText('service_terms')">服务条款</a>
@@ -376,7 +373,23 @@ function safeLocalPath(value: unknown) {
 
 <style scoped>
 .login-error { color: #d84040; font-size: var(--pulse-font-small); line-height: 1.6; }
-.server-settings-toggle { position: absolute; top: calc(8px + var(--pulse-safe-top)); right: 16px; border: 0; background: transparent; color: var(--pulse-primary); padding: 12px 8px; font-size: var(--pulse-font-body); }
+.login-secondary {
+  display: grid;
+  justify-items: center;
+  margin-top: 8px;
+}
+.login-secondary button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-size: var(--pulse-font-body);
+}
+.register-link { color: var(--pulse-primary); }
+.server-settings-toggle { color: var(--pulse-text-secondary); }
 .server-settings { display: grid; gap: 12px; padding: 20px 24px 24px; text-align: left; font-size: var(--pulse-font-small); color: var(--pulse-text); }
 .server-settings input { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #ccd5df; border-radius: 10px; color: inherit; background: transparent; }
 .server-settings p { margin: 0; line-height: 1.6; }
@@ -428,13 +441,6 @@ function safeLocalPath(value: unknown) {
   line-height: calc(41px * var(--pulse-font-scale, 1));
   letter-spacing: -0.02em;
   color: var(--pulse-text);
-}
-
-.subtitle {
-  margin: 0;
-  font-size: var(--pulse-font-body);
-  line-height: calc(20px * var(--pulse-font-scale, 1));
-  color: var(--pulse-text-secondary);
 }
 
 .login-card {
@@ -684,17 +690,6 @@ function safeLocalPath(value: unknown) {
   text-align: center;
 }
 
-.register-hint {
-  margin: 0;
-  font-size: var(--pulse-font-body);
-  color: var(--pulse-text-secondary);
-}
-
-.register-hint a {
-  color: var(--pulse-primary);
-  font-weight: 700;
-}
-
 .legal-links {
   margin-top: 16px;
   display: flex;
@@ -705,7 +700,7 @@ function safeLocalPath(value: unknown) {
 .legal-links a {
   font-size: var(--pulse-font-caption);
   font-weight: 600;
-  color: rgba(193, 198, 215, 0.6);
+  color: var(--pulse-text-secondary);
 }
 
 .legal-links a:hover {

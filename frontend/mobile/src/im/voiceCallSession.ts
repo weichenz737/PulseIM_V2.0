@@ -21,19 +21,14 @@ type SessionHooks = {
   onPeerDisconnected?: () => void
 }
 
-/** 采集上限 1080p：够清晰，且避免 4K 打开过慢导致双方卡在「正在接通」 */
+/** Keep call capture moderate on older Android camera drivers. */
 const VIDEO_CAPTURE_IDEAL: MediaTrackConstraints = {
-  facingMode: { ideal: 'user' },
-  width: { ideal: 1080 },
-  height: { ideal: 1920 },
-  frameRate: { ideal: 30 },
+  width: { ideal: 1280, max: 1280 },
+  height: { ideal: 720, max: 720 },
+  frameRate: { ideal: 24, max: 30 },
 }
-
-/** 1080p 偏高清码率 */
-const VIDEO_MAX_BITRATE = 5_500_000
+const VIDEO_MAX_BITRATE = 2_500_000
 const VIDEO_MAX_FRAMERATE = 30
-const VIDEO_CAP_MAX_W = 1920
-const VIDEO_CAP_MAX_H = 1920
 
 /** 保留浏览器生成的音频 SDP，避免跨浏览器协商时破坏 CRLF 行结构。 */
 function tuneAudioSdp(sdp: string): string {
@@ -46,9 +41,9 @@ function tuneVideoSdp(sdp: string): string {
   let out = sdp
   // 仅抬高 video 段带宽
   if (/m=video[\s\S]*?^b=AS:/m.test(out)) {
-    out = out.replace(/(m=video.*\r?\n)(b=AS:)\d+/m, `$1$2${6000}`)
+    out = out.replace(/(m=video.*\r?\n)(b=AS:)\d+/m, `$1$2${3000}`)
   } else {
-    out = out.replace(/^(m=video.*)$/m, `$1\r\nb=AS:6000`)
+    out = out.replace(/^(m=video.*)$/m, `$1\r\nb=AS:3000`)
   }
   out = out.replace(/a=fmtp:(\d+) ([^\r\n]*)/g, (line, pt, rest) => {
     const rtp = sdp.match(new RegExp(`a=rtpmap:${pt} ([^\\s/]+)`, 'i'))
@@ -59,7 +54,7 @@ function tuneVideoSdp(sdp: string): string {
       .replace(/;{2,}/g, ';')
       .replace(/^;|;$/g, '')
     params =
-      `${params};x-google-start-bitrate=2800;x-google-min-bitrate=1500;x-google-max-bitrate=5500`.replace(
+      `${params};x-google-start-bitrate=1200;x-google-min-bitrate=300;x-google-max-bitrate=2500`.replace(
         /^;/,
         '',
       )
@@ -76,100 +71,36 @@ function tuneSdp(sdp: string, mediaType: CallMediaType): string {
   return out
 }
 
-function videoConstraints(facing: 'user' | 'environment'): MediaTrackConstraints {
-  return {
-    ...VIDEO_CAPTURE_IDEAL,
-    facingMode: { ideal: facing },
-  }
-}
-
-/** 打开摄像头：尽量高清，但封顶 1080p；失败则降级，避免 iOS 约束过严直接失败 */
-async function openMaxQualityVideo(
+async function openCallCamera(
   facing: 'user' | 'environment',
   withAudio: boolean,
+  strict = false,
+  deviceId?: string,
 ): Promise<MediaStream> {
-  const audioConstraint: boolean | MediaTrackConstraints = withAudio
-    ? {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      }
+  const audio = withAudio
+    ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     : false
-
-  const tryGum = (video: boolean | MediaTrackConstraints, audio: boolean | MediaTrackConstraints) =>
-    navigator.mediaDevices.getUserMedia({ audio, video })
-
+  const selector: MediaTrackConstraints = deviceId
+    ? { deviceId: { exact: deviceId } }
+    : { facingMode: strict ? { exact: facing } : { ideal: facing } }
+  const open = (profile: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({
+    audio, video: { ...profile, ...selector },
+  })
+  let stream: MediaStream
   try {
-    const stream = await tryGum(videoConstraints(facing), audioConstraint)
-    const track = stream.getVideoTracks()[0]
-    if (!track) return stream
-    await refineVideoTrack(track)
-    return stream
-  } catch {
-    /* fall through */
+    stream = await open(VIDEO_CAPTURE_IDEAL)
+  } catch (error) {
+    if ((error as { name?: string })?.name !== 'OverconstrainedError') throw error
+    // Keep the requested camera even when resolution constraints need relaxing.
+    stream = await open({ width: { ideal: 640, max: 640 }, height: { ideal: 480, max: 480 }, frameRate: { ideal: 24, max: 30 } })
   }
-
-  try {
-    return await tryGum({ facingMode: facing }, withAudio ? true : false)
-  } catch {
-    /* fall through */
+  const track = stream.getVideoTracks()[0]
+  const actualFacing = track?.getSettings().facingMode
+  if (!track || (strict && actualFacing && actualFacing !== facing)) {
+    stream.getTracks().forEach(track => track.stop())
+    throw new Error('Requested camera is unavailable')
   }
-
-  // 最后兜底：任意摄像头 + 麦
-  return tryGum(true, withAudio ? true : false)
-}
-
-async function refineVideoTrack(track: MediaStreamTrack) {
-  const tryApply = async (c: MediaTrackConstraints) => {
-    try {
-      await track.applyConstraints(c)
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  try {
-    const caps = track.getCapabilities?.() as
-      | (MediaTrackCapabilities & {
-          width?: { max?: number }
-          height?: { max?: number }
-          frameRate?: { max?: number }
-        })
-      | undefined
-    const maxW = Math.min(caps?.width?.max || VIDEO_CAP_MAX_W, VIDEO_CAP_MAX_W)
-    const maxH = Math.min(caps?.height?.max || VIDEO_CAP_MAX_H, VIDEO_CAP_MAX_H)
-    const maxFps = Math.min(caps?.frameRate?.max || 30, 30)
-    if (
-      await tryApply({
-        width: { ideal: maxW },
-        height: { ideal: maxH },
-        frameRate: { ideal: maxFps },
-      })
-    ) {
-      return
-    }
-  } catch {
-    /* ignore */
-  }
-
-  const profiles = [
-    { width: 1080, height: 1920, fps: 30 },
-    { width: 1920, height: 1080, fps: 30 },
-    { width: 720, height: 1280, fps: 30 },
-    { width: 1280, height: 720, fps: 30 },
-  ]
-  for (const p of profiles) {
-    if (
-      await tryApply({
-        width: { ideal: p.width },
-        height: { ideal: p.height },
-        frameRate: { ideal: p.fps },
-      })
-    ) {
-      break
-    }
-  }
+  return stream
 }
 
 /**
@@ -190,6 +121,7 @@ export class VoiceCallSession {
   private closed = false
   private pendingRemoteIce: RTCIceCandidateInit[] = []
   private facingMode: 'user' | 'environment' = 'user'
+  private switchingCamera = false
   private hooks: SessionHooks
   private peerGoneTimer: ReturnType<typeof setTimeout> | null = null
   private recoveryTimer: ReturnType<typeof setTimeout> | null = null
@@ -302,46 +234,58 @@ export class VoiceCallSession {
     }
   }
 
-  /** 前后摄像头切换（视频通话） */
+  /** Release the active camera first: older Android devices cannot open both. */
   async switchCamera(): Promise<boolean> {
-    if (this.closed || this.mediaType !== 'video' || !this.pc || !this.localStream) {
-      return false
-    }
-    const next: 'user' | 'environment' =
-      this.facingMode === 'user' ? 'environment' : 'user'
-    const keepEnabled = this.cameraOn
-    let newTrack: MediaStreamTrack | null = null
-    try {
-      const fresh = await openMaxQualityVideo(next, false)
-      newTrack = fresh.getVideoTracks()[0] || null
-      fresh.getAudioTracks().forEach((t) => t.stop())
-      if (!newTrack) {
-        fresh.getTracks().forEach((t) => t.stop())
-        return false
-      }
-      this.enhanceVideoTrack(newTrack)
-      newTrack.enabled = keepEnabled
-      const sender = this.pc.getSenders().find((s) => s.track?.kind === 'video')
-      if (sender) {
-        await sender.replaceTrack(newTrack)
-      }
-      const old = this.localStream.getVideoTracks()[0]
-      if (old) {
-        this.localStream.removeTrack(old)
-        old.stop()
-      }
-      this.localStream.addTrack(newTrack)
-      this.facingMode = next
+    if (this.closed || this.switchingCamera || this.mediaType !== 'video' || !this.pc || !this.localStream) return false
+    const pc = this.pc
+    const stream = this.localStream
+    const old = stream.getVideoTracks()[0]
+    const sender = pc.getSenders().find(s => s.track?.kind === 'video')
+    if (!old || !sender) return false
+    const previous = this.facingMode
+    const next = previous === 'user' ? 'environment' : 'user'
+    const oldDeviceId = old.getSettings().deviceId
+    const keepEnabled = old.enabled
+    let fresh: MediaStream | null = null
+    this.switchingCamera = true
+    const install = async (replacement: MediaStream, facing: 'user' | 'environment') => {
+      const track = replacement.getVideoTracks()[0]!
+      if (this.closed || this.pc !== pc) throw new Error('Call ended')
+      track.enabled = keepEnabled
+      this.enhanceVideoTrack(track)
+      await sender.replaceTrack(track)
+      if (this.closed || this.pc !== pc) throw new Error('Call ended')
+      // A new stream identity makes Vue and WebView rebind the local preview.
+      this.localStream = new MediaStream([...stream.getAudioTracks(), track])
+      this.facingMode = (track.getSettings().facingMode as 'user' | 'environment') || facing
       await this.applyVideoSenderParams()
+      if (this.closed || this.pc !== pc) throw new Error('Call ended')
       this.hooks.onLocalStream?.(this.localStream)
+    }
+    old.stop()
+    try {
+      fresh = await openCallCamera(next, false, true)
+      if (oldDeviceId && fresh.getVideoTracks()[0]?.getSettings().deviceId === oldDeviceId) {
+        throw new Error('Camera did not change')
+      }
+      await install(fresh, next)
+      fresh = null
       return true
     } catch {
-      try {
-        newTrack?.stop()
-      } catch {
-        /* ignore */
+      fresh?.getTracks().forEach(track => track.stop())
+      fresh = null
+      if (!this.closed && this.pc === pc) {
+        try {
+          fresh = await openCallCamera(previous, false, true, oldDeviceId)
+          await install(fresh, previous)
+          fresh = null
+        } catch {
+          fresh?.getTracks().forEach(track => track.stop())
+        }
       }
       return false
+    } finally {
+      this.switchingCamera = false
     }
   }
 
@@ -383,7 +327,7 @@ export class VoiceCallSession {
     }
     const openOnce = async () => {
       if (this.mediaType === 'video') {
-        const stream = await openMaxQualityVideo('user', true)
+        const stream = await openCallCamera('user', true)
         stream.getVideoTracks().forEach((t) => this.enhanceVideoTrack(t))
         return stream
       }
@@ -437,6 +381,7 @@ export class VoiceCallSession {
       this.localStream = null
       return
     }
+    this.facingMode = (this.localStream.getVideoTracks()[0]?.getSettings().facingMode as 'user' | 'environment') || 'user'
     this.iceServers = this.normalizeIceServers(await icePromise)
     if (this.closed) {
       this.localStream.getTracks().forEach((t) => t.stop())

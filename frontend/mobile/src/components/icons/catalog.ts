@@ -19,6 +19,9 @@ const video = '<rect x="3" y="5" width="12" height="14" rx="2"/><path d="m15 9 6
 const mic = '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>'
 const slash = '<path d="m3 3 18 18"/>'
 export const iconPaths: Record<string, string> = {
+  person: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2z"/>',
+  message: '<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>',
+  thumbUp: '<path d="M7 10v11H3V10zM7 20h11a2 2 0 0 0 2-1.6l1.5-7A2 2 0 0 0 19.5 9H15l1-4a2 2 0 0 0-2-2l-7 8"/>',
   search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
   addFriend: '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M20 7v6M17 10h6"/>',
   group: '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 3a4 4 0 0 1 0 8M22 21v-2a5 5 0 0 0-3-4.6"/>',
@@ -54,6 +57,8 @@ export const iconPaths: Record<string, string> = {
   delete: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>',
   refresh: '<path d="M20 10a8 8 0 1 0-1 8M20 3v7h-7"/>',
   call: phone, mic, micOff: mic + slash,
+  call_end: '<path d="M3 15v-4c5-5 13-5 18 0v4l-5-1v-3a12 12 0 0 0-8 0v3z"/>',
+  cameraswitch: '<path d="M4 8V5h3M20 16v3h-3M4 5a10 10 0 0 1 16 4M20 19A10 10 0 0 1 4 15"/><rect x="7" y="8" width="10" height="8" rx="2"/><circle cx="12" cy="12" r="2"/>',
   lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 }

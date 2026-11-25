@@ -214,7 +214,8 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(req.getPassword()));
         user.setWalletBalance(0L);
         user.setNickname(normalizeUserNickname(req.getNickname()));
-        user.setAvatarUrl(normalizeAvatarUrl(req.getAvatarUrl()));
+        String avatar = normalizeAvatarUrl(req.getAvatarUrl());
+        user.setAvatarUrl(avatar != null ? avatar : "/api/v1/auth/avatars/default");
         user.setStatus(1);
         user.setPulseId(identityAllocator.allocatePulseId());
         user.setCreatedAt(OffsetDateTime.now());
@@ -236,8 +237,8 @@ public class AuthService {
         if (!StringUtils.hasText(nickname)) {
             throw new BizException("用户昵称不能为空");
         }
-        if (nickname.length() > 32) {
-            throw new BizException("用户昵称不能超过32个字符");
+        if (nickname.codePointCount(0, nickname.length()) > 12) {
+            throw new BizException("用户昵称不能超过12个字");
         }
         return nickname;
     }

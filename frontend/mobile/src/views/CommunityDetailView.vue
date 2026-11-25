@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { showConfirmDialog, showDialog, showImagePreview, showToast } from 'vant'
+import { showConfirmDialog, showDialog, showToast } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import { useRoute, useRouter } from 'vue-router'
 import CommunityAnnouncementBar from '@/components/CommunityAnnouncementBar.vue'
 import CommunityReportDialog from '@/components/CommunityReportDialog.vue'
@@ -556,8 +557,8 @@ onBeforeUnmount(() => {
           <AppIcon name="share"  />
         </button>
         <button v-if="canManage" type="button" class="header-icon" aria-label="管理中心" @click="openManage">
-          <span class="material-symbols-outlined">settings</span>
-          <sup v-if="item?.pending_post_count || item?.profile_review_unread_count" class="manage-badge">{{ Math.min(99, Number(item?.pending_post_count || 0) + Number(item?.profile_review_unread_count || 0)) }}</sup>
+          <AppIcon class="material-symbols-outlined" name="settings" />
+          <sup v-if="item?.pending_post_count || item?.profile_review_unread_count" class="manage-badge pulse-unread-badge">{{ Math.min(99, Number(item?.pending_post_count || 0) + Number(item?.profile_review_unread_count || 0)) }}</sup>
         </button>
       </div>
     </header>
@@ -590,7 +591,7 @@ onBeforeUnmount(() => {
             </div>
             <p>{{ item.description || '圈主还没有填写圈子介绍' }}</p>
             <div class="owner-line">
-              <span class="material-symbols-outlined">verified_user</span>
+              <AppIcon class="material-symbols-outlined" name="verified_user" />
               圈主 {{ item.owner_name || '未知' }}
             </div>
           </div>
@@ -611,13 +612,13 @@ onBeforeUnmount(() => {
             {{ item.join_request_status === 'PENDING' ? '等待审核' : item.join_request_status === 'APPROVED' ? (item.type === 'PAID' ? `${(item.price / 100).toFixed(2)} PLU 完成加入` : '审核已通过，加入圈子') : item.join_review_required ? '申请加入圈子' : item.type === 'PAID' ? `${(item.price / 100).toFixed(2)} PLU 加入` : '加入圈子' }}
           </AppButton>
           <AppButton variant="primary" v-else type="button" class="primary-action" @click="openCompose">
-            <span class="material-symbols-outlined">edit_square</span>
+            <AppIcon class="material-symbols-outlined" name="edit_square" />
             发布动态
           </AppButton>
           <button v-if="canManage" type="button" class="secondary-action" @click="openManage">
             <AppIcon name="tune"  />
             管理中心
-            <sup v-if="item.pending_post_count || item.profile_review_unread_count" class="inline-manage-badge">{{ Math.min(99, Number(item.pending_post_count || 0) + Number(item.profile_review_unread_count || 0)) }}</sup>
+            <sup v-if="item.pending_post_count || item.profile_review_unread_count" class="inline-manage-badge pulse-unread-badge">{{ Math.min(99, Number(item.pending_post_count || 0) + Number(item.profile_review_unread_count || 0)) }}</sup>
           </button>
           <button v-if="item.joined && item.my_role !== 'OWNER'" type="button" class="secondary-action leave-action" :disabled="item.leave_request_status === 'PENDING'" @click="leave">
             <AppIcon name="logout" />
@@ -631,7 +632,7 @@ onBeforeUnmount(() => {
       <section v-if="item.status === 'APPROVED'" class="rules-section">
         <details class="rules-card">
           <summary>
-            <span class="rules-icon material-symbols-outlined">gavel</span>
+            <AppIcon class="rules-icon material-symbols-outlined" name="gavel" />
             <span><strong>圈子规则</strong><small>共同维护友善、真实的交流空间</small></span>
             <AppIcon name="expand_more" class="rules-arrow" />
           </summary>
@@ -673,7 +674,7 @@ onBeforeUnmount(() => {
                   <small>{{ formatTime(post.createdAt) }}</small>
                 </span>
               </button>
-              <span v-if="post.pinned" class="pinned-chip"><span class="material-symbols-outlined">keep</span>置顶</span>
+              <span v-if="post.pinned" class="pinned-chip"><AppIcon class="material-symbols-outlined" name="keep" />置顶</span>
               <span v-if="statusLabel(post.status)" class="status-chip">{{ statusLabel(post.status) }}</span>
               <button
                 v-if="canManage || canAttemptDeletePost(post)"
@@ -704,32 +705,32 @@ onBeforeUnmount(() => {
               >
                 <img v-if="post.mediaTypes[index] === 'video' && mediaSource(post, index)" :src="mediaSource(post, index)" alt="视频封面" />
                 <img v-else-if="mediaSource(post, index)" :src="mediaSource(post, index)" alt="" />
-                <span v-if="post.mediaTypes[index] === 'video' || isVideoUrl(mediaSource(post, index))" class="video-badge material-symbols-outlined">play_circle</span>
+                <AppIcon v-if="post.mediaTypes[index] === 'video' || isVideoUrl(mediaSource(post, index))" class="video-badge material-symbols-outlined" name="play_circle" />
                 <span v-if="index === 8 && post.images.length > 9" class="media-more">+{{ post.images.length - 9 }}</span>
               </button>
             </div>
 
             <button v-if="post.locationName" type="button" class="location-row" @click.stop="openLocationMap(post)">
-              <span class="material-symbols-outlined">place</span>
+              <AppIcon class="material-symbols-outlined" name="place" />
               <span class="location-copy"><strong>{{ post.locationName }}</strong><small v-if="post.locationAddress">{{ post.locationAddress }}</small></span>
-              <span class="material-symbols-outlined location-open">open_in_new</span>
+              <AppIcon class="material-symbols-outlined location-open" name="open_in_new" />
             </button>
 
             <div class="post-actions" @click.stop>
               <button type="button" class="action-button" :class="{ active: post.likedByMe }" @click="onLike(post)">
-                <span class="material-symbols-outlined">favorite</span><span>{{ post.likeCount || '赞' }}</span>
+                <AppIcon class="material-symbols-outlined" name="favorite" /><span>{{ post.likeCount || '赞' }}</span>
               </button>
               <button type="button" class="action-button" @click="toggleCommentBox(post)">
-                <span class="material-symbols-outlined">chat_bubble</span><span>{{ post.commentCount || '评论' }}</span>
+                <AppIcon class="material-symbols-outlined" name="chat_bubble" /><span>{{ post.commentCount || '评论' }}</span>
               </button>
               <button type="button" class="action-button" :class="{ active: post.favoritedByMe }" @click="onFavorite(post)">
                 <AppIcon name="bookmark"  /><span>{{ post.favoritedByMe ? '已收藏' : '收藏' }}</span>
               </button>
               <button type="button" class="action-button" @click="forwardPost(post)">
-                <span class="material-symbols-outlined">repeat</span><span>转发</span>
+                <AppIcon class="material-symbols-outlined" name="repeat" /><span>转发</span>
               </button>
               <button type="button" class="action-button report-button" @click="openReport(post)">
-                <span class="material-symbols-outlined">flag</span><span>举报</span>
+                <AppIcon class="material-symbols-outlined" name="flag" /><span>举报</span>
               </button>
             </div>
 
@@ -749,20 +750,20 @@ onBeforeUnmount(() => {
 
         <div v-if="!posts.length" class="empty-state">
           <div class="empty-visual">
-            <span class="material-symbols-outlined">forum</span>
+            <AppIcon class="material-symbols-outlined" name="forum" />
             <i /><i /><i />
           </div>
           <h3>这里正在等待第一条动态</h3>
           <p>分享你的想法、图片或所在位置，和圈友开启讨论。</p>
           <button type="button" @click="openCompose">
-            <span class="material-symbols-outlined">edit_square</span>发布第一条动态
+            <AppIcon class="material-symbols-outlined" name="edit_square" />发布第一条动态
           </button>
         </div>
       </main>
       </template>
 
       <div v-else class="page-state">
-        <span class="material-symbols-outlined state-icon">error</span>
+        <AppIcon class="material-symbols-outlined state-icon" name="error" />
         <p>圈子不存在或已停止开放</p>
         <button type="button" @click="goBack">返回圈子广场</button>
       </div>
@@ -801,7 +802,7 @@ onBeforeUnmount(() => {
     />
     <AppBottomSheet v-model:show="agreementVisible" position="bottom" round closeable teleport="body" :close-on-click-overlay="!joining" class="join-agreement-popup">
       <section class="join-agreement-sheet">
-        <header><span class="material-symbols-outlined">gavel</span><div><h2>{{ agreementTitle }}</h2><p>加入圈子前请阅读并确认</p></div></header>
+        <header><AppIcon class="material-symbols-outlined" name="gavel" /><div><h2>{{ agreementTitle }}</h2><p>加入圈子前请阅读并确认</p></div></header>
         <div v-if="agreementLoading" class="agreement-loading"><van-loading vertical>协议加载中…</van-loading></div>
         <div v-else class="agreement-body">{{ agreementContent }}</div>
         <label class="agreement-check"><input v-model="agreementAccepted" type="checkbox" :disabled="agreementLoading || joining" /><span>我已阅读并同意《{{ agreementTitle }}》</span></label>
@@ -931,7 +932,7 @@ onBeforeUnmount(() => {
 .author-button { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; padding: 0; overflow: hidden; border: 0; background: transparent; color: inherit; text-align: left; }
 .post-avatar { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; border-radius: 50%; background: var(--pulse-surface-high); object-fit: cover; }
 .post-avatar.initials { color: var(--pulse-primary); font-weight: 700; }
-.post-avatar-wrap{position:relative;width:42px;height:42px;flex:0 0 42px}.mine-avatar-badge{position:absolute;right:-2px;bottom:-2px;display:grid;min-width:17px;height:17px;box-sizing:border-box;place-items:center;padding:0 3px;border:2px solid var(--pulse-surface-container);border-radius:999px;background:var(--pulse-primary);color:var(--pulse-on-primary);font-size:9px;font-style:normal;font-weight:700}.header-icon{position:relative}.manage-badge{position:absolute;top:2px;right:1px;display:grid;min-width:15px;height:15px;place-items:center;padding:0 3px;border-radius:999px;background:var(--pulse-danger,#df4242);color:#fff;font-size:var(--pulse-font-caption);font-style:normal;line-height:1}.inline-manage-badge{position:absolute;top:-7px;right:-5px;display:grid;min-width:16px;height:16px;box-sizing:border-box;place-items:center;padding:0 3px;border-radius:999px;background:var(--pulse-danger,#df4242);color:#fff;font-size:var(--pulse-font-caption);font-style:normal;line-height:1}
+.post-avatar-wrap{position:relative;width:42px;height:42px;flex:0 0 42px}.mine-avatar-badge{position:absolute;right:-2px;bottom:-2px;display:grid;min-width:17px;height:17px;box-sizing:border-box;place-items:center;padding:0 3px;border:2px solid var(--pulse-surface-container);border-radius:999px;background:var(--pulse-primary);color:var(--pulse-on-primary);font-size:9px;font-style:normal;font-weight:700}.header-icon{position:relative}.manage-badge { position: absolute; top: 2px; right: 1px; }.inline-manage-badge { position: absolute; top: -7px; right: -5px; }
 .post-author-info { min-width: 0; flex: 1; }
 .post-author-info b,
 .post-author-info small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

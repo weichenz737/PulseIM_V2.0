@@ -6,6 +6,11 @@
   --pulse-font-body: 15px;
   --pulse-font-caption: var(--pulse-font-body);
   --pulse-font-small: var(--pulse-font-body);
+  --pulse-tab-badge-font-size: var(--pulse-font-body);
+  --pulse-tab-badge-size: max(calc(var(--pulse-tab-badge-font-size) + 5px), calc(var(--pulse-tab-badge-font-size) * 1.25));
+  --pulse-unread-badge-font-size: calc(var(--pulse-tab-badge-font-size) - 3px);
+  --pulse-unread-badge-size: max(calc(var(--pulse-unread-badge-font-size) + 5px), calc(var(--pulse-unread-badge-font-size) * 1.25));
+  --pulse-tabbar-row-height: max(56px, calc(var(--pulse-tab-badge-size) + var(--pulse-font-body) + 12px));
   --pulse-font-title: 18px;
   --pulse-font-heading: 22px;
   --pulse-line-caption: 22px;
@@ -418,8 +423,8 @@ button.pulse-button:focus-visible { outline: 2px solid var(--pulse-primary); out
   transform: translateX(-50%) !important;
   font-size: var(--pulse-font-title) !important;
   line-height: var(--pulse-header-bar-height) !important;
-  font-weight: 600 !important;
-  color: var(--pulse-primary) !important;
+  font-weight: 700 !important;
+  color: var(--pulse-text) !important;
   text-align: center !important;
   text-shadow: none !important;
   white-space: nowrap;
@@ -455,4 +460,25 @@ button.pulse-button:focus-visible { outline: 2px solid var(--pulse-primary); out
 @media (prefers-reduced-motion: reduce) {
   button.pulse-button { transition: none; }
   .van-popup, .van-overlay { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+/* Numeric unread indicator shared by the inbox and chat header. */
+.pulse-unread-badge {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  min-width: var(--pulse-unread-badge-size);
+  height: var(--pulse-unread-badge-size);
+  padding: 0 calc(var(--pulse-unread-badge-font-size) / 3);
+  border-radius: 999px;
+  background: #ff6b6b;
+  color: #fff;
+  font-size: var(--pulse-unread-badge-font-size);
+  font-weight: 700;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }

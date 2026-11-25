@@ -392,7 +392,7 @@ public class ConversationController {
     @PutMapping("/{id}/group/avatar")
     public R<Void> updateAvatar(@PathVariable("id") Long id, @RequestBody Map<String, Object> body) {
         String avatarUrl = body.get("avatarUrl") == null ? "" : String.valueOf(body.get("avatarUrl"));
-        conversationService.updateGroupAvatar(AuthContext.currentUserId(), id, avatarUrl);
+        conversationService.updateGroupAvatar(AuthContext.currentUserId(), id, avatarUrl, Boolean.TRUE.equals(body.get("initial")));
         return R.ok();
     }
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showToast, showImagePreview, showConfirmDialog } from 'vant'
+import { showToast, showConfirmDialog } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import {
   deleteMessages,
   forwardMessages,
@@ -1042,7 +1043,7 @@ const calendarMinDate = new Date(new Date().getFullYear() - 5, 0, 1)
             />
             <img v-else :src="mediaThumb(msg)" alt="" class="media-thumb" />
             <span v-if="isVideoMsg(msg)" class="media-play">
-              <span class="material-symbols-outlined filled">play_circle</span>
+              <AppIcon class="material-symbols-outlined filled" name="play_circle" />
             </span>
             <span v-if="sharedMediaView && fileSelectionMode" class="media-select-indicator">
               <AppIcon :name="selectedFileIds.has(msg.id) ? 'check_circle' : 'radio_button_unchecked'"  />
@@ -1191,7 +1192,7 @@ const calendarMinDate = new Date(new Date().getFullYear() - 5, 0, 1)
       </div>
       <div class="file-selection-actions">
         <button type="button" :disabled="!selectedFileCount" @click="downloadSelectedFiles">
-          <span class="material-symbols-outlined">download</span>
+          <AppIcon class="material-symbols-outlined" name="download" />
           下载
         </button>
         <button type="button" :disabled="!selectedFileCount" @click="openFileForwardPicker([...selectedFileIds])">
@@ -1203,7 +1204,7 @@ const calendarMinDate = new Date(new Date().getFullYear() - 5, 0, 1)
           收藏
         </button>
         <button type="button" :disabled="!selectedFileCount" @click="locateSelectedFile">
-          <span class="material-symbols-outlined">place</span>
+          <AppIcon class="material-symbols-outlined" name="place" />
           定位
         </button>
         <button type="button" class="danger" :disabled="!selectedFileCount" @click="deleteFileMessages([...selectedFileIds])">

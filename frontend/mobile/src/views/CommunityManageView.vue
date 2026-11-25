@@ -554,10 +554,10 @@ onMounted(() => {
 
       <nav class="manage-tabs">
         <button type="button" :class="{ active: activeTab === 'overview' }" @click="activeTab = 'overview'">数据中心</button>
-        <button type="button" :class="{ active: activeTab === 'members' }" @click="activeTab = 'members'">成员管理<sup v-if="joinRequests.filter(item => item.status === 'PENDING').length + leaveRequests.length" class="tab-badge">{{ joinRequests.filter(item => item.status === 'PENDING').length + leaveRequests.length }}</sup></button>
-        <button v-if="canManageContent" type="button" :class="{ active: activeTab === 'content' }" @click="activeTab = 'content'">内容管理<sup v-if="pendingContentCount" class="tab-badge">{{ pendingContentCount > 99 ? '99+' : pendingContentCount }}</sup></button>
-        <button v-if="canManageReports" type="button" :class="{ active: activeTab === 'reports' }" @click="activeTab = 'reports'">举报处理<sup v-if="pendingReportCount" class="tab-badge">{{ pendingReportCount > 99 ? '99+' : pendingReportCount }}</sup></button>
-        <button type="button" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">圈子设置<sup v-if="community?.profile_review_unread_count" class="tab-badge">{{ community.profile_review_unread_count }}</sup></button>
+        <button type="button" :class="{ active: activeTab === 'members' }" @click="activeTab = 'members'">成员管理<sup v-if="joinRequests.filter(item => item.status === 'PENDING').length + leaveRequests.length" class="tab-badge pulse-unread-badge">{{ joinRequests.filter(item => item.status === 'PENDING').length + leaveRequests.length }}</sup></button>
+        <button v-if="canManageContent" type="button" :class="{ active: activeTab === 'content' }" @click="activeTab = 'content'">内容管理<sup v-if="pendingContentCount" class="tab-badge pulse-unread-badge">{{ pendingContentCount > 99 ? '99+' : pendingContentCount }}</sup></button>
+        <button v-if="canManageReports" type="button" :class="{ active: activeTab === 'reports' }" @click="activeTab = 'reports'">举报处理<sup v-if="pendingReportCount" class="tab-badge pulse-unread-badge">{{ pendingReportCount > 99 ? '99+' : pendingReportCount }}</sup></button>
+        <button type="button" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">圈子设置<sup v-if="community?.profile_review_unread_count" class="tab-badge pulse-unread-badge">{{ community.profile_review_unread_count }}</sup></button>
       </nav>
 
       <main v-if="activeTab === 'overview'" class="manage-content">
@@ -612,10 +612,10 @@ onMounted(() => {
             <button type="button" @click="applyContentFilters">搜索</button>
           </div>
           <div class="content-filter-row">
-            <button type="button" class="date-filter-button" @click="openDatePicker('start')"><span class="material-symbols-outlined">calendar_month</span><span><small>开始时间</small><strong>{{ contentStartDate || '不限' }}</strong></span></button>
+            <button type="button" class="date-filter-button" @click="openDatePicker('start')"><AppIcon class="material-symbols-outlined" name="calendar_month" /><span><small>开始时间</small><strong>{{ contentStartDate || '不限' }}</strong></span></button>
             <span class="date-range-dash">—</span>
-            <button type="button" class="date-filter-button" @click="openDatePicker('end')"><span class="material-symbols-outlined">calendar_month</span><span><small>结束时间</small><strong>{{ contentEndDate || '不限' }}</strong></span></button>
-            <button type="button" class="sort-filter-button" @click="sortPickerVisible = true"><span class="material-symbols-outlined">sort</span><span><small>排序方式</small><strong>{{ selectedContentSort.label }}</strong></span><AppIcon name="expand_more" class="arrow" /></button>
+            <button type="button" class="date-filter-button" @click="openDatePicker('end')"><AppIcon class="material-symbols-outlined" name="calendar_month" /><span><small>结束时间</small><strong>{{ contentEndDate || '不限' }}</strong></span></button>
+            <button type="button" class="sort-filter-button" @click="sortPickerVisible = true"><AppIcon class="material-symbols-outlined" name="sort" /><span><small>排序方式</small><strong>{{ selectedContentSort.label }}</strong></span><AppIcon name="expand_more" class="arrow" /></button>
           </div>
           <button type="button" class="filter-reset" @click="contentKeyword = ''; contentStartDate = ''; contentEndDate = ''; contentSort = 'LATEST'; applyContentFilters()">重置</button>
         </div>
@@ -634,7 +634,7 @@ onMounted(() => {
         <div class="report-list">
           <article v-for="report in reportItems" :key="report.id" class="report-card">
             <div class="report-card-head"><strong>{{ report.post_author_name || '未知用户' }}</strong><time>{{ report.created_at ? new Date(report.created_at).toLocaleString() : '' }}</time></div>
-            <div class="report-reason"><span class="material-symbols-outlined">flag</span><span>{{ report.reason_name || report.reason }}</span><small>举报人：{{ report.reporter_name || '匿名用户' }}</small></div>
+            <div class="report-reason"><AppIcon class="material-symbols-outlined" name="flag" /><span>{{ report.reason_name || report.reason }}</span><small>举报人：{{ report.reporter_name || '匿名用户' }}</small></div>
             <p class="report-post-content">{{ report.post_content || '媒体动态' }}</p>
             <p v-if="report.detail" class="report-detail">举报补充：{{ report.detail }}</p>
             <div class="report-card-actions">
@@ -676,7 +676,7 @@ onMounted(() => {
         <div class="setting-picker-group"><span>进圈是否需要审核</span><button type="button" class="setting-picker" :disabled="!isOwner" @click="joinReviewPickerVisible = true"><AppIcon :name="selectedJoinReview.icon" class="setting-picker-icon" /><span><strong>{{ selectedJoinReview.label }}</strong><small>{{ selectedJoinReview.description }}</small></span><i class="material-symbols-outlined">chevron_right</i></button></div>
         <div class="setting-picker-group"><span>退出圈子是否需要审核</span><button type="button" class="setting-picker" :disabled="!isOwner" @click="leaveReviewPickerVisible = true"><AppIcon :name="selectedLeaveReview.icon" class="setting-picker-icon" /><span><strong>{{ selectedLeaveReview.label }}</strong><small>{{ selectedLeaveReview.description }}</small></span><i class="material-symbols-outlined">chevron_right</i></button></div>
         <AppButton variant="primary" v-if="isOwner" type="button" class="save-btn" :disabled="saving" @click="saveSettings">{{ saving ? '保存中…' : '保存设置' }}</AppButton>
-        <section v-if="isOwner" class="danger-zone"><h3>圈主操作</h3><button type="button" @click="transferOwner"><span class="material-symbols-outlined">swap_horiz</span><span><strong>转让圈主</strong><small>将圈主身份转给一名当前成员</small></span><i class="material-symbols-outlined">chevron_right</i></button><button type="button" class="dissolve-button" @click="dissolve"><span class="material-symbols-outlined">delete_forever</span><span><strong>解散圈子</strong><small>所有成员退出，操作不可撤销</small></span><i class="material-symbols-outlined">chevron_right</i></button></section>
+        <section v-if="isOwner" class="danger-zone"><h3>圈主操作</h3><button type="button" @click="transferOwner"><AppIcon class="material-symbols-outlined" name="swap_horiz" /><span><strong>转让圈主</strong><small>将圈主身份转给一名当前成员</small></span><i class="material-symbols-outlined">chevron_right</i></button><button type="button" class="dissolve-button" @click="dissolve"><AppIcon class="material-symbols-outlined" name="delete_forever" /><span><strong>解散圈子</strong><small>所有成员退出，操作不可撤销</small></span><i class="material-symbols-outlined">chevron_right</i></button></section>
       </main>
       </template>
     </van-pull-refresh>
@@ -685,9 +685,9 @@ onMounted(() => {
     <van-calendar v-model:show="datePickerVisible" teleport="body" :default-date="datePickerDefaultDate" :min-date="datePickerMinDate" :max-date="datePickerMaxDate" :title="datePickerField === 'start' ? '选择开始时间' : '选择结束时间'" color="var(--pulse-primary)" :show-confirm="false" @confirm="onDateConfirm" />
     <AppBottomSheet v-model:show="sortPickerVisible" position="bottom" round closeable teleport="body" class="sort-picker-popup">
       <section class="sort-picker-sheet">
-        <div class="sort-picker-heading"><span><small>内容处理</small><strong>选择排序方式</strong></span><span class="material-symbols-outlined">sort</span></div>
+        <div class="sort-picker-heading"><span><small>内容处理</small><strong>选择排序方式</strong></span><AppIcon class="material-symbols-outlined" name="sort" /></div>
         <button v-for="option in contentSortOptions" :key="option.value" type="button" class="sort-option" :class="{ selected: contentSort === option.value }" @click="selectContentSort(option.value)">
-          <AppIcon :name="option.icon" class="sort-option-icon" /><span>{{ option.label }}</span><span v-if="contentSort === option.value" class="material-symbols-outlined sort-check">check_circle</span>
+          <AppIcon :name="option.icon" class="sort-option-icon" /><span>{{ option.label }}</span><AppIcon v-if="contentSort === option.value" class="material-symbols-outlined sort-check" name="check_circle" />
         </button>
       </section>
     </AppBottomSheet>
@@ -708,7 +708,7 @@ onMounted(() => {
           <img v-if="removeMemberTarget?.avatar_url" :src="resolveAvatarUrl(removeMemberTarget.avatar_url)" alt="" class="remove-target-avatar" />
           <div v-else class="remove-target-avatar initials">{{ removeMemberTarget?.nickname?.slice(0, 1) }}</div>
           <div><strong>{{ removeMemberTarget?.nickname }}</strong><small>移除后将无法继续查看圈子内容</small></div>
-          <span class="material-symbols-outlined remove-target-icon">person_remove</span>
+          <AppIcon class="material-symbols-outlined remove-target-icon" name="person_remove" />
         </div>
         <div class="remove-warning"><AppIcon name="info"  /><span>请先选择一个原因，记录会同步到成员出入记录，方便后续追溯。</span></div>
         <div class="remove-section-heading"><strong>选择移除原因</strong><span>{{ removalReasons.length }} 个可选</span></div>
@@ -750,7 +750,7 @@ button{font:inherit;cursor:pointer}
 .pending-badge{position:absolute;left:50%;bottom:-1px;z-index:2;padding:2px 7px;border-radius:999px;background:#d98200;color:#fff;font-size:var(--pulse-font-caption);font-weight:700;white-space:nowrap;transform:translateX(-50%)}.pending-text{padding:3px 7px;border-radius:999px;background:color-mix(in srgb,#d98200 14%,transparent);color:#d98200!important;font-weight: 600!important}
 .setting-picker-group{display:block;margin:14px 0;color:var(--pulse-text-secondary);font-size:var(--pulse-font-small)}.setting-picker{display:flex;width:100%;align-items:center;gap:11px;margin-top:7px;padding:11px 12px;border:1px solid var(--pulse-outline-variant);border-radius:14px;background:var(--pulse-surface-container);color:var(--pulse-text);text-align:left}.setting-picker-icon{display:grid;width:40px;height:40px;flex:0 0 40px;place-items:center;border-radius:12px;background:color-mix(in srgb,var(--pulse-primary) 13%,transparent);color:var(--pulse-primary)}.setting-picker>span:nth-child(2){display:flex;min-width:0;flex:1;flex-direction:column;gap:3px}.setting-picker strong{font-size:var(--pulse-font-body)}.setting-picker small{overflow:hidden;color:var(--pulse-text-secondary);font-size:var(--pulse-font-caption);text-overflow:ellipsis;white-space:nowrap}.setting-picker>i{color:var(--pulse-text-secondary);font-size:var(--pulse-font-heading)}
 .join-review-section{margin-bottom:16px}.join-request-card{display:flex;align-items:center;gap:9px;margin-bottom:8px;padding:10px;border-radius:14px;background:var(--pulse-surface-container)}.join-request-actions{display:flex;flex-direction:column;gap:5px}.join-request-actions button{padding:5px 9px;border:0;border-radius:8px;background:var(--pulse-primary);color:var(--pulse-on-primary);font-size:var(--pulse-font-caption)}.join-request-actions button.reject{background:color-mix(in srgb,var(--pulse-danger,#d84a4a) 12%,var(--pulse-surface-high));color:var(--pulse-danger,#d84a4a)}
-.manage-tabs button{position:relative}.tab-badge{position:absolute;top:1px;right:2px;display:grid;min-width:15px;height:15px;box-sizing:border-box;place-items:center;padding:0 4px;border-radius:999px;background:var(--pulse-danger,#df4242);color:#fff;font-size:var(--pulse-font-caption);font-style:normal;font-weight:700;line-height:1}
+.manage-tabs button{position:relative}.tab-badge { position: absolute; top: 1px; right: 2px; }
 .danger-zone{margin:28px 0 8px;padding-top:16px;border-top:1px solid var(--pulse-outline-variant)}.danger-zone h3{margin:0 0 10px;color:var(--pulse-text);font-size:var(--pulse-font-body)}.danger-zone button{display:flex;width:100%;align-items:center;gap:10px;margin-top:8px;padding:12px;border:1px solid var(--pulse-outline-variant);border-radius:14px;background:var(--pulse-surface-container);color:var(--pulse-text);text-align:left}.danger-zone button>span:first-child{color:var(--pulse-primary)}.danger-zone button>span:nth-child(2){display:flex;min-width:0;flex:1;flex-direction:column;gap:3px}.danger-zone button strong{font-size:var(--pulse-font-small)}.danger-zone button small{color:var(--pulse-text-secondary);font-size:var(--pulse-font-caption)}.danger-zone button>i{color:var(--pulse-text-secondary)}.danger-zone .dissolve-button{border-color:color-mix(in srgb,var(--pulse-danger,#df4242) 35%,var(--pulse-outline-variant))}.danger-zone .dissolve-button>span:first-child,.danger-zone .dissolve-button strong{color:var(--pulse-danger,#df4242)}
 .revenue-card strong{white-space:nowrap}
 .manage-tabs{overflow-x:auto;scrollbar-width:none}.manage-tabs::-webkit-scrollbar{display:none}.manage-tabs button{flex:0 0 auto;min-width:68px;white-space:nowrap;padding-left:10px;padding-right:10px}

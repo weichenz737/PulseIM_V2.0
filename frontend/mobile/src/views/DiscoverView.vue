@@ -12,11 +12,11 @@ import {
 
 const router = useRouter()
 const discover = useDiscoverStore()
-const { momentsCount, momentsAvatars, interactionUnread } = storeToRefs(discover)
+const { momentsAvatars, interactionUnread } = storeToRefs(discover)
 const communityUnread = ref(0)
 
 const momentsUpdate = computed(() => ({
-  count: momentsCount.value + interactionUnread.value,
+  count: interactionUnread.value,
   avatars: momentsAvatars.value,
 }))
 
@@ -89,7 +89,7 @@ function goCommunities() { void router.push('/communities') }
             <div class="menu-desc">分享生活点滴</div>
           </div>
 
-          <div v-if="momentsUpdate.count > 0" class="moments-hint">
+          <div v-if="momentsUpdate.avatars.length || momentsUpdate.count > 0" class="moments-hint">
             <div class="moments-avatars">
               <div
                 v-for="(a, idx) in momentsUpdate.avatars"
@@ -100,7 +100,7 @@ function goCommunities() { void router.push('/communities') }
                 <UserAvatar :src="a.avatarUrl" :user-id="a.userId" :name="a.nickname" :size="32" />
               </div>
             </div>
-            <span class="moments-count">{{ momentsUpdate.count }}</span>
+            <span v-if="momentsUpdate.count > 0" class="moments-count pulse-unread-badge">{{ momentsUpdate.count }}</span>
           </div>
 
           <AppIcon name="chevronRight" class="chevron" :size="16" />
@@ -117,9 +117,9 @@ function goCommunities() { void router.push('/communities') }
           <AppIcon name="chevronRight" class="chevron" :size="16" />
         </button>
         <button type="button" class="menu-item" @click="goCommunities">
-          <div class="menu-icon community-menu-icon"><span class="material-symbols-outlined">diversity_3</span></div>
+          <div class="menu-icon community-menu-icon"><AppIcon class="material-symbols-outlined" name="diversity_3" /></div>
           <div class="menu-info"><div class="menu-title">圈子</div><div class="menu-desc">发现兴趣社区</div></div>
-          <span v-if="communityUnread > 0" class="community-count" aria-label="圈子未读消息">
+          <span v-if="communityUnread > 0" class="community-count pulse-unread-badge" aria-label="圈子未读消息">
             {{ communityUnread > 99 ? '99+' : communityUnread }}
           </span>
           <AppIcon name="chevronRight" class="chevron" :size="16" />
@@ -258,33 +258,9 @@ function goCommunities() { void router.push('/communities') }
   object-fit: cover;
 }
 
-.moments-count {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: #ff5447;
-  color: #fff;
-  font-size: var(--pulse-font-caption);
-  font-weight: 700;
-  line-height: calc(18px * var(--pulse-font-scale, 1));
-  text-align: center;
-}
 
-.community-count {
-  min-width: 19px;
-  height: 19px;
-  flex: none;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--pulse-danger, #ff5447);
-  color: #fff;
-  font-size: var(--pulse-font-caption);
-  font-weight: 700;
-  line-height: calc(19px * var(--pulse-font-scale, 1));
-  text-align: center;
-  box-shadow: 0 3px 9px color-mix(in srgb, var(--pulse-danger, #ff5447) 28%, transparent);
-}
+
+
 
 .chevron {
   flex-shrink: 0;

@@ -36,6 +36,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.json.JSONObject;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -372,11 +375,15 @@ public class MediaGalleryPlugin extends Plugin {
             if (!folder.exists() && !folder.mkdirs()) {
                 throw new IllegalStateException("无法创建文件缓存目录");
             }
-            File target = uniqueFile(folder, sanitizeFilename(requestedName));
             byte[] bytes = Base64.decode(encodedData, Base64.DEFAULT);
-            try (FileOutputStream output = new FileOutputStream(target, false)) {
-                output.write(bytes);
-                output.flush();
+            File contentFolder = new File(folder, digest(bytes));
+            if (!contentFolder.exists() && !contentFolder.mkdirs()) throw new IllegalStateException("无法创建文件缓存目录");
+            File target = new File(contentFolder, sanitizeFilename(requestedName));
+            if (!target.isFile() || target.length() != bytes.length) {
+                try (FileOutputStream output = new FileOutputStream(target, false)) {
+                    output.write(bytes);
+                    output.flush();
+                }
             }
             openWithSystemApp(target, mimeType);
             JSObject result = new JSObject();
@@ -396,7 +403,7 @@ public class MediaGalleryPlugin extends Plugin {
         enqueueDownload(call, true);
     }
 
-    private void enqueueDownload(PluginCall call, boolean openAfterDownload) {
+    private synchronized void enqueueDownload(PluginCall call, boolean openAfterDownload) {
         String url = call.getString("url");
         String requestedName = call.getString("filename", "pulse_file_" + System.currentTimeMillis());
         String mimeType = call.getString("mimeType", "application/octet-stream");
@@ -408,7 +415,39 @@ public class MediaGalleryPlugin extends Plugin {
             File folder = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
             if (folder == null) throw new IllegalStateException("无法访问下载目录");
             if (!folder.exists() && !folder.mkdirs()) throw new IllegalStateException("无法创建下载目录");
-            File target = uniqueFile(folder, sanitizeFilename(requestedName));
+            String authorization = call.getString("authorization");
+            String identity = digest((downloadOwner(authorization) + "\n" + url + "\n" + requestedName).getBytes(StandardCharsets.UTF_8));
+            File target = new File(folder, identity.substring(0, 16) + "_" + sanitizeFilename(requestedName));
+            DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null) throw new IllegalStateException("系统下载服务不可用");
+            android.content.SharedPreferences records = getContext().getSharedPreferences("pulse_file_downloads", Context.MODE_PRIVATE);
+            long previousId = records.getLong(identity, -1L);
+            if (previousId >= 0) {
+                try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(previousId))) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                        boolean completed = status == DownloadManager.STATUS_SUCCESSFUL && target.isFile() && target.length() > 0;
+                        boolean running = status == DownloadManager.STATUS_PENDING || status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PAUSED;
+                        if (completed || running) {
+                            if (openAfterDownload && completed) openWithSystemApp(target, mimeType);
+                            else if (openAfterDownload && !pendingDownloads.containsKey(previousId)) {
+                                pendingDownloads.put(previousId, new PendingDownload(target, mimeType, true));
+                                pollDownload(manager, previousId);
+                            }
+                            JSObject result = new JSObject();
+                            result.put("downloadId", previousId);
+                            result.put("reused", true);
+                            result.put("completed", completed);
+                            call.resolve(result);
+                            return;
+                        }
+                    }
+                }
+                // Only remove this failed/stale task's app-owned partial file before retrying.
+                manager.remove(previousId);
+                pendingDownloads.remove(previousId);
+            }
+            if (target.exists() && !target.delete()) throw new IllegalStateException("无法清理未完成的文件");
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
             request.setTitle(target.getName());
             request.setDescription("Pulse 正在下载文件");
@@ -421,13 +460,11 @@ public class MediaGalleryPlugin extends Plugin {
                 Environment.DIRECTORY_DOWNLOADS,
                 target.getName()
             );
-            String authorization = call.getString("authorization");
             if (authorization != null && !authorization.trim().isEmpty()) {
                 request.addRequestHeader("Authorization", authorization.trim());
             }
-            DownloadManager manager = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
-            if (manager == null) throw new IllegalStateException("系统下载服务不可用");
             long downloadId = manager.enqueue(request);
+            records.edit().putLong(identity, downloadId).apply();
             if (openAfterDownload) {
                 pendingDownloads.put(downloadId, new PendingDownload(target, mimeType, true));
                 pollDownload(manager, downloadId);
@@ -436,8 +473,25 @@ public class MediaGalleryPlugin extends Plugin {
             result.put("downloadId", downloadId);
             call.resolve(result);
         } catch (Exception error) {
-            call.reject("视频下载失败: " + error.getMessage(), error);
+            call.reject("文件下载失败: " + error.getMessage(), error);
         }
+    }
+
+    private String downloadOwner(String authorization) {
+        if (authorization == null || authorization.isEmpty()) return "anonymous";
+        try {
+            String token = authorization.replaceFirst("(?i)^Bearer\\s+", "");
+            String[] parts = token.split("\\.");
+            JSONObject claims = new JSONObject(new String(Base64.decode(parts[1], Base64.URL_SAFE), StandardCharsets.UTF_8));
+            return claims.optString("uid", claims.optString("sub", authorization));
+        } catch (Exception ignored) { return authorization; }
+    }
+
+    private String digest(byte[] bytes) throws Exception {
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+        StringBuilder result = new StringBuilder();
+        for (byte value : hash) result.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+        return result.toString();
     }
 
     private void pollDownload(DownloadManager manager, long expectedId) {

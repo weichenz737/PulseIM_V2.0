@@ -262,7 +262,7 @@ function goBack(): void {
     <main class="notifications-main">
       <section class="overview-card" aria-label="圈子消息概览">
         <div class="overview-icon">
-          <span class="material-symbols-outlined">forum</span>
+          <AppIcon class="material-symbols-outlined" name="forum" />
         </div>
         <div class="overview-copy">
           <strong>{{ unreadSnapshot > 0 ? `${unreadSnapshot} 条新消息` : '消息已全部查看' }}</strong>
@@ -332,7 +332,7 @@ function goBack(): void {
                 <span v-if="item.content" class="notification-content">{{ notificationContent(item) }}</span>
 
                 <span v-if="item.postExcerpt" class="post-excerpt">
-                  <span class="material-symbols-outlined">article</span>
+                  <AppIcon class="material-symbols-outlined" name="article" />
                   <span>{{ item.postExcerpt }}</span>
                 </span>
 
@@ -342,7 +342,7 @@ function goBack(): void {
                       {{ actorRoleLabel(item.actorRole) }}
                     </span>
                     <span v-if="item.communityName" class="community-name">
-                      <span class="material-symbols-outlined">diversity_3</span>
+                      <AppIcon class="material-symbols-outlined" name="diversity_3" />
                       {{ item.communityName }}
                     </span>
                   </span>

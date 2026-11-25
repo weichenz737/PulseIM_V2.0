@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showConfirmDialog, showImagePreview, showLoadingToast, showToast, closeToast } from 'vant'
+import { showConfirmDialog, showLoadingToast, showToast, closeToast } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import { addFavorite, fetchLocatableMessage, forwardMessages } from '@/api/message'
 import { fetchConversations, type ConversationItem } from '@/api/conversation'
 import { isAndroid } from '@/native/platform'
@@ -320,27 +321,27 @@ onUnmounted(() => {
     <main class="files-content">
       <div class="tab-row"><button v-for="tab in tabs" :key="tab.key" type="button" :class="{ active: activeTab === tab.key }" @click="activeTab = tab.key">{{ tab.label }}</button></div>
       <label class="search-box"><AppIcon name="search"  /><input v-model="search" type="search" placeholder="搜索文件名" /><button v-if="search" type="button" class="clear-search" @click="search = ''" aria-label="清空搜索"><AppIcon name="clear" :size="20" /></button></label>
-      <div class="list-meta"><span>{{ visibleAssets.length }} 项 · {{ formatStorageSize(visibleAssets.reduce((sum, asset) => sum + asset.size, 0)) }}</span><div class="sort-control"><button type="button" @click.stop="sortVisible = !sortVisible"><span class="material-symbols-outlined">sort</span>排序</button><div v-if="sortVisible" class="sort-menu" @click.stop><button v-for="item in [{ key: 'size-desc', label: '按大小从大到小' }, { key: 'size-asc', label: '按大小从小到大' }, { key: 'date-desc', label: '按时间从新到旧' }, { key: 'date-asc', label: '按时间从旧到新' }]" :key="item.key" type="button" :class="{ active: sortKey === item.key }" @click="sortKey = item.key as SortKey; sortVisible = false">{{ item.label }}</button></div></div></div>
-      <div v-if="loading" class="state"><span class="material-symbols-outlined spinning">sync</span>正在加载资源…</div>
+      <div class="list-meta"><span>{{ visibleAssets.length }} 项 · {{ formatStorageSize(visibleAssets.reduce((sum, asset) => sum + asset.size, 0)) }}</span><div class="sort-control"><button type="button" @click.stop="sortVisible = !sortVisible"><AppIcon class="material-symbols-outlined" name="sort" />排序</button><div v-if="sortVisible" class="sort-menu" @click.stop><button v-for="item in [{ key: 'size-desc', label: '按大小从大到小' }, { key: 'size-asc', label: '按大小从小到大' }, { key: 'date-desc', label: '按时间从新到旧' }, { key: 'date-asc', label: '按时间从旧到新' }]" :key="item.key" type="button" :class="{ active: sortKey === item.key }" @click="sortKey = item.key as SortKey; sortVisible = false">{{ item.label }}</button></div></div></div>
+      <div v-if="loading" class="state"><AppIcon class="material-symbols-outlined spinning" name="sync" />正在加载资源…</div>
       <div v-else-if="errorText" class="state error">{{ errorText }}<button type="button" @click="load(true)">重试</button></div>
-      <div v-else-if="!visibleAssets.length" class="state"><span class="material-symbols-outlined">folder_open</span>暂无匹配资源</div>
+      <div v-else-if="!visibleAssets.length" class="state"><AppIcon class="material-symbols-outlined" name="folder_open" />暂无匹配资源</div>
       <section v-else-if="activeTab === 'media'" class="media-grid">
         <button v-for="asset in visibleAssets" :key="asset.id" type="button" class="media-item" @click="preview(asset)" @contextmenu.prevent="startSelection(asset)">
           <img v-if="asset.fileId ? localPreviewUrls[asset.id] : (asset.kind === 'image' || asset.thumbUrl)" :src="asset.fileId ? localPreviewUrls[asset.id] : (asset.thumbUrl || asset.url)" alt="" loading="lazy" /><div v-else class="media-placeholder"><AppIcon :name="asset.kind === 'video' ? 'movie' : 'image'"  /></div>
-          <span class="media-overlay"><span v-if="asset.kind === 'video'" class="material-symbols-outlined">play_circle</span><small>{{ formatStorageSize(asset.size) }}</small></span><span v-if="selectMode" class="asset-check" :class="{ checked: selected.has(asset.id) }"><span v-if="selected.has(asset.id)" class="material-symbols-outlined">check</span></span>
+          <span class="media-overlay"><AppIcon v-if="asset.kind === 'video'" class="material-symbols-outlined" name="play_circle" /><small>{{ formatStorageSize(asset.size) }}</small></span><span v-if="selectMode" class="asset-check" :class="{ checked: selected.has(asset.id) }"><AppIcon v-if="selected.has(asset.id)" class="material-symbols-outlined" name="check" /></span>
         </button>
       </section>
       <section v-else class="asset-list">
-        <button v-for="asset in visibleAssets" :key="asset.id" type="button" class="asset-row" @click="preview(asset)" @contextmenu.prevent="startSelection(asset)"><span class="file-icon"><AppIcon :name="assetIcon(asset)"  /></span><span class="asset-body"><strong>{{ asset.name }}</strong><small>{{ formatStorageSize(asset.size) }}<template v-if="asset.durationMs"> · {{ formatDuration(asset.durationMs) }}</template> · {{ formatStorageDate(asset.createdAt) }}</small></span><span v-if="selectMode" class="asset-check" :class="{ checked: selected.has(asset.id) }"><span v-if="selected.has(asset.id)" class="material-symbols-outlined">check</span></span><AppIcon name="chevron_right" v-else class="chevron" /></button>
+        <button v-for="asset in visibleAssets" :key="asset.id" type="button" class="asset-row" @click="preview(asset)" @contextmenu.prevent="startSelection(asset)"><span class="file-icon"><AppIcon :name="assetIcon(asset)"  /></span><span class="asset-body"><strong>{{ asset.name }}</strong><small>{{ formatStorageSize(asset.size) }}<template v-if="asset.durationMs"> · {{ formatDuration(asset.durationMs) }}</template> · {{ formatStorageDate(asset.createdAt) }}</small></span><span v-if="selectMode" class="asset-check" :class="{ checked: selected.has(asset.id) }"><AppIcon v-if="selected.has(asset.id)" class="material-symbols-outlined" name="check" /></span><AppIcon name="chevron_right" v-else class="chevron" /></button>
       </section>
     </main>
       <footer v-if="selectMode" class="action-bar" :class="{ 'has-locate': selected.size === 1 }">
         <button type="button" @click="toggleAll">
-          <span class="material-symbols-outlined">checklist</span>
+          <AppIcon class="material-symbols-outlined" name="checklist" />
           <span>{{ allVisibleSelected ? '取消全选' : '全选' }}</span>
         </button>
         <button type="button" :disabled="!selected.size" @click="downloadSelected">
-          <span class="material-symbols-outlined">download</span>
+          <AppIcon class="material-symbols-outlined" name="download" />
           <span>下载</span>
         </button>
         <button type="button" :disabled="!selected.size" @click="openForwardPicker">
@@ -352,7 +353,7 @@ onUnmounted(() => {
           <span>收藏</span>
         </button>
         <button v-if="selected.size === 1" type="button" @click="locateSelected">
-          <span class="material-symbols-outlined">place</span>
+          <AppIcon class="material-symbols-outlined" name="place" />
           <span>定位</span>
         </button>
         <button type="button" class="danger" :disabled="!selected.size" @click="deleteSelected">

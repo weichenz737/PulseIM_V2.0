@@ -5,7 +5,6 @@ import { storeToRefs } from 'pinia'
 import { useFriendRequestStore } from '@/stores/friendRequest'
 import { useConversationInboxStore } from '@/stores/conversationInbox'
 import { useDiscoverStore } from '@/stores/discover'
-import { fetchMyGroupNotifications } from '@/api/conversation'
 import { useUserStore } from '@/stores/user'
 import { updateSavedAccountBadgeCount } from '@/stores/accounts'
 
@@ -19,8 +18,7 @@ const discover = useDiscoverStore()
 const userStore = useUserStore()
 const { pendingCount } = storeToRefs(friendRequest)
 const { unreadTotal } = storeToRefs(inbox)
-const { momentsCount, interactionUnread } = storeToRefs(discover)
-const groupNotificationCount = ref(0)
+const { interactionUnread } = storeToRefs(discover)
 const tabbarActive = ref(true)
 
 // MainLayout is cached by App.vue. A teleported node is outside that cached
@@ -51,9 +49,6 @@ watch(
   () => route.path,
   (path) => {
     syncFromRoute(path)
-    if (path.startsWith('/app/contacts') || path.startsWith('/contacts/group-')) {
-      void refreshGroupNotificationCount()
-    }
   },
 )
 
@@ -72,19 +67,15 @@ function formatBadge(n: number) {
 }
 
 const messagesBadge = computed(() => formatBadge(unreadTotal.value))
-const contactsBadge = computed(() =>
-  formatBadge(pendingCount.value + groupNotificationCount.value),
-)
+const contactsBadge = computed(() => formatBadge(pendingCount.value))
 const discoverBadge = computed(() =>
-  formatBadge(momentsCount.value + interactionUnread.value),
+  formatBadge(interactionUnread.value),
 )
 const totalBadgeCount = computed(() =>
   Math.max(
     0,
     Number(unreadTotal.value || 0) +
       Number(pendingCount.value || 0) +
-      Number(groupNotificationCount.value || 0) +
-      Number(momentsCount.value || 0) +
       Number(interactionUnread.value || 0),
   ),
 )
@@ -97,29 +88,9 @@ watch(
   { immediate: true },
 )
 
-async function refreshGroupNotificationCount() {
-  try {
-    const data = await fetchMyGroupNotifications()
-    groupNotificationCount.value = data.pendingCount
-  } catch {
-    /* 角标失败不影响主流程 */
-  }
-}
-
-watch(
-  () => userStore.userId,
-  (userId, previousUserId) => {
-    if (!userId || userId === previousUserId) return
-    // MainLayout 会被缓存，账号切换后必须清掉旧账号的群通知数再重新拉取。
-    groupNotificationCount.value = 0
-    void refreshGroupNotificationCount()
-  },
-)
-
 onMounted(() => {
   discover.startPolling()
   void friendRequest.refresh()
-  void refreshGroupNotificationCount()
 })
 </script>
 
@@ -134,8 +105,8 @@ onMounted(() => {
       </router-view>
     </div>
 
+    <div class="tabbar-space" aria-hidden="true" />
     <Teleport to="body">
-      <div v-if="tabbarActive && (activeIndex === 1 || activeIndex === 3)" class="pulse-tabbar-backdrop" aria-hidden="true" />
       <nav v-if="tabbarActive" class="pulse-tabbar">
         <div class="tabbar-row">
         <button
@@ -144,6 +115,7 @@ onMounted(() => {
           type="button"
           class="tab-item"
           :class="{ active: activeIndex === index }"
+          :aria-current="activeIndex === index ? 'page' : undefined"
           @click="goTab(index)"
         >
           <!-- 消息 -->
@@ -171,33 +143,13 @@ onMounted(() => {
                 stroke-linecap="round"
               />
             </svg>
-            <span v-if="messagesBadge" class="tab-badge">{{ messagesBadge }}</span>
+            <span v-if="messagesBadge" class="tab-badge pulse-unread-badge">{{ messagesBadge }}</span>
           </span>
 
           <!-- 联系人 -->
           <span v-else-if="tab.key === 'group'" class="tab-icon-wrap">
-            <svg class="tab-icon contacts-tab-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <g
-                fill="none"
-                stroke="currentColor"
-                :stroke-width="activeIndex === index ? 2 : 1.7"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <circle cx="12" cy="12" r="9.25" />
-                <circle
-                  cx="12"
-                  cy="8.7"
-                  r="3"
-                  :fill="activeIndex === index ? 'currentColor' : 'none'"
-                />
-                <path
-                  d="M6.7 18.1c.65-2.65 2.55-4.15 5.3-4.15s4.65 1.5 5.3 4.15"
-                  :fill="activeIndex === index ? 'currentColor' : 'none'"
-                />
-              </g>
-            </svg>
-            <span v-if="contactsBadge" class="tab-badge">{{ contactsBadge }}</span>
+            <AppIcon name="group" class="tab-icon contacts-tab-icon" />
+            <span v-if="contactsBadge" class="tab-badge pulse-unread-badge">{{ contactsBadge }}</span>
           </span>
 
           <!-- 发现 -->
@@ -213,7 +165,7 @@ onMounted(() => {
                 <path d="m15.8 8.2-1.5 4.8-4.8 1.5 1.5-4.8 4.8-1.5z" />
               </g>
             </svg>
-            <span v-if="discoverBadge" class="tab-badge">{{ discoverBadge }}</span>
+            <span v-if="discoverBadge" class="tab-badge pulse-unread-badge">{{ discoverBadge }}</span>
           </span>
 
           <!-- 我的 -->
@@ -258,27 +210,16 @@ onMounted(() => {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  /* The page owns its bottom clearance, so scrolling cannot lift its header. */
   padding-bottom: 0;
 }
 
 .page-slot:has(> .messages-page) { overflow: hidden; }
-.page-slot > :deep(:is(.contacts-page, .discover-page, .me-page)) {
-  padding-bottom: calc(72px + var(--pulse-safe-bottom, 0px));
-}
-.page-slot > :deep(.messages-page .scroll-body) {
-  padding-bottom: calc(72px + var(--pulse-safe-bottom, 0px));
+.tabbar-space {
+  flex: 0 0 calc(var(--pulse-tabbar-row-height) + min(24px, var(--pulse-safe-bottom, 0px)) + 8px);
 }
 
-.pulse-tabbar-backdrop {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 49;
-  height: calc(72px + var(--pulse-safe-bottom, 0px));
-  pointer-events: none;
-  background: var(--pulse-page-bg, var(--pulse-bg));
+:global(:root[data-theme='light'] .tabbar-space) {
+  flex-basis: calc(var(--pulse-tabbar-row-height) + min(24px, var(--pulse-safe-bottom, 0px)) + 1px);
 }
 
 .pulse-tabbar {
@@ -311,8 +252,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 2px;
-  min-height: 56px;
-  height: 56px;
+  min-height: var(--pulse-tabbar-row-height);
+  height: var(--pulse-tabbar-row-height);
   padding: 3px 4px;
   box-sizing: border-box;
 }
@@ -379,19 +320,12 @@ onMounted(() => {
 }
 
 .tab-badge {
+  --pulse-unread-badge-font-size: var(--pulse-tab-badge-font-size);
+  --pulse-unread-badge-size: var(--pulse-tab-badge-size);
   position: absolute;
-  top: -6px;
-  right: -10px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: #ff6b6b;
-  color: #fff;
-  font-size: var(--pulse-font-caption);
-  font-weight: 700;
-  line-height: calc(16px * var(--pulse-font-scale, 1));
-  text-align: center;
+  top: 0;
+  right: 0;
+  transform: translate(50%, -25%);
 }
 
 .tab-label {

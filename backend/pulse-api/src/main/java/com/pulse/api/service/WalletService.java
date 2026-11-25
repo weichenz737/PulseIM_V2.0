@@ -64,7 +64,8 @@ public class WalletService {
         redis.delete(RedisKeys.smsCode(phone));
     }
 
-    public List<Map<String, Object>> transactions(Long userId, String type, OffsetDateTime from, OffsetDateTime to) {
+    public List<Map<String, Object>> transactions(Long userId, String type, String direction,
+            OffsetDateTime from, OffsetDateTime to, int page, int size) {
         StringBuilder sql = new StringBuilder("""
                 SELECT t.id,t.trade_no,t.direction,t.trade_type,t.amount,t.balance_after,t.counterparty_user_id,
                        COALESCE(NULLIF(TRIM(fr.remark),''), u.nickname) AS counterparty_name,
@@ -77,9 +78,16 @@ public class WalletService {
         List<Object> args = new ArrayList<>();
         args.add(userId);
         if (StringUtils.hasText(type)) { sql.append(" AND t.trade_type=?"); args.add(type); }
+        if (StringUtils.hasText(direction) && Set.of("IN", "OUT").contains(direction)) {
+            sql.append(" AND t.direction=?"); args.add(direction);
+        }
         if (from != null) { sql.append(" AND t.created_at>=?"); args.add(from); }
         if (to != null) { sql.append(" AND t.created_at<=?"); args.add(to); }
-        sql.append(" ORDER BY t.created_at DESC LIMIT 500");
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(500, Math.max(1, size));
+        sql.append(" ORDER BY t.created_at DESC,t.id DESC LIMIT ? OFFSET ?");
+        args.add(safeSize);
+        args.add((long) (safePage - 1) * safeSize);
         return jdbc.queryForList(sql.toString(), args.toArray());
     }
 

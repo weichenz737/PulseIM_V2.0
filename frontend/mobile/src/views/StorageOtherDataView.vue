@@ -21,12 +21,12 @@ onMounted(async () => {
   <div class="other-page">
     <header class="pulse-page-nav page-header"><button type="button" class="header-btn" aria-label="返回" @click="smartBack(router)"><IconBack /></button><h1>其他数据</h1><span class="header-spacer" /></header>
     <main class="other-content">
-      <section class="summary"><span class="material-symbols-outlined">database</span><strong>{{ loading ? '计算中…' : formatBytes(overview?.otherDataBytes || 0) }}</strong><p>不能归入聊天记录、聊天文件或缓存的 PulseIM 本地数据</p></section>
+      <section class="summary"><AppIcon class="material-symbols-outlined" name="database" /><strong>{{ loading ? '计算中…' : formatBytes(overview?.otherDataBytes || 0) }}</strong><p>不能归入聊天记录、聊天文件或缓存的 PulseIM 本地数据</p></section>
       <div v-if="errorText" class="state error">{{ errorText }}</div>
       <section v-else class="data-list">
         <div class="data-row"><AppIcon name="storage"  /><div><strong>应用数据</strong><small>当前账号资料与运行状态</small></div><b>{{ loading ? '--' : formatBytes(Math.max(0, (overview?.device.appUsedBytes || 0) - (overview?.cache.total || 0))) }}</b></div>
-        <div class="data-row"><span class="material-symbols-outlined">table_chart</span><div><strong>数据库与索引</strong><small>消息索引、搜索索引及必要数据库</small></div><b>包含在应用数据中</b></div>
-        <div class="data-row"><span class="material-symbols-outlined">download</span><div><strong>下载数据</strong><small>应用专属目录中的用户主动下载内容</small></div><b>系统管理</b></div>
+        <div class="data-row"><AppIcon class="material-symbols-outlined" name="table_chart" /><div><strong>数据库与索引</strong><small>消息索引、搜索索引及必要数据库</small></div><b>包含在应用数据中</b></div>
+        <div class="data-row"><AppIcon class="material-symbols-outlined" name="download" /><div><strong>下载数据</strong><small>应用专属目录中的用户主动下载内容</small></div><b>系统管理</b></div>
         <div class="data-row"><AppIcon name="description"  /><div><strong>日志与其他必要数据</strong><small>故障诊断和业务运行所需数据</small></div><b>受保护</b></div>
       </section>
       <p class="notice"><AppIcon name="shield"  />这里仅提供查看，不提供“一键全部删除”。登录状态、用户设置、收藏、聊天数据库和服务端文件不会从此处被移除。</p>

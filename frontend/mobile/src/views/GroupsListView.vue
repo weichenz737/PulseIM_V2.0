@@ -1,15 +1,23 @@
+<script lang="ts">
+const groupListCache = createContactListCache<ConversationItem[]>('contact-list:my-groups')
+</script>
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { smartBack } from '@/utils/navBack'
 import { showToast } from 'vant'
 import { fetchMyGroups, type ConversationItem } from '@/api/conversation'
 import UserAvatar from '@/components/UserAvatar.vue'
 
+import { contactCacheOwner, createContactListCache } from '@/stores/contactListCache'
 const router = useRouter()
-const loading = ref(true)
+const owner = contactCacheOwner()
+const cached = groupListCache.peek(owner)
+const ready = ref(cached !== null)
+const failed = ref(false)
+const loading = ref(false)
 const refreshing = ref(false)
-const groups = ref<ConversationItem[]>([])
+const groups = ref<ConversationItem[]>(cached || [])
 const keyword = ref('')
 
 const filteredGroups = computed(() => {
@@ -28,18 +36,32 @@ const filteredGroups = computed(() => {
   })
 })
 
-onMounted(() => {
+let mounted = true
+onUnmounted(() => { mounted = false; ++generation })
+onMounted(async () => {
+  const stored = await groupListCache.restore(owner).catch(() => null)
+  if (!mounted) return
+  if (stored !== null && !ready.value) { groups.value = stored; ready.value = true }
   void load()
 })
 
+let generation = 0
 async function load(silent = false) {
-  if (!silent) loading.value = true
+  const ticket = ++generation
+  if (!silent) loading.value = !ready.value
   try {
-    groups.value = await fetchMyGroups()
+    const result = await fetchMyGroups()
+    if (owner !== contactCacheOwner() || ticket !== generation) return
+    groups.value = result
+    ready.value = true
+    failed.value = false
+    groupListCache.save(owner, result)
   } catch (e) {
-    if (!silent) showToast(e instanceof Error ? e.message : '加载失败')
+    if (ticket !== generation) return
+    failed.value = !ready.value
+    if (!ready.value || silent) showToast(e instanceof Error ? e.message : '加载失败')
   } finally {
-    loading.value = false
+    if (ticket === generation) loading.value = false
   }
 }
 
@@ -120,7 +142,8 @@ function openGroupInfo(item: ConversationItem, e: Event) {
     >
       <div v-if="loading" class="state">加载中...</div>
 
-      <div v-else-if="!groups.length" class="empty-wrap">
+      <div v-else-if="failed && !ready" class="state">暂时无法加载，下拉重试</div>
+      <div v-else-if="ready && !groups.length" class="empty-wrap">
         <div class="empty-icon">
           <AppIcon name="groups"  />
         </div>
@@ -129,7 +152,7 @@ function openGroupInfo(item: ConversationItem, e: Event) {
         <AppButton variant="primary" type="button" class="create-btn" @click="goCreate">发起群聊</AppButton>
       </div>
 
-      <div v-else-if="!filteredGroups.length" class="state">未找到相关群聊</div>
+      <div v-else-if="ready && !filteredGroups.length" class="state">未找到相关群聊</div>
 
       <ul v-else class="group-list">
         <li
@@ -146,7 +169,7 @@ function openGroupInfo(item: ConversationItem, e: Event) {
               :name="item.name"
               class="avatar"
             />
-            <span v-if="item.unread > 0" class="unread-badge">
+            <span v-if="item.unread > 0" class="unread-badge pulse-unread-badge">
               {{ item.unread > 99 ? '99+' : item.unread }}
             </span>
           </div>
@@ -357,21 +380,7 @@ function openGroupInfo(item: ConversationItem, e: Event) {
   color: var(--pulse-text);
 }
 
-.unread-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: #ef4444;
-  color: #fff;
-  font-size: var(--pulse-font-caption);
-  font-weight: 700;
-  line-height: calc(18px * var(--pulse-font-scale, 1));
-  text-align: center;
-}
+.unread-badge { position: absolute; top: -4px; right: -4px; }
 
 .group-meta {
   flex: 1;

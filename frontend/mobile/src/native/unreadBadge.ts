@@ -1,12 +1,14 @@
+import { isCallNotification } from './callNotification'
 import type { Channel } from '@capacitor/local-notifications'
 import { getAppState } from '@/native/app'
-import { isAndroid } from './platform'
+import { isAndroid, isNativeApp, isIOS } from './platform'
+import { usesIosRemotePush } from './iosPush'
 import { setLauncherBadgeCount } from './badge'
 import { getNotificationSettings } from '@/stores/notificationSettings'
 import {
   cancelNotifications,
   createChannel,
-  removeAllDeliveredNotifications,
+  removeAllDeliveredNotifications, getDeliveredNotifications, removeDeliveredNotifications,
   scheduleNotifications,
 } from './localNotifications'
 
@@ -22,7 +24,8 @@ const MESSAGE_CHANNEL_VIB_ONLY = 'pulse_messages_vib'
 const MESSAGE_CHANNEL_SND_ONLY = 'pulse_messages_snd'
 const MESSAGE_CHANNEL_QUIET = 'pulse_messages_quiet'
 const SUMMARY_CHANNEL_ID = 'pulse_unread'
-const MESSAGE_NOTIFICATION_BASE = 200_000_000
+const MESSAGE_NOTIFICATION_BASE = 300_000_000
+const LEGACY_MESSAGE_BASE = 200_000_000
 const MESSAGE_NOTIFICATION_SPAN = 10_000_000
 /** 通知栏最多保留的单条消息通知条数，超出后淘汰最早一条，避免刷屏。 */
 const MAX_SHADE_MESSAGES = 20
@@ -32,6 +35,12 @@ let noPreviewCount = 0
 let channelsReady: Promise<void> | null = null
 let summaryTimer: number | null = null
 const postedMessageIds: number[] = []
+
+function isAndroidMessage(id: number) {
+  return (id >= MESSAGE_NOTIFICATION_BASE && id < MESSAGE_NOTIFICATION_BASE + MESSAGE_NOTIFICATION_SPAN)
+    || (id >= LEGACY_MESSAGE_BASE && id < LEGACY_MESSAGE_BASE + MESSAGE_NOTIFICATION_SPAN)
+    || id === NO_PREVIEW_NOTIFICATION_ID || id === UNREAD_SUMMARY_ID
+}
 
 function ensureChannels(): Promise<void> {
   if (!isAndroid) return Promise.resolve()
@@ -94,7 +103,7 @@ function stableHash(input: string): number {
   for (let i = 0; i < input.length; i += 1) {
     hash = (hash * 31 + input.charCodeAt(i)) | 0
   }
-  return Math.abs(hash)
+  return (hash % MESSAGE_NOTIFICATION_SPAN + MESSAGE_NOTIFICATION_SPAN) % MESSAGE_NOTIFICATION_SPAN
 }
 
 /**
@@ -124,7 +133,7 @@ export function isChatOpen(conversationId: string | number | undefined | null): 
 async function isVisibleChat(conversationId: string): Promise<boolean> {
   if (!isChatOpen(conversationId)) return false
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false
-  if (isAndroid) {
+  if (isNativeApp) {
     try {
       return (await getAppState()).isActive
     } catch {
@@ -145,7 +154,11 @@ export async function notifyIncomingMessage(options: {
   title?: string
   body?: string
 }): Promise<void> {
-  if (!isAndroid) return
+  if (!isNativeApp) return
+  let active = typeof document === 'undefined' || document.visibilityState === 'visible'
+  try { active = (await getAppState()).isActive } catch { /* Use document state as fallback. */ }
+  // Android's native worker owns background alerts; APNs owns suspended iOS delivery.
+  if (!active && (isAndroid || (isIOS && usesIosRemotePush()))) return
   const settings = getNotificationSettings()
   const conversationId = String(options.conversationId ?? '')
   if (!conversationId || await isVisibleChat(conversationId)) return
@@ -154,7 +167,7 @@ export async function notifyIncomingMessage(options: {
   if (
     !settings.inAppBanner &&
     typeof document !== 'undefined' &&
-    document.visibilityState === 'visible'
+    active
   ) {
     return
   }
@@ -174,6 +187,7 @@ export async function notifyIncomingMessage(options: {
         iconColor: '#3B82F6',
         channelId,
         autoCancel: true,
+        extra: { conversationId },
       },
     ]).catch(() => {
       // 未授权通知权限或系统限制：静默跳过
@@ -181,11 +195,8 @@ export async function notifyIncomingMessage(options: {
     return
   }
 
-  // 每条消息一条通知：以消息 id 生成稳定通知 id，同一消息重复推送做原位替换。
-  const messageId = String(options.messageId ?? '')
-  const key = messageId || conversationId
-  const notificationId =
-    MESSAGE_NOTIFICATION_BASE + (stableHash(key) % MESSAGE_NOTIFICATION_SPAN)
+  // Use the native poller's conversation ID so foreground/background handoffs update the same card.
+  const notificationId = MESSAGE_NOTIFICATION_BASE + stableHash(conversationId)
 
   // 记录该会话已在通知栏占位；超过上限时淘汰最早的一条，保持通知栏整洁。
   if (!postedMessageIds.includes(notificationId)) {
@@ -200,12 +211,14 @@ export async function notifyIncomingMessage(options: {
   await scheduleNotifications([
     {
       id: notificationId,
-      title: options.title || 'Pulse',
-      body: options.body || '你收到一条新消息',
+      group: isAndroid ? UNREAD_GROUP : undefined,
+      title: options.title?.trim() || 'Pulse',
+      body: options.body?.trim() || '你收到一条新消息',
       smallIcon: 'ic_stat_pulse',
       iconColor: '#3B82F6',
       channelId,
       autoCancel: true,
+      extra: { conversationId },
     },
   ]).catch(() => {
     // 未授权通知权限或系统限制：静默跳过，不影响角标与 App 内未读数。
@@ -220,7 +233,7 @@ export async function notifyIncomingMessage(options: {
 export async function syncUnreadNotifications(total: number): Promise<void> {
   const count = Math.max(0, Math.floor(Number(total) || 0))
   await setLauncherBadgeCount(count)
-  if (!isAndroid) return
+  if (!isNativeApp) return
   // 有未读时不清空通知栏，否则刚弹出的消息通知会被立即删掉。
   if (count > 0) return
 
@@ -231,14 +244,16 @@ export async function syncUnreadNotifications(total: number): Promise<void> {
   noPreviewCount = 0
   await cancelNotifications([{ id: UNREAD_SUMMARY_ID }]).catch(() => {})
   await cancelNotifications([{ id: NO_PREVIEW_NOTIFICATION_ID }]).catch(() => {})
-  await removeAllDeliveredNotifications().catch(() => {})
+  const entries = await getDeliveredNotifications().catch(() => [])
+  const messages = entries.filter(({ id }) => isAndroid ? isAndroidMessage(id) : !isCallNotification(id))
+  if (messages.length) await removeDeliveredNotifications(messages).catch(() => {})
   postedMessageIds.length = 0
 }
 
 /** 登出/会话失效时清空桌面角标与通知栏（App 内未读数由调用方一并清零）。 */
 export async function resetUnreadNotifications(): Promise<void> {
   await setLauncherBadgeCount(0)
-  if (!isAndroid) return
+  if (!isNativeApp) return
   if (summaryTimer !== null) {
     window.clearTimeout(summaryTimer)
     summaryTimer = null
@@ -246,6 +261,10 @@ export async function resetUnreadNotifications(): Promise<void> {
   noPreviewCount = 0
   await cancelNotifications([{ id: UNREAD_SUMMARY_ID }]).catch(() => {})
   await cancelNotifications([{ id: NO_PREVIEW_NOTIFICATION_ID }]).catch(() => {})
-  await removeAllDeliveredNotifications().catch(() => {})
+  if (isAndroid) {
+    const entries = await getDeliveredNotifications().catch(() => [])
+    const accountAlerts = entries.filter(({ id }) => isCallNotification(id) || isAndroidMessage(id))
+    if (accountAlerts.length) await removeDeliveredNotifications(accountAlerts).catch(() => {})
+  } else await removeAllDeliveredNotifications().catch(() => {})
   postedMessageIds.length = 0
 }

@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
       <div ref="mapEl" class="map" />
       <div v-if="loading" class="map-state">地图加载中...</div>
       <div v-else-if="fatalError" class="map-state error">
-        <span class="material-symbols-outlined">map</span>
+        <AppIcon class="material-symbols-outlined" name="map" />
         <p>{{ fatalError }}</p>
       </div>
       <button v-if="!fatalError" type="button" class="locate-btn" aria-label="定位到当前位置" @click="locateCurrent">
@@ -464,7 +464,7 @@ onBeforeUnmount(() => {
             </strong>
             <small>{{ item.address || '暂无详细地址' }}</small>
           </span>
-          <span v-if="isSelectedPlace(item)" class="material-symbols-outlined selected-mark">check</span>
+          <AppIcon v-if="isSelectedPlace(item)" class="material-symbols-outlined selected-mark" name="check" />
         </button>
         <div v-if="searching" class="search-empty">正在搜索…</div>
         <div v-else-if="!results.length" class="search-empty">
@@ -484,10 +484,10 @@ onBeforeUnmount(() => {
             <strong>{{ item.title || '选择的位置' }}</strong>
             <small>{{ item.address || selected?.address || '暂无详细地址' }}</small>
           </span>
-          <span v-if="isSelectedPlace(item)" class="material-symbols-outlined selected-mark">check</span>
+          <AppIcon v-if="isSelectedPlace(item)" class="material-symbols-outlined selected-mark" name="check" />
         </button>
         <div v-if="!nearbyPlaces.length" class="selected-placeholder">
-          <span class="material-symbols-outlined">place</span>
+          <AppIcon class="material-symbols-outlined" name="place" />
           <div>
             <strong>{{ selected?.name || '点击地图选择位置' }}</strong>
             <p>{{ selected?.address || '也可以搜索地点或发送当前位置' }}</p>

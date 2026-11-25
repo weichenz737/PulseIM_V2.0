@@ -6,7 +6,7 @@ import { fetchNicknameConfig, updateNicknameConfig } from '@/api/nicknameConfig'
 const loading = ref(false)
 const saving = ref(false)
 const form = reactive({
-  userNicknameMaxLength: 20,
+  userNicknameMaxLength: 12,
   communityNicknameMaxLength: 30,
 })
 
@@ -24,8 +24,8 @@ async function load() {
 }
 
 async function save() {
-  if (!Number.isInteger(form.userNicknameMaxLength) || form.userNicknameMaxLength < 1 || form.userNicknameMaxLength > 64) {
-    ElMessage.warning('用户昵称长度须为 1-64 个字符')
+  if (!Number.isInteger(form.userNicknameMaxLength) || form.userNicknameMaxLength < 1 || form.userNicknameMaxLength > 12) {
+    ElMessage.warning('用户昵称长度须为 1-12 个字符')
     return
   }
   if (!Number.isInteger(form.communityNicknameMaxLength) || form.communityNicknameMaxLength < 2 || form.communityNicknameMaxLength > 30) {
@@ -66,11 +66,11 @@ onMounted(load)
           <el-input-number
             v-model="form.userNicknameMaxLength"
             :min="1"
-            :max="64"
+            :max="12"
             :step="1"
             controls-position="right"
           />
-          <div class="form-tip">可配置 1-64 个字符，默认 20 个字符。</div>
+          <div class="form-tip">可配置 1-12 个字符，默认 12 个字符。</div>
         </el-form-item>
         <el-form-item label="圈子昵称字符长度">
           <el-input-number

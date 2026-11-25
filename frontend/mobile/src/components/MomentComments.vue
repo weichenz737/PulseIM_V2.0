@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  showConfirmDialog,
-  showImagePreview,
+import { showConfirmDialog,
   showLoadingToast,
   closeToast,
   showToast,
-  type ActionSheetAction,
-} from 'vant'
+  type ActionSheetAction } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import {
   addMomentComment,
   deleteMomentComment,

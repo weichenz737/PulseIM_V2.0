@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse 添加好友页视觉预览</title>
+  <style>
+    :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; color:#14243a; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#e9f1fa; }
+    .presentation { width:450px; max-width:100%; margin:0 auto; padding:25px 18px 34px; }
+    h1 { margin:0 0 5px; font-size:24px; }
+    .note { margin:0 0 16px; color:#526574; font-size:13px; }
+    .phone { position:relative; width:390px; max-width:100%; height:844px; margin:auto; overflow:hidden; border:1px solid #cbdfee; border-radius:30px; background:#f7faff; box-shadow:0 17px 40px #6483a13b; }
+    .sky { position:absolute; inset:0 0 auto; height:540px; background:linear-gradient(155deg,#d6efff 0%,#eaf7ff 62%,#f7faff 100%); }
+    .status { position:relative; z-index:1; display:flex; justify-content:space-between; height:37px; padding:10px 22px 0; font-size:14px; font-weight:700; }
+    .header { position:relative; z-index:1; display:flex; align-items:center; justify-content:center; height:59px; color:#087ed7; font-size:18px; font-weight:700; }
+    .back { position:absolute; left:20px; font-size:30px; font-weight:400; line-height:1; }
+    .body { position:relative; z-index:1; padding:22px 16px 0; }
+    .search-field { display:flex; align-items:center; gap:12px; height:52px; padding:0 16px; border:1px solid #c8d9e9; border-radius:15px; background:#e7efff; color:#14243a; font-size:15px; }
+    svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+    .search-field svg { color:#526574; }
+    .search-field .clear { width:17px; height:17px; margin-left:auto; color:#738796; }
+    .my-id { display:flex; align-items:center; justify-content:center; gap:5px; margin:13px 0 14px; color:#526574; font-size:12px; }
+    .my-id strong,.my-id svg { color:#087ed7; }
+    .my-id svg { width:16px; height:16px; margin-left:3px; }
+    .search-button { display:grid; place-items:center; height:49px; border-radius:14px; background:linear-gradient(135deg,#00c6ff,#007aff); color:#fff; font-size:15px; font-weight:700; box-shadow:0 7px 16px #007aff27; }
+    .shortcut-heading { margin:25px 2px 11px; color:#526574; font-size:12px; font-weight:700; letter-spacing:.04em; }
+    .shortcuts { display:grid; grid-template-columns:repeat(2,1fr); gap:11px; }
+    .shortcut { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:137px; border:1px solid #cbdfee; border-radius:18px; background:#fff; box-shadow:0 8px 20px #34536f11; }
+    .shortcut .icon { display:grid; place-items:center; width:47px; height:47px; border-radius:15px; background:#e9f4ff; color:#087ed7; }
+    .shortcut.scan .icon { background:#e7f8f3; color:#067e9d; }
+    .shortcut .icon svg { width:26px; height:26px; }
+    .shortcut strong { margin-top:10px; font-size:16px; }
+    .shortcut small { margin-top:3px; color:#738796; font-size:11px; }
+    .result-heading { display:flex; align-items:center; justify-content:space-between; margin:26px 2px 10px; }
+    .result-heading strong { font-size:16px; }
+    .result-heading span { color:#738796; font-size:12px; }
+    .result { padding:14px; border:1.5px solid #78bbef; border-radius:19px; background:linear-gradient(135deg,#fff 0%,#f0f9ff 100%); box-shadow:0 10px 26px #087ed71c; }
+    .result-top { display:flex; align-items:center; gap:12px; }
+    .avatar { display:grid; place-items:center; flex:0 0 57px; width:57px; height:57px; border-radius:17px; background:#d9e7ff; color:#087ed7; font-size:21px; font-weight:700; }
+    .result-text { min-width:0; flex:1; }
+    .result-name { font-size:18px; font-weight:750; }
+    .result-phone { margin-top:3px; color:#526574; font-size:12px; }
+    .found { align-self:flex-start; padding:5px 8px; border-radius:999px; background:#e4f4ff; color:#087ed7; font-size:11px; font-weight:700; }
+    .result-action { display:grid; place-items:center; height:41px; margin-top:14px; border-radius:11px; background:#087ed7; color:#fff; font-size:13px; font-weight:700; }
+    .tip { margin:21px 10px 0; color:#8a9ead; font-size:11px; line-height:1.5; text-align:center; }
+    .home { position:absolute; bottom:9px; left:50%; width:118px; height:4px; border-radius:4px; background:#26323b; transform:translateX(-50%); }
+  </style>
+</head>
+<body>
+  <div class="presentation">
+    <h1>添加好友 · 视觉预览</h1>
+    <p class="note">二维码与扫一扫并列；搜索到的好友放在下方重点展示。示例内容仅用于排版。</p>
+    <div class="phone">
+      <div class="sky"></div>
+      <div class="status"><span>9:41</span><span>▮▮▮　◕　▰</span></div>
+      <div class="header"><span class="back">‹</span>添加好友</div>
+      <div class="body">
+        <div class="search-field"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><span>17719882477</span><svg class="clear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg></div>
+        <div class="my-id">我的 PulseID: <strong>8480581</strong><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></div>
+        <div class="search-button">搜索</div>
+        <div class="shortcut-heading">快捷添加</div>
+        <div class="shortcuts">
+          <div class="shortcut"><div class="icon"><svg viewBox="0 0 24 24"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h2M21 15v2M15 19v2M19 19h2"/></svg></div><strong>我的二维码</strong><small>出示给对方扫一扫</small></div>
+          <div class="shortcut scan"><div class="icon"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 12h10"/></svg></div><strong>扫一扫</strong><small>扫描二维码名片</small></div>
+        </div>
+        <div class="result-heading"><strong>搜索结果</strong><span>找到 1 位好友</span></div>
+        <div class="result"><div class="result-top"><div class="avatar">嘿</div><div class="result-text"><div class="result-name">嘿嘿嘿</div><div class="result-phone">177****2477</div></div><span class="found">可添加</span></div><div class="result-action">查看资料并添加　›</div></div>
+        <div class="tip">搜索手机号或 PulseID，也可以通过二维码添加好友。</div>
+      </div>
+      <div class="home"></div>
+    </div>
+  </div>
+</body>
+</html>

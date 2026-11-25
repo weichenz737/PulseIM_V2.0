@@ -65,23 +65,24 @@ public final class ImProto {
       "ayload\022\r\n\005token\030\001 \001(\t\022\021\n\tdevice_id\030\002 \001(\t" +
       "\022\020\n\010platform\030\003 \001(\t\"C\n\016AuthAckPayload\022\017\n\007" +
       "success\030\001 \001(\010\022\017\n\007user_id\030\002 \001(\003\022\017\n\007messag" +
-      "e\030\003 \001(\t\"\203\002\n\013ChatMessage\022\016\n\006msg_id\030\001 \001(\t\022" +
+      "e\030\003 \001(\t\"\237\002\n\013ChatMessage\022\016\n\006msg_id\030\001 \001(\t\022" +
       "\027\n\017conversation_id\030\002 \001(\003\022\024\n\014from_user_id" +
       "\030\003 \001(\003\022\022\n\nto_user_id\030\004 \001(\003\022#\n\010msg_type\030\005" +
       " \001(\0162\021.pulse.im.MsgType\022\017\n\007content\030\006 \001(\t" +
       "\022\025\n\rclient_msg_id\030\007 \001(\t\022\021\n\tsend_time\030\010 \001" +
       "(\003\022\027\n\017reply_to_msg_id\030\t \001(\t\022\030\n\020mention_u" +
-      "ser_ids\030\n \003(\003\022\016\n\006at_all\030\013 \001(\010\"X\n\rMsgAckP" +
-      "ayload\022\025\n\rclient_msg_id\030\001 \001(\t\022\016\n\006msg_id\030" +
-      "\002 \001(\t\022\017\n\007success\030\003 \001(\010\022\017\n\007message\030\004 \001(\t\"" +
-      "\035\n\013KickPayload\022\016\n\006reason\030\001 \001(\t\"-\n\014ErrorP" +
-      "ayload\022\014\n\004code\030\001 \001(\005\022\017\n\007message\030\002 \001(\t*\216\001" +
-      "\n\003Cmd\022\017\n\013CMD_UNKNOWN\020\000\022\010\n\004AUTH\020\001\022\014\n\010AUTH" +
-      "_ACK\020\002\022\r\n\tHEARTBEAT\020\003\022\021\n\rHEARTBEAT_ACK\020\004" +
-      "\022\014\n\010SEND_MSG\020\005\022\013\n\007MSG_ACK\020\006\022\014\n\010PUSH_MSG\020" +
-      "\007\022\010\n\004KICK\020\010\022\t\n\005ERROR\020\t*4\n\007MsgType\022\010\n\004TEX" +
-      "T\020\000\022\t\n\005IMAGE\020\001\022\010\n\004FILE\020\002\022\n\n\006SYSTEM\020\003B\034\n\017" +
-      "com.pulse.protoB\007ImProtoP\001b\006proto3"
+      "ser_ids\030\n \003(\003\022\016\n\006at_all\030\013 \001(\010\022\032\n\022inline_" +
+      "image_thumb\030\014 \001(\t\"X\n\rMsgAckPayload\022\025\n\rcl" +
+      "ient_msg_id\030\001 \001(\t\022\016\n\006msg_id\030\002 \001(\t\022\017\n\007suc" +
+      "cess\030\003 \001(\010\022\017\n\007message\030\004 \001(\t\"\035\n\013KickPaylo" +
+      "ad\022\016\n\006reason\030\001 \001(\t\"-\n\014ErrorPayload\022\014\n\004co" +
+      "de\030\001 \001(\005\022\017\n\007message\030\002 \001(\t*\216\001\n\003Cmd\022\017\n\013CMD" +
+      "_UNKNOWN\020\000\022\010\n\004AUTH\020\001\022\014\n\010AUTH_ACK\020\002\022\r\n\tHE" +
+      "ARTBEAT\020\003\022\021\n\rHEARTBEAT_ACK\020\004\022\014\n\010SEND_MSG" +
+      "\020\005\022\013\n\007MSG_ACK\020\006\022\014\n\010PUSH_MSG\020\007\022\010\n\004KICK\020\010\022" +
+      "\t\n\005ERROR\020\t*4\n\007MsgType\022\010\n\004TEXT\020\000\022\t\n\005IMAGE" +
+      "\020\001\022\010\n\004FILE\020\002\022\n\n\006SYSTEM\020\003B\034\n\017com.pulse.pr" +
+      "otoB\007ImProtoP\001b\006proto3"
     };
     descriptor = com.google.protobuf.Descriptors.FileDescriptor
       .internalBuildGeneratedFileFrom(descriptorData,
@@ -110,7 +111,7 @@ public final class ImProto {
     internal_static_pulse_im_ChatMessage_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessageV3.FieldAccessorTable(
         internal_static_pulse_im_ChatMessage_descriptor,
-        new java.lang.String[] { "MsgId", "ConversationId", "FromUserId", "ToUserId", "MsgType", "Content", "ClientMsgId", "SendTime", "ReplyToMsgId", "MentionUserIds", "AtAll", });
+        new java.lang.String[] { "MsgId", "ConversationId", "FromUserId", "ToUserId", "MsgType", "Content", "ClientMsgId", "SendTime", "ReplyToMsgId", "MentionUserIds", "AtAll", "InlineImageThumb", });
     internal_static_pulse_im_MsgAckPayload_descriptor =
       getDescriptor().getMessageTypes().get(4);
     internal_static_pulse_im_MsgAckPayload_fieldAccessorTable = new

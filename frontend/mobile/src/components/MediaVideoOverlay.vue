@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreviewBackBar from '@/components/PreviewBackBar.vue'
 import { ref, watch } from 'vue'
 import {
   mediaVideoPreviewState,
@@ -6,6 +7,7 @@ import {
   bindMediaVideoEl,
   waitForMediaVideoRendition,
   retryMediaVideoFromCache,
+  cacheViewedMediaVideo,
 } from '@/composables/useMediaVideoPreview'
 import { openMediaActions } from '@/composables/useMediaActions'
 
@@ -60,6 +62,7 @@ async function onVideoError() {
 
 function onVideoReady() {
   videoReady.value = true
+  cacheViewedMediaVideo()
 }
 
 watch(
@@ -129,9 +132,7 @@ function onClose(e?: Event) {
     >
       <div class="mvp-mask" @click.stop.prevent="onClose" />
 
-      <div class="mvp-chrome">
-        <button type="button" class="mvp-close" @click.stop.prevent="onClose">关闭</button>
-      </div>
+      <PreviewBackBar title="视频预览" @back="onClose" />
 
       <div class="mvp-stage">
         <div v-if="mediaVideoPreviewState.loading" class="mvp-loading">加载中…</div>
@@ -142,7 +143,6 @@ function onClose(e?: Event) {
           class="mvp-video"
           :class="{ ready: videoReady }"
           :src="mediaVideoPreviewState.src"
-          crossorigin="use-credentials"
           controls
           playsinline
           webkit-playsinline
@@ -184,36 +184,6 @@ function onClose(e?: Event) {
   inset: 0;
   z-index: 0;
   background: #000;
-}
-
-.mvp-chrome {
-  position: relative;
-  z-index: 3;
-  flex: 0 0 auto;
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  padding: calc(var(--pulse-safe-top, 0px) + 8px) 12px 8px;
-  background: rgba(0, 0, 0, 0.72);
-}
-
-.mvp-close {
-  min-width: 64px;
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-
-.mvp-close:active {
-  background: rgba(255, 255, 255, 0.3);
 }
 
 .mvp-stage {

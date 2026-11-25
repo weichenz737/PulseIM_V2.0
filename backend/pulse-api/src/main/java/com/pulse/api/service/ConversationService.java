@@ -9,6 +9,7 @@ import com.pulse.api.entity.ImMessage;
 import com.pulse.api.entity.ImUserBlock;
 import com.pulse.api.entity.SysUser;
 import com.pulse.api.event.GroupMemberJoinedEvent;
+import com.pulse.api.util.ConversationNames;
 import com.pulse.api.mapper.ImConversationMapper;
 import com.pulse.api.mapper.ImConversationMemberMapper;
 import com.pulse.api.mapper.ImFriendMapper;
@@ -63,6 +64,7 @@ public class ConversationService {
     private final DisplayNameService displayNameService;
     private final StringRedisTemplate redis;
     private final ApplicationEventPublisher eventPublisher;
+    private final GroupAvatarService groupAvatarService;
 
     public List<ConversationVO> listMine(Long userId, String filter) {
         // Keep conversations consistent with contacts: newly created accounts
@@ -70,9 +72,20 @@ public class ConversationService {
         defaultFriendService.ensureForUser(userId);
         fileTransferAssistantService.ensureForUser(userId);
         // 若首页无会话但有好友，自动补齐私聊会话，保证对话出现在首页
-        ensurePrivateConversationsForFriends(userId);
+        if (!"group".equalsIgnoreCase(filter) && !"群组".equals(filter)) {
+            ensurePrivateConversationsForFriends(userId);
+        }
 
-        List<ConversationVO> list = conversationMapper.listByUserId(userId);
+        return decorateMine(userId, conversationMapper.listByUserId(userId), filter);
+    }
+
+    /** Incremental clients must never create or scan every historical conversation. */
+    public List<ConversationVO> listLocalSync(Long userId, List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return decorateMine(userId, conversationMapper.listSubset(userId, ids), "all");
+    }
+
+    private List<ConversationVO> decorateMine(Long userId, List<ConversationVO> list, String filter) {
         list = dedupePrivateConversations(userId, list);
         boolean groupContacts = "group".equalsIgnoreCase(filter) || "群组".equals(filter);
         if (!groupContacts) {
@@ -545,7 +558,8 @@ public class ConversationService {
         }
         if (groupNickname != null) {
             String value = groupNickname.trim();
-            member.setGroupNickname(value.substring(0, Math.min(value.length(), 64)));
+            if (!value.isEmpty()) ConversationNames.requireName(value, "群昵称");
+            member.setGroupNickname(value);
         }
         if (groupRemark != null) {
             String value = groupRemark.trim();
@@ -797,9 +811,6 @@ public class ConversationService {
 
     @Transactional
     public ConversationVO createGroup(Long ownerId, String title, List<Long> memberIds) {
-        if (!StringUtils.hasText(title)) {
-            throw new BizException("请输入群名称");
-        }
         if (memberIds == null || memberIds.isEmpty()) {
             throw new BizException("请至少选择一位好友");
         }
@@ -816,7 +827,10 @@ public class ConversationService {
 
         ImConversation c = new ImConversation();
         c.setType(2);
-        c.setTitle(title.trim());
+        String groupTitle = StringUtils.hasText(title)
+                ? ConversationNames.requireName(title, "群名称")
+                : ConversationNames.defaultGroupName("新建群聊");
+        c.setTitle(groupTitle);
         c.setGroupPulseId(newGroupPulseId());
         c.setOwnerId(ownerId);
         c.setNotice("欢迎加入本群。请文明交流，遵守群规。");
@@ -832,7 +846,17 @@ public class ConversationService {
         conversationMapper.insert(c);
 
         SysUser owner = userMapper.selectById(ownerId);
+        List<Long> foundingMembers = new ArrayList<>();
         for (Long uid : ids) {
+            SysUser u = uid.equals(ownerId) ? owner : userMapper.selectById(uid);
+            if (u == null) throw new BizException("选择的用户不存在");
+            if (!uid.equals(ownerId) && Boolean.TRUE.equals(u.getGroupInviteVerify())) {
+                ImGroupJoinRequest request = createOrRefreshJoinRequest(
+                        c.getId(), uid, ownerId, null, "invite_confirm", "invitee");
+                groupMemberEventService.record(c, u, owner, "apply", "invite_confirm", null,
+                        "邀请入群，等待对方确认", request.getId());
+                continue;
+            }
             ImConversationMember m = new ImConversationMember();
             m.setConversationId(c.getId());
             m.setUserId(uid);
@@ -844,25 +868,19 @@ public class ConversationService {
             m.setJoinSource(uid.equals(ownerId) ? "create" : "create_invite");
             m.setJoinedAt(OffsetDateTime.now());
             memberMapper.insert(m);
-            SysUser u = uid.equals(ownerId) ? owner : userMapper.selectById(uid);
-            if (u != null) {
-                groupMemberEventService.record(
-                        c, u, owner,
-                        "join",
-                        m.getJoinSource(),
-                        null,
-                        uid.equals(ownerId) ? "创建群聊" : "建群时加入",
-                        null
-                );
-            }
+            foundingMembers.add(uid);
+            groupMemberEventService.record(c, u, owner, "join", m.getJoinSource(), null,
+                    uid.equals(ownerId) ? "创建群聊" : "建群时加入", null);
         }
 
+        c.setAvatarUrl(groupAvatarService.generate(c.getId(), foundingMembers));
         postGroupSystemTip(ownerId, c.getId(), "群聊已创建，可以开始聊天了！");
 
         ConversationVO vo = new ConversationVO();
         vo.setId(c.getId());
         vo.setType(2);
         vo.setTitle(c.getTitle());
+        vo.setAvatarUrl(c.getAvatarUrl());
         vo.setLastMsgPreview(c.getLastMsgPreview());
         vo.setLastMsgTime(c.getLastMsgTime());
         vo.setUnreadCount(0);
@@ -1149,7 +1167,7 @@ public class ConversationService {
         }
         ImConversation c = requireGroup(conversationId);
         assertOwnerOrAdmin(userId, c);
-        String next = title.trim();
+        String next = ConversationNames.requireName(title, "群名称");
         c.setTitle(next);
         c.setUpdatedAt(OffsetDateTime.now());
         conversationMapper.updateById(c);
@@ -1181,8 +1199,18 @@ public class ConversationService {
 
     @Transactional
     public void updateGroupAvatar(Long userId, Long conversationId, String avatarUrl) {
+        updateGroupAvatar(userId, conversationId, avatarUrl, false);
+    }
+
+    @Transactional
+    public void updateGroupAvatar(Long userId, Long conversationId, String avatarUrl, boolean initial) {
         ImConversation c = requireGroup(conversationId);
         assertOwnerOrAdmin(userId, c);
+        // Initialization is owner-only, idempotent, and cannot replace a later/manual avatar.
+        if (initial) {
+            assertOwner(userId, c);
+            if (StringUtils.hasText(c.getAvatarUrl())) return;
+        }
         if (!StringUtils.hasText(avatarUrl)) {
             throw new BizException("头像不能为空");
         }
@@ -1197,7 +1225,7 @@ public class ConversationService {
         c.setAvatarUrl(url);
         c.setUpdatedAt(OffsetDateTime.now());
         conversationMapper.updateById(c);
-        postGroupSystemTip(userId, conversationId, "已更新群头像");
+        if (!initial) postGroupSystemTip(userId, conversationId, "已更新群头像");
     }
 
     @Transactional

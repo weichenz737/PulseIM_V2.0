@@ -59,6 +59,9 @@ const pageTitle = computed(() => {
   if (route.name === 'UserBlocks') return '用户黑名单'
   if (route.name === 'UserFavorites') return '用户收藏'
   if (route.name === 'UserBalanceRecords') return '用户余额记录'
+  if (route.name === 'WalletWithdrawals') return '提现申请'
+  if (route.name === 'WalletRechargeMethods') return '平台收款方式'
+  if (route.name === 'WalletRecharges') return '充值审核'
   if (route.name === 'UserFriendDeleteLogs') return '删友记录'
   if (route.name === 'UserPhoneChangeLogs') return '手机号修改记录'
   if (route.name === 'UserDeletionLogs') return '用户注销记录'
@@ -342,6 +345,21 @@ function refreshCurrentPage() {
           <el-menu-item v-if="can('user_balance_records')" index="/user-balance-records">
             <el-icon><Tickets /></el-icon>
             <span>用户余额记录</span>
+          </el-menu-item>
+          <el-menu-item v-if="can('user_balance_records')" index="/wallet-withdrawals">
+            <el-icon><Tickets /></el-icon>
+            <span>提现申请</span>
+          </el-menu-item>
+        </el-sub-menu>
+        <el-sub-menu v-if="can('wallet_recharge_methods') || can('wallet_recharge_review')" index="wallet-mgmt">
+          <template #title><el-icon><Tickets /></el-icon><span>钱包管理</span></template>
+          <el-menu-item v-if="can('wallet_recharge_methods')" index="/wallet-recharge-methods">
+            <el-icon><Tickets /></el-icon>
+            <span>平台收款方式</span>
+          </el-menu-item>
+          <el-menu-item v-if="can('wallet_recharge_review')" index="/wallet-recharges">
+            <el-icon><Tickets /></el-icon>
+            <span>充值审核</span>
           </el-menu-item>
         </el-sub-menu>
         <el-sub-menu v-if="showGroupMgmt" index="group-mgmt">

@@ -22,12 +22,23 @@ import { useUserStore } from '@/stores/user'
 import { useFriendRequestStore } from '@/stores/friendRequest'
 import { smartBack } from '@/utils/navBack'
 import { friendTagStyle } from '@/utils/friendTagColor'
-import { fileDownloadUrl } from '@/api/file'
+import { defaultAvatarUrl } from '@/utils/registrationAvatars'
+import { showImagePreview } from '@/utils/imagePreview'
+import { fileDownloadUrl, resolveAvatarUrl } from '@/api/file'
 import { cacheChatFile, getStableChatFileUrl } from '@/utils/fileCache'
 import { useVoiceCallStore } from '@/stores/voiceCall'
 import { unlockCallRingtoneAudio, prepareCallRingtoneForMic } from '@/utils/callRingtone'
 import ShareContactCard from '@/components/ShareContactCard.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
+
+async function previewFriendAvatar() {
+  const current = profile.value
+  if (!current) return
+  const source = current.fileTransferAssistant
+    ? new URL('pulse-flow-logo.png', window.location.origin + '/').href
+    : resolveAvatarUrl(current.avatarUrl) || await defaultAvatarUrl(current.userId)
+  showImagePreview({ images: [source], showIndex: false })
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -87,28 +98,15 @@ const isDefaultFriend = computed(() => profile.value?.friendAddSource === 'defau
 const genderLabel = computed(() => formatGender(profile.value?.gender))
 const birthdayLabel = computed(() => formatBirthday(profile.value?.birthday))
 
-const friendSourceText = computed(() => {
-  if (!isFriend.value || !profile.value) return ''
-  const since = formatFriendSince(profile.value.friendSince)
-  if (!since) return ''
-  const source = (profile.value.friendAddSource || '').toLowerCase()
-  if (source === 'default_friend') {
-    return `于${since}由系统添加为好友`
-  }
-  if (source === 'admin') {
-    return `于${since}由管理员添加为好友`
-  }
-  const sourceLabel = friendSourceLabel(profile.value.friendAddSource)
-  const me = String(userStore.userId || '')
-  const initiator = String(profile.value.friendAddInitiatorId || '')
-  const peerPronoun = peerPronounOf(profile.value.gender)
-  if (initiator && me && initiator === me) {
-    return `我于${since}通过${sourceLabel}添加${peerPronoun}`
-  }
-  if (initiator) {
-    return `${peerPronoun}于${since}通过${sourceLabel}添加我`
-  }
-  return `于${since}成为好友（通过${sourceLabel}）`
+const profileSourceText = computed(() => {
+  if (isFriend.value) return profile.value?.friendAddSource ? `通过${friendSourceLabel(profile.value.friendAddSource)}添加` : ''
+  const source = String(route.query.source || '').toLowerCase()
+  if (source === 'phone') return '通过手机号搜索'
+  if (source === 'group') return '来自群聊'
+  if (source === 'pulse_id' || source === 'id') return '通过 PulseID 搜索'
+  if (source === 'qrcode' || source === 'qr') return '通过二维码添加'
+  if (source === 'card') return '通过名片添加'
+  return profile.value?.friendAddSource ? `通过${friendSourceLabel(profile.value.friendAddSource)}认识` : ''
 })
 
 function friendSourceLabel(source?: string): string {
@@ -137,12 +135,6 @@ function friendSourceLabel(source?: string): string {
   }
 }
 
-function peerPronounOf(gender?: string): string {
-  const g = (gender || '').toLowerCase()
-  if (g === 'female' || g === '女' || g === 'f') return '她'
-  return '他'
-}
-
 function formatGender(gender?: string): string {
   const value = (gender || '').trim()
   const normalized = value.toLowerCase()
@@ -159,18 +151,6 @@ function formatBirthday(birthday?: string): string {
   const [year, month, day] = parts
   if (!year || !month || !day) return value
   return `${year}年${Number(month)}月${Number(day)}日`
-}
-
-function formatFriendSince(iso?: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const y = d.getFullYear()
-  const m = d.getMonth() + 1
-  const day = d.getDate()
-  const h = d.getHours()
-  const min = d.getMinutes()
-  return `${y}年${m}月${day}日${h}时${String(min).padStart(2, '0')}分`
 }
 
 /** 资料页朋友圈预览缩略图（最多 3 张，避免挤） */
@@ -394,88 +374,6 @@ async function onToggleRejectHisMoments(checked: boolean) {
   }
 }
 
-async function openSharedFiles() {
-  if (!profile.value) return
-  if (isSelf.value) {
-    showToast('没有与自己的共享文件')
-    return
-  }
-  if (isBlocked.value) {
-    showToast('已拉黑对方，无法查看')
-    return
-  }
-  if (isBlockedByPeer.value) {
-    showToast('你已被对方拉黑')
-    return
-  }
-  if (!isFriend.value) {
-    showToast('对方不是你好友')
-    return
-  }
-  showLoadingToast({ message: '加载中...', forbidClick: true })
-  try {
-    const conv = await openPrivateConversation(userId.value)
-    closeToast()
-    router.push({
-      path: `/chat/${conv.id}/search`,
-      query: {
-        title: conv.name || displayName.value,
-        peerUserId: conv.peerUserId || userId.value,
-        avatar: conv.avatar || profile.value.avatarUrl || '',
-        avatarName: profile.value.nickname || '',
-        type: 'personal',
-        tag: profile.value?.tag || conv.tag || '',
-        filter: 'file',
-        scope: 'messages',
-      },
-    })
-  } catch (e) {
-    closeToast()
-    showToast(e instanceof Error ? e.message : '打开失败')
-  }
-}
-
-async function openSharedMedia() {
-  if (!profile.value) return
-  if (isSelf.value) {
-    showToast('没有与自己的共享媒体')
-    return
-  }
-  if (isBlocked.value) {
-    showToast('已拉黑对方，无法查看')
-    return
-  }
-  if (isBlockedByPeer.value) {
-    showToast('你已被对方拉黑')
-    return
-  }
-  if (!isFriend.value) {
-    showToast('对方不是你好友')
-    return
-  }
-  showLoadingToast({ message: '加载中...', forbidClick: true })
-  try {
-    const conv = await openPrivateConversation(userId.value)
-    closeToast()
-    router.push({
-      path: `/chat/${conv.id}/search`,
-      query: {
-        title: conv.name || displayName.value,
-        peerUserId: conv.peerUserId || userId.value,
-        avatar: conv.avatar || profile.value.avatarUrl || '',
-        avatarName: profile.value.nickname || '',
-        type: 'personal',
-        tag: profile.value?.tag || conv.tag || '',
-        filter: 'media',
-        scope: 'messages',
-      },
-    })
-  } catch (e) {
-    closeToast()
-    showToast(e instanceof Error ? e.message : '打开失败')
-  }
-}
-
 async function startChat() {
   if (!profile.value) return
   if (isSelf.value) {
@@ -668,14 +566,6 @@ async function onDeleteFriend() {
   }
 }
 
-function openCommonGroups() {
-  if (isSelf.value) return
-  router.push({
-    path: `/contacts/${userId.value}/common-groups`,
-    query: { name: displayName.value },
-  })
-}
-
 function openPeerMoments() {
   if (isSelf.value) {
     router.push('/moments')
@@ -766,227 +656,107 @@ async function onUnblockUser() {
 </script>
 
 <template>
-  <div class="contact-detail-page">
+  <div class="contact-detail-page" :class="{ 'has-bottom-actions': !isSelf }">
     <header class="pulse-page-nav hero-header">
       <button type="button" class="hero-btn" @click="goBack" aria-label="返回"><IconBack /></button>
+      <h1 class="hero-header-title">个人资料</h1>
       <div v-if="profile" class="hero-header-actions">
         <button type="button" class="hero-btn" aria-label="分享名片" @click="shareVisible = true"><AppIcon name="share"  /></button>
-        <button type="button" class="hero-btn" aria-label="更多" @click="openMore"><IconMore /></button>
       </div>
+      <span v-else class="hero-header-placeholder" />
     </header>
     <div v-if="loading" class="loading-state">加载中...</div>
 
     <template v-else-if="profile">
       <section class="hero-section">
-        <div
-          class="hero-bg"
-        />
-        <div class="hero-gradient" />
-
         <div class="hero-info">
-          <UserAvatar
-            :src="profile.avatarUrl"
-            :user-id="profile.userId"
-            :name="displayName"
-            :initial-name="profile.nickname"
-            :size="76"
-            class="hero-avatar"
-          />
-          <div class="profile-name-row">
-            <h1 class="profile-name">{{ displayName }}</h1>
-            <span
-              v-if="profile?.tag && !profile?.fileTransferAssistant"
-              class="profile-tag"
-              :style="friendTagStyle(profile.userId)"
-            >{{ profile.tag }}</span>
-          </div>
-          <div class="profile-meta">
-            <span v-if="showPulseId" class="meta-primary">PulseID: {{ profile.pulseId || profile.userId }}</span>
-            <button v-if="showPulseId" type="button" class="meta-copy" aria-label="复制 PulseID" @click.stop="copyPulseId">
-              <AppIcon name="content_copy"  />
+          <div class="hero-identity">
+            <button type="button" class="profile-avatar-button" aria-label="查看好友头像" @click="previewFriendAvatar">
+            <UserAvatar
+              :src="profile.avatarUrl"
+              :user-id="profile.userId"
+              :name="displayName"
+              :initial-name="profile.nickname"
+              :size="68"
+              class="hero-avatar"
+            />
             </button>
-            <span v-if="showPulseId" class="meta-dot" />
-            <span v-if="isSelf">我的资料</span>
-            <span v-else-if="isFriend">好友</span>
-            <span v-else-if="isPendingSent">待对方同意</span>
-            <span v-else-if="isPendingReceived">待你处理</span>
-            <span v-else>用户</span>
+            <div class="hero-identity-text">
+              <div class="profile-name-row">
+                <h1 class="profile-name">{{ displayName }}</h1>
+                <span
+                  v-if="profile?.tag && !profile?.fileTransferAssistant"
+                  class="profile-tag"
+                  :style="friendTagStyle(profile.userId)"
+                >{{ profile.tag }}</span>
+              </div>
+              <div v-if="showPulseId" class="profile-meta">
+                <span class="meta-primary">PulseID: {{ profile.pulseId || profile.userId }}</span>
+                <button type="button" class="meta-copy" aria-label="复制 PulseID" @click.stop="copyPulseId">
+                  <AppIcon name="content_copy" />
+                </button>
+              </div>
+            </div>
           </div>
-          <div
-            v-if="hasRemark && profile.nickname && !isDefaultFriend"
-            class="profile-nickname"
-          >
-            昵称：{{ profile.nickname }}
-          </div>
+          <div v-if="profile.region || profile.signature || (hasRemark && profile.nickname && !isDefaultFriend)" class="hero-rule" />
+          <div v-if="hasRemark && profile.nickname && !isDefaultFriend" class="profile-nickname">昵称：{{ profile.nickname }}</div>
           <div v-if="profile.region" class="profile-region">{{ profile.region }}</div>
-          <div v-if="profile.gender || profile.birthday" class="profile-personal-meta">
-            <span v-if="profile.gender">性别：{{ genderLabel }}</span>
-            <span v-if="profile.birthday">生日：{{ birthdayLabel }}</span>
-          </div>
-          <div v-if="profile.signature" class="profile-signature">{{ profile.signature }}</div>
+          <div v-if="profile.signature" class="profile-signature">签名：{{ profile.signature }}</div>
         </div>
       </section>
 
       <section class="content-section">
-        <div class="action-grid">
-          <button
-            v-if="!isSelf && (isFriend || isBlocked || isBlockedByPeer)"
-            type="button"
-            class="action-card primary"
-            @click="startChat"
-          >
-            <span class="material-symbols-outlined filled">chat</span>
-            <span class="action-label">发消息</span>
+        <div class="detail-card">
+          <button v-if="canManageFriendSettings" type="button" class="detail-heading detail-heading-button" @click="openMore">
+            <span>朋友资料</span><AppIcon name="chevronRight" />
           </button>
-          <button
-            v-if="!isSelf && friendStatus === 'none'"
-            type="button"
-            class="action-card"
-            @click="openAddDialog"
-          >
-            <AppIcon name="person_add"  />
-            <span class="action-label">加好友</span>
-          </button>
-          <button
-            v-else-if="!isSelf && isPendingSent"
-            type="button"
-            class="action-card"
-            @click="openAddDialog"
-          >
-            <AppIcon name="person_add"  />
-            <span class="action-label">再次申请</span>
-          </button>
-          <button
-            v-else-if="!isSelf && isPendingReceived"
-            type="button"
-            class="action-card"
-            @click="onAcceptIncoming"
-          >
-            <span class="material-symbols-outlined">how_to_reg</span>
-            <span class="action-label">通过申请</span>
-          </button>
-          <button
-            type="button"
-            class="action-card"
-            @touchstart.passive="
-              unlockCallRingtoneAudio()
-            "
-            @click="startVoiceCall"
-          >
-            <AppIcon name="call"  />
-            <span class="action-label">语音通话</span>
-          </button>
-          <button
-            type="button"
-            class="action-card"
-            @touchstart.passive="
-              unlockCallRingtoneAudio()
-            "
-            @click="startVideoCall"
-          >
-            <AppIcon name="videocam"  />
-            <span class="action-label">视频通话</span>
-          </button>
+          <div v-else class="detail-heading"><span>个人资料</span></div>
+          <div v-if="hasRemark && canManageFriendSettings" class="detail-row"><span class="detail-key">备注</span><span>{{ displayName }}</span></div>
+          <div v-if="profile.phone && !isFriend" class="detail-row"><span class="detail-key">电话</span><span>{{ profile.phone }}</span></div>
+          <div v-if="profileSourceText" class="detail-row"><span class="detail-key">来源</span><span>{{ profileSourceText }}</span></div>
+          <div v-if="profile.region && !isFriend" class="detail-row"><span class="detail-key">地区</span><span>{{ profile.region }}</span></div>
+          <div v-if="profile.gender" class="detail-row"><span class="detail-key">性别</span><span>{{ genderLabel }}</span></div>
+          <div v-if="profile.birthday" class="detail-row"><span class="detail-key">生日</span><span>{{ birthdayLabel }}</span></div>
+          <div v-if="isFriend && commonGroupCount > 0" class="detail-row"><span class="detail-key">共同群聊</span><span>{{ commonGroupCount }} 个</span></div>
+          <p v-if="!hasRemark && !profile.phone && !profileSourceText && !profile.region && !profile.gender && !profile.birthday && commonGroupCount === 0" class="detail-empty">暂无更多资料</p>
         </div>
 
         <div class="info-list">
-          <div v-if="friendSourceText" class="info-card glass-card source-card">
-            <div class="info-left">
-              <div class="info-icon blue">
-                <svg class="source-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M10.59 13.41a2 2 0 0 0 2.82 0l3.18-3.18a2 2 0 0 0-2.82-2.82l-1.06 1.06" />
-                  <path d="M13.41 10.59a2 2 0 0 0-2.82 0l-3.18 3.18a2 2 0 0 0 2.82 2.82l1.06-1.06" />
-                </svg>
-              </div>
-              <div>
-                <p class="info-title">好友来源</p>
-                <p class="info-sub source-text">{{ friendSourceText }}</p>
-              </div>
-            </div>
-          </div>
-
           <div
-            v-if="!isBlocked || isSelf"
-            class="info-card glass-card moments-card"
+            v-if="isSelf || (isFriend && !isBlocked)"
+            class="info-card moments-card"
+            role="button"
+            tabindex="0"
             @click="openPeerMoments"
+            @keydown.enter.prevent="openPeerMoments"
           >
             <div class="moments-row">
-              <div class="moments-text">
-                <p class="info-title">朋友圈</p>
-                <p class="info-sub">
-                  {{
-                    peerMoments.length > 0
-                      ? `${peerMoments.length} 条动态`
-                      : isSelf
-                        ? '查看我的朋友圈'
-                        : '暂无可见动态'
-                  }}
-                </p>
+              <p class="info-title">朋友圈</p>
+              <div v-if="momentPreviewThumbs.length" class="moments-preview">
+                <div
+                  v-for="(thumb, idx) in momentPreviewThumbs"
+                  :key="idx"
+                  class="moments-thumb"
+                >
+                  <video
+                    v-if="isVideoUrl(thumb)"
+                    :src="thumb"
+                    muted
+                    playsinline
+                    preload="metadata"
+                    @loadedmetadata="seekVideoThumb"
+                  />
+                  <img v-else :src="thumb" alt="" />
+                </div>
               </div>
+              <span v-else class="moments-count">{{ peerMoments.length > 0 ? `${peerMoments.length} 条动态` : '暂无可见动态' }}</span>
               <AppIcon name="chevron_right" class="info-arrow" />
             </div>
-            <div v-if="momentPreviewThumbs.length" class="moments-preview">
-              <div
-                v-for="(thumb, idx) in momentPreviewThumbs"
-                :key="idx"
-                class="moments-thumb"
-              >
-                <video
-                  v-if="isVideoUrl(thumb)"
-                  :src="thumb"
-                  muted
-                  playsinline
-                  preload="metadata"
-                  @loadedmetadata="seekVideoThumb"
-                />
-                <img v-else :src="thumb" alt="" />
-              </div>
-            </div>
           </div>
 
-          <div class="info-card glass-card" @click="openSharedMedia">
-            <div class="info-left">
-              <div class="info-icon purple">
-                <AppIcon name="photo_library"  />
-              </div>
-              <div>
-                <p class="info-title">共享图片与视频</p>
-                <p class="info-sub">查看聊天记录中的图片和视频</p>
-              </div>
-            </div>
-            <AppIcon name="chevron_right" class="info-arrow" />
-          </div>
-
-          <div class="info-card glass-card" @click="openSharedFiles">
-            <div class="info-left">
-              <div class="info-icon green">
-                <span class="material-symbols-outlined">folder_shared</span>
-              </div>
-              <div>
-                <p class="info-title">共享文件</p>
-                <p class="info-sub">查看聊天记录中的文件</p>
-              </div>
-            </div>
-            <AppIcon name="chevron_right" class="info-arrow" />
-          </div>
-
-          <div class="info-card glass-card" @click="openCommonGroups">
-            <div class="info-left">
-              <div class="info-icon blue">
-                <AppIcon name="group"  />
-              </div>
-              <div>
-                <p class="info-title">共同群聊</p>
-                <p class="info-sub">
-                  {{ commonGroupCount > 0 ? `${commonGroupCount} 个共同群聊` : '查看共同所在的群聊' }}
-                </p>
-              </div>
-            </div>
-            <AppIcon name="chevron_right" class="info-arrow" />
-          </div>
         </div>
 
-        <div v-if="!isSelf && (isFriend || isBlocked || isBlockedByPeer)" class="danger-zone">
+        <div v-if="!isSelf && (isBlocked || ((isFriend || isBlockedByPeer) && !isDefaultFriend))" class="danger-zone">
           <button
             v-if="isBlocked"
             type="button"
@@ -994,7 +764,7 @@ async function onUnblockUser() {
             @click="onUnblockUser"
           >
             <span>移出黑名单</span>
-            <span class="material-symbols-outlined">person_off</span>
+            <AppIcon class="material-symbols-outlined" name="person_off" />
           </button>
           <button
             v-else-if="(isFriend || isBlockedByPeer) && !isDefaultFriend"
@@ -1003,7 +773,7 @@ async function onUnblockUser() {
             @click="onBlockUser"
           >
             <span>加入黑名单</span>
-            <span class="material-symbols-outlined">block</span>
+            <AppIcon class="material-symbols-outlined" name="block" />
           </button>
           <button
             v-if="(isFriend || isBlockedByPeer) && !isDefaultFriend"
@@ -1016,6 +786,25 @@ async function onUnblockUser() {
           </button>
         </div>
       </section>
+      <div v-if="!isSelf" class="bottom-actions">
+        <button v-if="isFriend || isBlocked || isBlockedByPeer" type="button" class="bottom-action primary" @click="startChat">
+          <AppIcon class="material-symbols-outlined filled" name="chat" /><span>发消息</span>
+        </button>
+        <button v-else-if="isPendingReceived" type="button" class="bottom-action primary" @click="onAcceptIncoming">
+          <AppIcon class="material-symbols-outlined" name="how_to_reg" /><span>通过申请</span>
+        </button>
+        <button v-else type="button" class="bottom-action primary" @click="openAddDialog">
+          <AppIcon name="person_add" /><span>{{ isPendingSent ? '再次申请' : '添加好友' }}</span>
+        </button>
+        <template v-if="isFriend && !profile.fileTransferAssistant">
+          <button type="button" class="bottom-action secondary" @touchstart.passive="unlockCallRingtoneAudio()" @click="startVoiceCall">
+            <AppIcon name="call" /><span>语音通话</span>
+          </button>
+          <button type="button" class="bottom-action secondary" @touchstart.passive="unlockCallRingtoneAudio()" @click="startVideoCall">
+            <AppIcon name="videocam" /><span>视频通话</span>
+          </button>
+        </template>
+      </div>
     </template>
 
     <div v-if="addVisible" class="dialog-mask" @click.self="closeAddDialog">
@@ -1127,6 +916,7 @@ async function onUnblockUser() {
 </template>
 
 <style scoped>
+.profile-avatar-button { display: block; flex: none; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .contact-detail-page {
   min-height: 100vh;
   background: var(--pulse-page-bg, var(--pulse-bg));
@@ -1750,5 +1540,323 @@ async function onUnblockUser() {
 
 .pulse-switch.on .pulse-switch-knob {
   transform: translateX(18px);
+}
+
+/* Profile layout follows the light cards and blue controls used on “我的”. */
+.contact-detail-page {
+  min-height: 100%;
+  padding-bottom: 32px;
+  background: var(--pulse-page-bg);
+}
+
+.contact-detail-page.has-bottom-actions {
+  padding-bottom: 118px;
+}
+
+.hero-header {
+  position: relative;
+  min-height: calc(var(--pulse-header-pad-top) + 56px);
+  padding: var(--pulse-header-pad-top) 16px 12px;
+  background: linear-gradient(155deg, #d6efff, #eaf7ff);
+}
+
+.hero-header-title {
+  margin: 0;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--pulse-text);
+  font-size: var(--pulse-font-title);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hero-header-placeholder {
+  width: 40px;
+}
+
+.hero-btn {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.hero-section {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  padding: 16px 16px 0;
+  background: linear-gradient(#eaf7ff, var(--pulse-page-bg));
+}
+
+.hero-info {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  padding: 20px;
+  border: 1px solid var(--pulse-border);
+  border-radius: 20px;
+  background: var(--pulse-surface-container);
+  box-shadow: 0 8px 24px rgba(39, 72, 102, 0.1);
+}
+
+.hero-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.hero-identity-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.hero-avatar {
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  margin: 0;
+  border: 1px solid var(--pulse-border);
+  border-radius: 22px;
+  box-shadow: none;
+}
+
+.hero-avatar.initials {
+  font-size: 26px;
+}
+
+.profile-name-row {
+  margin: 0 0 5px;
+}
+
+.profile-name {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--pulse-text);
+  font-size: calc(23px * var(--pulse-font-scale, 1));
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-meta {
+  gap: 5px;
+  color: var(--pulse-text-secondary);
+  font-size: var(--pulse-font-small);
+  opacity: 1;
+}
+
+.meta-primary {
+  overflow: hidden;
+  color: var(--pulse-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-copy {
+  flex: 0 0 24px;
+  background: transparent;
+}
+
+.hero-rule {
+  height: 1px;
+  margin: 18px 0 12px;
+  background: var(--pulse-divider);
+}
+
+.profile-nickname,
+.profile-region,
+.profile-signature {
+  margin: 5px 0 0;
+  color: var(--pulse-text-secondary);
+  font-size: var(--pulse-font-small);
+  line-height: 1.45;
+  opacity: 1;
+}
+
+.content-section {
+  padding: 12px 16px 0;
+}
+
+.detail-card,
+.moments-card,
+.danger-zone {
+  border: 1px solid var(--pulse-border);
+  border-radius: 20px;
+  background: var(--pulse-surface-container);
+  box-shadow: 0 8px 24px rgba(39, 72, 102, 0.08);
+}
+
+.detail-card {
+  padding: 18px 19px;
+}
+
+.detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pulse-text);
+  font: inherit;
+  font-size: var(--pulse-font-title);
+  font-weight: 700;
+  text-align: left;
+}
+
+.detail-heading-button {
+  cursor: pointer;
+}
+
+.detail-heading .material-symbols-outlined {
+  color: var(--pulse-outline);
+  font-size: 18px;
+}
+
+.detail-row {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  width: 100%;
+  margin-top: 7px;
+  color: var(--pulse-text);
+  font-size: var(--pulse-font-small);
+  line-height: 1.55;
+}
+
+.detail-key {
+  flex: 0 0 58px;
+  color: var(--pulse-outline);
+}
+
+.detail-empty,
+.moments-count {
+  margin: 0;
+  color: var(--pulse-outline);
+  font-size: var(--pulse-font-small);
+}
+
+.info-list {
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+
+.moments-card {
+  display: block;
+  padding: 14px 17px 14px 19px;
+  cursor: pointer;
+}
+
+.moments-row {
+  min-height: 51px;
+}
+
+.moments-row .info-title {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.moments-preview {
+  gap: 5px;
+  margin-left: auto;
+}
+
+.moments-thumb {
+  width: 51px;
+  height: 51px;
+}
+
+.moments-count {
+  margin-left: auto;
+}
+
+.danger-zone {
+  gap: 0;
+  margin-top: 16px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.danger-item {
+  min-height: 58px;
+  padding: 16px 20px;
+  border-radius: 0;
+  font: inherit;
+  font-size: var(--pulse-font-body);
+  text-align: left;
+}
+
+.danger-item + .danger-item {
+  border-top: 1px solid var(--pulse-divider);
+}
+
+.danger-item:active {
+  background: var(--pulse-pressed);
+}
+
+.danger-item .material-symbols-outlined {
+  color: var(--pulse-outline);
+}
+
+.danger-item.delete .material-symbols-outlined {
+  color: var(--pulse-error);
+}
+
+.bottom-actions {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px max(20px, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--pulse-divider);
+  background: var(--pulse-nav-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.bottom-action {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 5px 3px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  font: inherit;
+  font-size: var(--pulse-font-caption);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bottom-action .material-symbols-outlined {
+  font-size: 21px;
+}
+
+.bottom-action.primary {
+  color: #fff;
+  background: var(--pulse-primary-gradient);
+  box-shadow: 0 6px 14px rgba(0, 122, 255, 0.18);
+}
+
+.bottom-action.secondary {
+  border-color: var(--pulse-border);
+  color: var(--pulse-primary);
+  background: var(--pulse-surface-low);
+}
+
+.bottom-action:active {
+  opacity: 0.8;
 }
 </style>

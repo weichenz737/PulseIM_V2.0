@@ -10,6 +10,7 @@ import { getCachedAccountAvatar, loadCachedAccountAvatar } from '@/stores/avatar
 import { smartBack } from '@/utils/navBack'
 import type { SavedAccount } from '@/stores/accounts'
 import { useRegisterStore } from '@/stores/register'
+import UserAvatar from '@/components/UserAvatar.vue'
 import { refreshSavedAccountBadges } from '@/api/savedAccountBadge'
 
 const router = useRouter()
@@ -70,10 +71,6 @@ function avatarFor(account: SavedAccount) {
   return accountAvatarUrls.value[account.userId]
     || getCachedAccountAvatar(account.userId, source)
     || source
-}
-
-function avatarInitial(account: SavedAccount) {
-  return (account.nickname || '用').slice(0, 1)
 }
 
 function accountIdentifier(account: SavedAccount) {
@@ -188,14 +185,14 @@ async function selectAccount(account: SavedAccount) {
               :alt="`${account.nickname || '账号'}头像`"
               @error="markAvatarBroken(account.userId)"
             />
-            <span v-else>{{ avatarInitial(account) }}</span>
+            <UserAvatar v-else :user-id="account.userId" :name="account.nickname" :size="48" />
           </div>
           <div class="account-info">
             <strong>{{ account.nickname || 'Pulse 用户' }}</strong>
             <span>{{ accountIdentifier(account) }}</span>
           </div>
           <span class="account-state">
-            <span v-if="accountBadgeCount(account)" class="unread-badge">{{ unreadBadge(account) }}</span>
+            <span v-if="accountBadgeCount(account)" class="unread-badge pulse-unread-badge">{{ unreadBadge(account) }}</span>
             <span v-if="account.userId === currentUserId" class="current-badge">当前账号</span>
             <AppIcon name="chevron_right" v-else class="account-arrow" />
           </span>
@@ -381,21 +378,7 @@ async function selectAccount(account: SavedAccount) {
   margin-left: 12px;
 }
 
-.unread-badge {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--pulse-danger, #ef4444);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--pulse-font-caption);
-  font-weight: 600;
-  line-height: calc(18px * var(--pulse-font-scale, 1));
-}
+
 
 .account-arrow {
   flex-shrink: 0;

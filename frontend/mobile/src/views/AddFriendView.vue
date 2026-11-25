@@ -16,6 +16,11 @@ const phone = ref('')
 const searching = ref(false)
 const result = ref<UserSearchResult | null>(null)
 const qrPreviewVisible = ref(false)
+const searchedValue = ref('')
+const resultIdentifier = computed(() => {
+  const value = result.value?.phone || searchedValue.value
+  return /^1\d{10}$/.test(value) ? value.slice(0, 3) + '****' + value.slice(-4) : `PulseID: ${value}`
+})
 
 const myId = computed(() => {
   if (userStore.pulseId && /^\d{7}$/.test(userStore.pulseId)) return userStore.pulseId
@@ -31,6 +36,7 @@ const qrPayload = computed(() =>
 )
 
 async function handleSearch() {
+  if (searching.value) return
   const p = phone.value.trim()
   if (!p) {
     showToast('请输入手机号或 ID')
@@ -44,6 +50,7 @@ async function handleSearch() {
   }
   searching.value = true
   result.value = null
+  searchedValue.value = p
   try {
     result.value = await searchUserByPhone(p)
     if (!result.value) {
@@ -61,7 +68,7 @@ function goBack() {
 }
 
 function openProfile(userId: string) {
-  const q = phone.value.trim()
+  const q = searchedValue.value
   const source = /^\d{7}$/.test(q) ? 'pulse_id' : 'phone'
   router.push({ path: `/contacts/${userId}`, query: { source } })
 }
@@ -79,8 +86,6 @@ async function copyMyId() {
 
 <template>
   <div class="add-friend-page">
-    <div class="bg-glow" />
-
     <header class="pulse-page-nav page-header glass-header">
       <div class="header-left">
         <button type="button" class="icon-btn" @click="goBack" aria-label="返回">
@@ -123,59 +128,55 @@ async function copyMyId() {
         </button>
       </section>
 
-      <section class="qr-section">
-        <div class="qr-card glass-card" @click="qrPreviewVisible = true">
-          <div class="qr-glow" />
-          <div class="qr-content">
+      <h2 class="shortcut-heading">快捷添加</h2>
+      <section class="shortcut-grid" aria-label="快捷添加好友">
+        <button type="button" class="shortcut-card" @click="qrPreviewVisible = true">
             <div class="qr-icon-wrap">
-              <span class="material-symbols-outlined filled">qr_code_2</span>
+              <AppIcon class="material-symbols-outlined filled" name="qr_code_2" />
             </div>
             <div>
-              <h2 class="qr-title">我的二维码</h2>
-              <p class="qr-sub">展示二维码，让对方扫一扫</p>
+              <h3 class="shortcut-title">我的二维码</h3>
+              <p class="shortcut-sub">出示给对方扫一扫</p>
             </div>
-          </div>
-          <AppIcon name="chevron_right" class="qr-arrow" />
-        </div>
-      </section>
-
-      <section class="bento-grid">
-        <div class="scan-card glass-card" @click="router.push('/scan')">
+        </button>
+        <button type="button" class="shortcut-card scan-shortcut" @click="router.push('/scan')">
           <div class="scan-icon-wrap">
             <AppIcon name="center_focus_weak"  />
           </div>
           <div>
-            <h3 class="scan-title">扫一扫</h3>
-            <p class="scan-sub">扫描二维码名片</p>
+            <h3 class="shortcut-title">扫一扫</h3>
+            <p class="shortcut-sub">扫描二维码名片</p>
           </div>
+        </button>
+      </section>
+
+      <section v-if="result" class="result-section" aria-live="polite">
+        <div class="result-heading"><h2>搜索结果</h2><span>找到 1 位用户</span></div>
+        <div class="search-result">
+          <div class="result-top">
+            <UserAvatar :src="result.avatarUrl" :user-id="result.userId" :name="result.nickname" :size="57" class="result-avatar" />
+            <div class="result-info">
+              <div class="result-name">{{ result.nickname }}</div>
+              <div class="result-phone">{{ resultIdentifier }}</div>
+            </div>
+            <span class="result-badge">已找到</span>
+          </div>
+          <button type="button" class="result-action" @click="openProfile(result.userId)">查看资料并添加<AppIcon name="chevronRight" :size="16" /></button>
         </div>
       </section>
 
       <section class="info-section">
         <p class="info-text">
-          你可以通过搜索对方手机号或扫描二维码来添加好友，确保对方也已开启相应的搜索权限。
+          搜索手机号或 PulseID，也可以通过二维码添加好友。
         </p>
       </section>
-
-      <div v-if="result" class="search-result glass-card" @click="openProfile(result.userId)">
-        <UserAvatar
-          :src="result.avatarUrl"
-          :user-id="result.userId"
-          :name="result.nickname"
-          class="result-avatar"
-        />
-        <div class="result-info">
-          <div class="result-name">{{ result.nickname }}</div>
-          <div class="result-phone">{{ result.phone }}</div>
-        </div>
-        <span class="view-label">查看</span>
-      </div>
     </main>
 
     <QrPreviewModal
       :show="qrPreviewVisible"
       :payload="qrPayload"
-      :title="userStore.nickname || '我的二维码'"
+      title="我的二维码"
+      :poster-identity="{ userId: userStore.userId, nickname: userStore.nickname, pulseId: myId, avatar: userStore.avatar }"
       :filename="`pulse-${myId}.png`"
       @close="qrPreviewVisible = false"
     />
@@ -183,401 +184,45 @@ async function copyMyId() {
 </template>
 
 <style scoped>
-.add-friend-page {
-  min-height: 100vh;
-  background: var(--pulse-page-bg, var(--pulse-bg));
-  position: relative;
-  overflow-x: hidden;
-}
-
-.bg-glow {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0.2;
-}
-
-.bg-glow::before,
-.bg-glow::after {
-  content: '';
-  position: absolute;
-  width: 256px;
-  height: 256px;
-  border-radius: 50%;
-  filter: blur(120px);
-}
-
-.bg-glow::before {
-  top: 25%;
-  left: 0;
-  background: var(--pulse-primary);
-}
-
-.bg-glow::after {
-  bottom: 25%;
-  right: 0;
-  background: var(--pulse-secondary);
-}
-
-.page-header {
-  position: sticky;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 64px;
-  padding: 0 16px;
-  padding-top: var(--pulse-header-pad-top);
-  box-sizing: content-box;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.icon-btn {
-  border: none;
-  background: transparent;
-  color: var(--pulse-text);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 8px;
-  transition: transform 0.15s;
-}
-
-.icon-btn:active {
-  transform: scale(0.95);
-}
-
-.page-title {
-  margin: 0;
-  font-size: var(--pulse-font-heading);
-  font-weight: 600;
-  line-height: calc(25px * var(--pulse-font-scale, 1));
-  color: var(--pulse-text);
-}
-
-.page-main {
-  position: relative;
-  z-index: 1;
-  padding: 12px 16px 48px;
-  max-width: 672px;
-  margin: 0 auto;
-}
-
-.search-section {
-  margin-bottom: 24px;
-}
-
-.search-wrap {
-  position: relative;
-}
-
-.search-icon {
-  position: absolute;
-  left: 16px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 22px;
-  color: var(--pulse-outline);
-  pointer-events: none;
-}
-
-.search-input {
-  width: 100%;
-  padding: 16px 48px 16px 48px;
-  border: none;
-  border-radius: 12px;
-  background: var(--pulse-surface-high);
-  color: var(--pulse-text);
-  font-size: var(--pulse-font-title);
-  outline: none;
-  transition: box-shadow 0.3s;
-}
-
-.search-clear-btn {
-  position: absolute;
-  top: 50%;
-  right: 12px;
-  transform: translateY(-50%);
-}
-
-.search-input::placeholder {
-  color: var(--pulse-outline);
-}
-
-.search-input:focus {
-  box-shadow: 0 0 0 2px rgba(173, 198, 255, 0.5);
-}
-
-.my-id-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.my-id-label {
-  font-size: var(--pulse-font-small);
-  font-weight: 500;
-  color: var(--pulse-text-secondary);
-}
-
-.my-id-value {
-  font-size: var(--pulse-font-small);
-  font-weight: 700;
-  color: var(--pulse-primary);
-}
-
-.copy-btn {
-  border: none;
-  background: transparent;
-  color: var(--pulse-primary);
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  padding: 0;
-}
-
-.copy-btn .material-symbols-outlined {
-  font-size: 18px;
-}
-
-.search-btn {
-  width: 100%;
-  margin-top: 12px;
-  padding: 14px;
-  border: none;
-  border-radius: 12px;
-  background: var(--pulse-primary-container);
-  color: var(--pulse-on-primary-container);
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-
-.search-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.qr-section {
-  margin-bottom: 32px;
-}
-
-.qr-card {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 24px;
-  border-radius: 12px;
-  cursor: pointer;
-  overflow: hidden;
-  transition: transform 0.15s;
-}
-
-.qr-card:active {
-  transform: scale(0.98);
-}
-
-.qr-glow {
-  position: absolute;
-  right: -32px;
-  top: -32px;
-  width: 128px;
-  height: 128px;
-  background: rgba(173, 198, 255, 0.1);
-  border-radius: 50%;
-  filter: blur(48px);
-}
-
-.qr-content {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  position: relative;
-  z-index: 1;
-}
-
-.qr-icon-wrap {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: rgba(173, 198, 255, 0.2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--pulse-primary);
-}
-
-.qr-icon-wrap .material-symbols-outlined {
-  font-size: 28px;
-}
-
-.qr-title {
-  margin: 0;
-  font-size: var(--pulse-font-heading);
-  font-weight: 600;
-  color: var(--pulse-text);
-}
-
-.qr-sub {
-  margin: 4px 0 0;
-  font-size: var(--pulse-font-small);
-  font-weight: 500;
-  color: var(--pulse-text-secondary);
-}
-
-.qr-arrow {
-  font-size: var(--pulse-font-heading);
-  color: var(--pulse-outline);
-  position: relative;
-  z-index: 1;
-}
-
-.bento-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-  margin-bottom: 32px;
-}
-
-.scan-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  padding: 24px;
-  border-radius: 12px;
-  text-align: center;
-  aspect-ratio: 1;
-  cursor: pointer;
-  transition: transform 0.15s;
-}
-
-.scan-card:active {
-  transform: scale(0.95);
-}
-
-.scan-icon-wrap {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: rgba(66, 227, 85, 0.1);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--pulse-secondary);
-  transition: background 0.2s;
-}
-
-.scan-card:active .scan-icon-wrap {
-  background: rgba(66, 227, 85, 0.2);
-}
-
-.scan-icon-wrap .material-symbols-outlined {
-  font-size: 28px;
-}
-
-.scan-title {
-  margin: 0;
-  font-size: var(--pulse-font-heading);
-  font-weight: 600;
-  color: var(--pulse-text);
-}
-
-.scan-sub {
-  margin: 4px 0 0;
-  font-size: var(--pulse-font-caption);
-  font-weight: 600;
-  color: var(--pulse-text-secondary);
-}
-
-.info-section {
-  text-align: center;
-}
-
-.info-text {
-  margin: 0;
-  padding: 0 24px;
-  font-size: var(--pulse-font-small);
-  font-weight: 500;
-  line-height: calc(18px * var(--pulse-font-scale, 1));
-  color: var(--pulse-outline);
-}
-
-.search-result {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 24px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.search-result:active {
-  background: rgba(52, 53, 57, 0.8);
-}
-
-.result-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--pulse-surface-highest);
-  flex-shrink: 0;
-}
-
-.result-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.result-avatar.initials {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 600;
-  color: var(--pulse-text);
-}
-
-.result-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.result-name {
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
-  color: var(--pulse-text);
-}
-
-.result-phone {
-  font-size: var(--pulse-font-small);
-  color: var(--pulse-text-secondary);
-  margin-top: 2px;
-}
-
-.view-label {
-  font-size: var(--pulse-font-body);
-  font-weight: 500;
-  color: var(--pulse-primary);
-  flex-shrink: 0;
-}
+.add-friend-page { min-height: 100%; position: relative; background: var(--pulse-page-bg); overflow-x: hidden; }
+.page-header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; min-height: 56px; padding: var(--pulse-header-pad-top) 16px 12px; }
+.header-left { display: flex; align-items: center; width: 100%; position: relative; }
+.icon-btn { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; background: transparent; color: var(--pulse-primary); cursor: pointer; }
+.page-title { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; font-size: 18px; font-weight: 700; color: var(--pulse-primary); white-space: nowrap; }
+.page-main { position: relative; padding: 22px 16px 40px; max-width: 520px; margin: 0 auto; }
+.search-wrap { position: relative; }
+.search-icon { position: absolute; top: 50%; left: 16px; transform: translateY(-50%); font-size: 22px; color: var(--pulse-text-secondary); pointer-events: none; }
+.search-input { width: 100%; height: 52px; padding: 0 45px 0 49px; box-sizing: border-box; border: 1px solid var(--pulse-border); border-radius: 15px; background: var(--pulse-surface-high); color: var(--pulse-text); font: inherit; font-size: var(--pulse-font-body); outline: none; }
+.search-input::placeholder { color: var(--pulse-outline); }
+.search-input:focus { border-color: var(--pulse-primary); }
+.search-clear-btn { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: var(--pulse-outline); }
+.search-clear-btn .material-symbols-outlined { font-size: 17px; }
+.my-id-row { display: flex; justify-content: center; align-items: center; gap: 5px; margin: 13px 0 14px; font-size: var(--pulse-font-small); color: var(--pulse-text-secondary); }
+.my-id-value { color: var(--pulse-primary); font-weight: 700; }
+.copy-btn { display: grid; place-items: center; padding: 2px; border: 0; background: transparent; color: var(--pulse-primary); cursor: pointer; }
+.copy-btn .material-symbols-outlined { font-size: 16px; }
+.search-btn { width: 100%; min-height: 49px; padding: 12px; border: 0; border-radius: 14px; background: var(--pulse-primary-gradient); color: #fff; font: inherit; font-size: var(--pulse-font-body); font-weight: 700; box-shadow: 0 7px 16px rgba(0,122,255,.15); cursor: pointer; }
+.search-btn:disabled { opacity: .6; }
+.shortcut-heading { margin: 25px 2px 11px; color: var(--pulse-text-secondary); font-size: var(--pulse-font-caption); font-weight: 700; }
+.shortcut-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.shortcut-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 137px; padding: 16px 8px; border: 1px solid var(--pulse-border); border-radius: 18px; background: var(--pulse-surface-container); box-shadow: 0 8px 20px rgba(52,83,111,.07); color: var(--pulse-text); font: inherit; text-align: center; cursor: pointer; }
+.qr-icon-wrap, .scan-icon-wrap { display: grid; place-items: center; width: 47px; height: 47px; border-radius: 15px; background: #e9f4ff; color: var(--pulse-primary); }
+.scan-icon-wrap { background: #e7f8f3; color: var(--pulse-secondary); }
+.qr-icon-wrap .material-symbols-outlined, .scan-icon-wrap .material-symbols-outlined { font-size: 26px; }
+.shortcut-title { margin: 0; font-size: calc(var(--pulse-font-body) + 1px); font-weight: 600; }
+.shortcut-sub { margin: 3px 0 0; color: var(--pulse-outline); font-size: var(--pulse-font-caption); }
+.result-section { margin-top: 26px; }
+.result-heading { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 10px; gap: 12px; }
+.result-heading h2 { margin: 0; color: var(--pulse-text); font-size: calc(var(--pulse-font-body) + 1px); font-weight: 700; }
+.result-heading > span { color: var(--pulse-outline); font-size: var(--pulse-font-caption); }
+.search-result { padding: 14px; border: 1.5px solid #78bbef; border-radius: 19px; background: linear-gradient(135deg, #fff, #f0f9ff); box-shadow: 0 10px 26px rgba(8,126,215,.11); }
+.result-top { display: flex; align-items: center; gap: 12px; }
+.result-avatar { flex: 0 0 57px; border-radius: 17px; }
+.result-info { flex: 1; min-width: 0; }
+.result-name { overflow: hidden; color: var(--pulse-text); font-size: 18px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+.result-phone { margin-top: 3px; color: var(--pulse-text-secondary); font-size: var(--pulse-font-caption); overflow-wrap: anywhere; }
+.result-badge { flex-shrink: 0; align-self: flex-start; padding: 5px 8px; border-radius: 999px; background: #e4f4ff; color: var(--pulse-primary); font-size: var(--pulse-font-caption); font-weight: 700; }
+.result-action { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; min-height: 41px; margin-top: 14px; padding: 8px; border: 0; border-radius: 11px; background: var(--pulse-primary); color: #fff; font: inherit; font-size: var(--pulse-font-small); font-weight: 700; cursor: pointer; }
+.info-text { margin: 21px 10px 0; color: var(--pulse-outline); font-size: var(--pulse-font-caption); line-height: 1.5; text-align: center; }
+.shortcut-card:active, .search-btn:active, .result-action:active { opacity: .8; }
 </style>

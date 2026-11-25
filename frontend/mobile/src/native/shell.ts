@@ -1,17 +1,18 @@
 import type { PluginListenerHandle } from '@capacitor/core'
 import type { Router } from 'vue-router'
-import { closeDialog, showToast } from 'vant'
+import { showToast } from 'vant'
 import { closeMediaVideoPreview, mediaVideoPreviewState } from '@/composables/useMediaVideoPreview'
 import { closeFilePreview, filePreviewState } from '@/composables/useFilePreview'
+import { closeImagePreview as closeSharedImagePreview } from '@/utils/imagePreview'
 import { smartBack } from '@/utils/navBack'
-import { exitApp, onBackButton, setBackButtonHandlerEnabled } from './app'
+import { exitApp, setBackButtonHandlerEnabled } from './app'
 import {
   onKeyboardDidHide,
   onKeyboardDidShow,
   onKeyboardWillHide,
   onKeyboardWillShow,
 } from './keyboard'
-import { isAndroid, isNativeApp } from './platform'
+import { isAndroid, isIOS, isNativeApp } from './platform'
 import { getOrientation, onOrientationChange, unlockOrientation } from './orientation'
 import {
   applyNativeStatusBar,
@@ -26,6 +27,7 @@ const handles: PluginListenerHandle[] = []
 let themeObserver: MutationObserver | null = null
 let removeRouteStatusHook: (() => void) | null = null
 let lastRootBackAt = 0
+let removeAndroidBack: (() => void) | null = null
 let lastStatusBarKey = ''
 let desiredStatusBarKey = ''
 let statusBarUpdate = Promise.resolve()
@@ -71,7 +73,8 @@ function closeTopmostModalLayer(): boolean {
   if (top.classList.contains('forced-update-mask') || top.closest('.forced-update-mask')) return true
 
   if (top.classList.contains('van-dialog') || top.querySelector('.van-dialog')) {
-    closeDialog()
+    // Settle the dialog Promise as well as hiding it, so leave guards finish.
+    top.querySelector<HTMLElement>('.van-dialog__cancel')?.click()
     return true
   }
 
@@ -79,6 +82,7 @@ function closeTopmostModalLayer(): boolean {
     '.van-image-preview__close-icon',
     '.van-popup__close-icon',
     '.van-action-sheet__cancel',
+    '.van-picker__cancel',
     '.van-dialog__cancel',
     '[data-native-back-close]',
     '[aria-label="关闭"]',
@@ -128,7 +132,7 @@ async function syncStatusBarTheme() {
   // Android 15/16 ignores opaque status-bar colors and shows whatever is
   // behind the transparent bar. Keep that fallback themed as well, otherwise
   // the launch Window background can appear as a black strip above the page.
-  const backgroundColor = lightTheme ? '#f7faff' : '#121317'
+  const backgroundColor = resolvePageBackgroundColor(lightTheme)
   const statusBarTheme = locationOverlay ? 'dark' : (lightTheme ? 'light' : 'dark')
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', color)
   document.documentElement.style.backgroundColor = color === '#00000000' ? backgroundColor : color
@@ -143,7 +147,7 @@ async function syncStatusBarTheme() {
         await applyNativeStatusBar(color, statusBarTheme, backgroundColor)
       } else {
         await setStatusBarTheme(statusBarTheme)
-        await setStatusBarColor(color)
+        await setStatusBarColor(color === '#00000000' ? backgroundColor : color)
       }
       lastStatusBarKey = key
     } catch {
@@ -163,6 +167,7 @@ function rgbToHex(parts: number[]): string {
 function resolvePageTopColor(lightTheme: boolean): string {
   const candidates = [
     '.login-page',
+    '.search-bar-wrap',
     '.chat-header',
     '.page-header',
     '.header',
@@ -195,7 +200,12 @@ function resolvePageTopColor(lightTheme: boolean): string {
     const gradientTop = firstGradientColor(style.backgroundImage)
     if (gradientTop) return gradientTop
   }
-  return lightTheme ? '#f7faff' : '#121317'
+  return resolvePageBackgroundColor(lightTheme)
+}
+
+function resolvePageBackgroundColor(lightTheme: boolean): string {
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--pulse-page-bg').trim()
+  return /^#[\da-f]{6}$/i.test(color) ? color : (lightTheme ? '#edf5ff' : '#121317')
 }
 
 function parseSolidColor(value: string): string | null {
@@ -221,7 +231,7 @@ async function bindStatusBar() {
   // targetSdk 35+ ignores opaque status-bar colors on recent Android.
   // Overlaying the WebView makes the safe-area header/root background visible
   // behind the system icons instead of exposing the Android theme's white area.
-  await setStatusBarOverlay(true).catch(() => {})
+  await setStatusBarOverlay(!isIOS).catch(() => {})
   await syncStatusBarTheme()
   themeObserver = new MutationObserver(() => void syncStatusBarTheme())
   themeObserver.observe(document.documentElement, {
@@ -238,6 +248,8 @@ async function bindKeyboard() {
       emit('pulse:native-keyboard', { visible: true, keyboardHeight })
     }),
     await onKeyboardDidShow(({ keyboardHeight }) => {
+      document.documentElement.classList.add('native-keyboard-open')
+      document.documentElement.style.setProperty('--pulse-keyboard-height', `${keyboardHeight}px`)
       emit('pulse:native-keyboard-settled', { visible: true, keyboardHeight })
     }),
     await onKeyboardWillHide(() => {
@@ -246,6 +258,8 @@ async function bindKeyboard() {
       emit('pulse:native-keyboard', { visible: false, keyboardHeight: 0 })
     }),
     await onKeyboardDidHide(() => {
+      document.documentElement.classList.remove('native-keyboard-open')
+      document.documentElement.style.setProperty('--pulse-keyboard-height', '0px')
       emit('pulse:native-keyboard-settled', { visible: false, keyboardHeight: 0 })
     }),
   )
@@ -262,33 +276,70 @@ async function bindOrientation() {
   )
 }
 
+function handleNativeBack(router: Router): boolean {
+  if (closeTopmostModalLayer()) return true
+  if (closeSharedImagePreview()) return true
+  if (filePreviewState.visible) {
+    closeFilePreview()
+    return true
+  }
+  if (!emit('pulse:native-back', undefined, true)) return true
+  if (mediaVideoPreviewState.visible) {
+    closeMediaVideoPreview()
+    return true
+  }
+
+  const route = router.currentRoute.value
+  if (ROOT_ROUTES.has(route.path) || (isIOS && route.path === '/login')) return false
+  if (isIOS && route.meta.guest) {
+    if (window.history.state?.back) router.back()
+    else void router.replace('/login')
+  } else {
+    smartBack(router)
+  }
+  return true
+}
+
+function bindIOSEdgeBack(router: Router) {
+  if (!isIOS) return
+  const listeners = new AbortController()
+  const options = { signal: listeners.signal, capture: true }
+  let start: { x: number; y: number; id: number; path: string } | undefined
+  window.addEventListener('touchstart', (event) => {
+    const touch = event.touches[0]
+    start = event.touches.length === 1 && touch.clientX <= 24
+      ? { x: touch.clientX, y: touch.clientY, id: touch.identifier, path: router.currentRoute.value.fullPath }
+      : undefined
+  }, { ...options, passive: true })
+  window.addEventListener('touchmove', (event) => {
+    if (!start) return
+    const touch = event.touches[0]
+    const dx = touch.clientX - start.x
+    const dy = Math.abs(touch.clientY - start.y)
+    if (event.touches.length !== 1 || dy > Math.max(12, dx)) start = undefined
+    else if (dx > 12 && event.cancelable) event.preventDefault()
+  }, { ...options, passive: false })
+  window.addEventListener('touchend', (event) => {
+    const gesture = start
+    start = undefined
+    if (!gesture || gesture.path !== router.currentRoute.value.fullPath) return
+    const touch = Array.from(event.changedTouches).find(({ identifier }) => identifier === gesture.id)
+    if (!touch) return
+    const dx = touch.clientX - gesture.x
+    const dy = Math.abs(touch.clientY - gesture.y)
+    if (dx >= 64 && dx > dy * 1.5 && handleNativeBack(router)) {
+      event.stopPropagation()
+    }
+  }, options)
+  window.addEventListener('touchcancel', () => { start = undefined }, options)
+  handles.push({ remove: async () => listeners.abort() })
+}
+
 async function bindAndroidBack(router: Router) {
   if (!isAndroid) return
-  await setBackButtonHandlerEnabled(true).catch(() => {})
-  handles.push(
-    await onBackButton(() => {
-      if (closeTopmostModalLayer()) return
-
-      // FilePreviewOverlay is a global layer rather than a route. It must
-      // consume the first Android back press before page-level handlers run;
-      // otherwise ChatView's normal back handler navigates to the home page.
-      if (filePreviewState.visible) {
-        closeFilePreview()
-        return
-      }
-
-      const unhandled = emit('pulse:native-back', undefined, true)
-      if (!unhandled) return
-
-      if (mediaVideoPreviewState.visible) {
-        closeMediaVideoPreview()
-        return
-      }
-      const route = router.currentRoute.value
-      if (!ROOT_ROUTES.has(route.path)) {
-        smartBack(router)
-        return
-      }
+  const listener = (event: Event) => {
+      event.preventDefault()
+      if (handleNativeBack(router)) return
 
       const now = Date.now()
       if (now - lastRootBackAt < 1800) {
@@ -297,8 +348,11 @@ async function bindAndroidBack(router: Router) {
       }
       lastRootBackAt = now
       showToast('再按一次退出应用')
-    }),
-  )
+  }
+  removeAndroidBack?.()
+  window.addEventListener('pulse:android-system-back', listener)
+  removeAndroidBack = () => window.removeEventListener('pulse:android-system-back', listener)
+  await setBackButtonHandlerEnabled(false).catch(() => {})
 }
 
 export async function initializeNativeShell(router: Router) {
@@ -308,6 +362,7 @@ export async function initializeNativeShell(router: Router) {
   removeRouteStatusHook = router.afterEach(() => {
     requestAnimationFrame(() => void syncStatusBarTheme())
   })
+  bindIOSEdgeBack(router)
   await Promise.all([
     bindStatusBar(),
     bindKeyboard(),
@@ -317,6 +372,8 @@ export async function initializeNativeShell(router: Router) {
 }
 
 export async function destroyNativeShell() {
+  removeAndroidBack?.()
+  removeAndroidBack = null
   themeObserver?.disconnect()
   themeObserver = null
   removeRouteStatusHook?.()

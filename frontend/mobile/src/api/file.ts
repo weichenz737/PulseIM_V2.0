@@ -1,5 +1,6 @@
-import http, { type ApiResult } from './http'
-import { absoluteApiUrl, SERVER_ORIGIN } from '@/config/endpoints'
+import http, { getToken, refreshTokenIfNeeded, type ApiResult } from './http'
+import { absoluteApiUrl, API_BASE_URL, initializeServerOrigin, SERVER_ORIGIN } from '@/config/endpoints'
+import { isNativeApp, nativeUploadForm } from '@/native'
 
 export interface UploadedFile {
   fileId?: string
@@ -85,6 +86,26 @@ function normalizedUploadFile(file: File): File {
   } catch {
     return file
   }
+}
+
+async function postUploadForm<T>(
+  path: string,
+  form: FormData,
+  options: { timeout?: number; signal?: AbortSignal; onProgress?: (ratio: number) => void } = {},
+): Promise<ApiResult<T>> {
+  if (!isNativeApp) {
+    const { data } = await http.post<ApiResult<T>>(path, form, {
+      timeout: options.timeout ?? 300000,
+      signal: options.signal,
+      onUploadProgress: (event) => {
+        if (event.total) options.onProgress?.(Math.min(0.99, event.loaded / event.total))
+      },
+    })
+    return data
+  }
+  await initializeServerOrigin()
+  const token = await refreshTokenIfNeeded()
+  return nativeUploadForm<ApiResult<T>>(`${API_BASE_URL}${path}`, form, token || getToken(), options)
 }
 
 export async function fetchFileMetadata(fileId: string): Promise<UploadedFile> {
@@ -192,6 +213,7 @@ export async function uploadChatFile(
     signal?: AbortSignal
     videoCodecHint?: 'avc' | 'hevc' | 'unknown'
     durationMs?: number
+    onProgress?: (ratio: number) => void
   } = {},
 ): Promise<UploadedFile> {
   const uploadFile = normalizedUploadFile(file)
@@ -206,10 +228,7 @@ export async function uploadChatFile(
   form.append('fileName', clientFileName)
   if (options.videoCodecHint) form.append('videoCodecHint', options.videoCodecHint)
   if (options.durationMs != null) form.append('durationMs', String(Math.max(0, Math.round(options.durationMs))))
-  const { data } = await http.post<ApiResult<UploadedFile>>('/v1/files/upload', form, {
-    timeout: options.timeout ?? 300000,
-    signal: options.signal,
-  })
+  const data = await postUploadForm<UploadedFile>('/v1/files/upload', form, options)
   const f = data.data
   const name = normalizeFileName(f.name) || normalizeFileName(uploadFile.name) || '文件'
   return {
@@ -371,7 +390,7 @@ export async function uploadVideoResumable(
       let lastError: unknown
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          await http.post(`/v1/files/multipart/${encodeURIComponent(uploadId)}/chunks/${index}`, form, {
+          await postUploadForm(`/v1/files/multipart/${encodeURIComponent(uploadId)}/chunks/${index}`, form, {
             signal: options.signal,
             timeout: 90_000,
           })
@@ -519,6 +538,10 @@ export function resolveAvatarUrl(url?: string): string {
   if (!resolved || resolved.startsWith('data:') || resolved.startsWith('blob:')) return resolved
   try {
     const parsed = new URL(resolved, window.location.origin)
+    if (/\/v1\/auth\/avatars\/preset-[1-9]$/.test(parsed.pathname)) {
+      parsed.searchParams.set('v', '2')
+      return parsed.origin === window.location.origin ? `${parsed.pathname}${parsed.search}` : parsed.href
+    }
     // 旧版资料把头像保存成私有聊天文件下载地址。统一切到只允许被
     // profile avatar 引用的公开头像缩略图，这样普通 <img>、WebView
     // 和联系人缓存都能显示同一张真实头像，不需要给 img 手动塞 Token。

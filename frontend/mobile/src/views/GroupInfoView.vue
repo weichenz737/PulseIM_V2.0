@@ -23,6 +23,7 @@ defineOptions({ name: 'GroupInfoView' })
 import { useUserStore } from '@/stores/user'
 import ShareContactCard from '@/components/ShareContactCard.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
+import { conversationNameTooLong } from '@/utils/conversationNames'
 
 const route = useRoute()
 const router = useRouter()
@@ -64,7 +65,6 @@ const memberIds = computed(() => new Set((detail.value?.members || []).map((m) =
 const addableContacts = computed(() => contacts.value.filter((c) => !c.fileTransferAssistant && !memberIds.value.has(c.userId)))
 
 onMounted(async () => {
-  userStore.restoreSession()
   try {
     detail.value = await fetchGroupDetail(conversationId.value)
     pinned.value = detail.value.pinned
@@ -154,6 +154,7 @@ async function copyGroupPulseId() {
 
 async function savePersonalGroupSetting(kind: 'nickname' | 'remark') {
   const value = (kind === 'nickname' ? nicknameDraft.value : remarkDraft.value).trim()
+  if (kind === 'nickname' && conversationNameTooLong(value)) { showToast('群昵称不能超过12个字'); return }
   try {
     await updateConversationSettings(conversationId.value, kind === 'nickname'
       ? { groupNickname: value }
@@ -195,6 +196,7 @@ async function confirmTitle() {
     showToast('群名称不能为空')
     return
   }
+  if (conversationNameTooLong(title)) { showToast('群名称不能超过12个字'); return }
   saving.value = true
   try {
     await updateGroupTitle(conversationId.value, title)
@@ -403,7 +405,7 @@ async function onLeave() {
       </section>
 
       <div v-if="detail.speakMuted || detail.muteAll" class="mute-status-banner">
-        <span class="material-symbols-outlined">voice_over_off</span>
+        <AppIcon class="material-symbols-outlined" name="voice_over_off" />
         <span v-if="detail.speakMuted">你已被禁言，无法在群内发言</span>
         <span v-else>全员禁言已开启，仅群主和管理员可发言</span>
       </div>
@@ -412,7 +414,7 @@ async function onLeave() {
         <button type="button" class="menu-row" @click="groupQrPreview = true">
           <span class="menu-label">群二维码</span>
           <span class="menu-right">
-            <span class="material-symbols-outlined">qr_code_2</span>
+            <AppIcon class="material-symbols-outlined" name="qr_code_2" />
             <AppIcon name="chevron_right" class="chevron" />
           </span>
         </button>
@@ -488,7 +490,7 @@ async function onLeave() {
       </section>
 
       <button type="button" class="leave-btn" @click="onLeave">
-        <span class="material-symbols-outlined filled">logout</span>
+        <AppIcon class="material-symbols-outlined filled" name="logout" />
         退出群聊
       </button>
     </main>
@@ -524,7 +526,7 @@ async function onLeave() {
             @click="toggleSelect(c.userId)"
           >
             <span class="check" :class="{ on: selected.has(c.userId) }">
-              <span v-if="selected.has(c.userId)" class="material-symbols-outlined">check</span>
+              <AppIcon v-if="selected.has(c.userId)" class="material-symbols-outlined" name="check" />
             </span>
             <span>{{ c.nickname }}</span>
           </button>
@@ -536,7 +538,7 @@ async function onLeave() {
     <div v-if="showNicknameDialog" class="dialog-mask" @click="showNicknameDialog = false">
       <div class="dialog" @click.stop>
         <h3>我在本群的昵称</h3>
-        <input v-model="nicknameDraft" class="dialog-input" maxlength="64" placeholder="输入群昵称" />
+        <input v-model="nicknameDraft" class="dialog-input" maxlength="12" placeholder="输入群昵称" />
         <div class="dialog-actions">
           <AppButton variant="secondary" type="button" class="dialog-btn" @click="showNicknameDialog = false">取消</AppButton>
           <AppButton variant="primary" type="button" class="dialog-btn primary" :disabled="saving" @click="savePersonalGroupSetting('nickname')">
@@ -562,7 +564,7 @@ async function onLeave() {
     <div v-if="showTitleDialog" class="dialog-mask" @click="showTitleDialog = false">
       <div class="dialog" @click.stop>
         <h3>修改群聊名称</h3>
-        <input v-model="titleDraft" class="dialog-input" maxlength="32" placeholder="请输入群名称" />
+        <input v-model="titleDraft" class="dialog-input" maxlength="12" placeholder="请输入群名称" />
         <div class="dialog-actions">
           <AppButton variant="secondary" type="button" class="dialog-btn" @click="showTitleDialog = false">取消</AppButton>
           <AppButton variant="primary" type="button" class="dialog-btn primary" :disabled="saving" @click="confirmTitle">

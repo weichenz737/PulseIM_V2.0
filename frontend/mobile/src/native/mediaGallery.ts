@@ -16,6 +16,12 @@ export interface NativeMediaAsset {
   thumbnail: string
 }
 
+export interface NativeDownloadResult {
+  downloadId: number
+  reused?: boolean
+  completed?: boolean
+}
+
 interface MediaGalleryPlugin {
   ensurePermissions(options: { mediaType: 'image' | 'video' | 'file' }): Promise<{ granted: boolean }>
   listMedia(options?: { offset?: number; limit?: number }): Promise<{ items: NativeMediaAsset[] }>
@@ -40,13 +46,13 @@ interface MediaGalleryPlugin {
     filename: string
     mimeType: string
     authorization?: string
-  }): Promise<{ downloadId: number }>
+  }): Promise<NativeDownloadResult>
   download(options: {
     url: string
     filename: string
     mimeType: string
     authorization?: string
-  }): Promise<{ downloadId: number }>
+  }): Promise<NativeDownloadResult>
 }
 
 const MediaGallery = registerPlugin<MediaGalleryPlugin>('MediaGallery')
@@ -146,7 +152,7 @@ export async function downloadFile(
   url: string,
   filename: string,
   mimeType = 'video/mp4',
-): Promise<{ downloadId: number }> {
+): Promise<NativeDownloadResult> {
   if (!isAndroid) throw new Error('当前平台不支持原生下载')
   await ensureSavePermissions(mimeType.startsWith('video/') ? 'video' : 'file')
   return MediaGallery.download({ url, filename, mimeType, authorization: await authHeader() })
@@ -156,7 +162,7 @@ export async function downloadAndOpen(
   url: string,
   filename: string,
   mimeType = 'video/mp4',
-): Promise<{ downloadId: number }> {
+): Promise<NativeDownloadResult> {
   if (!isAndroid) throw new Error('当前平台不支持原生下载并打开')
   await ensureSavePermissions(mimeType.startsWith('video/') ? 'video' : 'file')
   return MediaGallery.downloadAndOpen({ url, filename, mimeType, authorization: await authHeader() })

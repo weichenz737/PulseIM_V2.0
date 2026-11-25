@@ -214,9 +214,9 @@ async function onAvatarSelected(event: Event) {
             :class="{ selected: form.topicId === topic.id }"
             @click="form.topicId = topic.id; showTopicPicker = false"
           >
-            <span class="topic-icon"><span class="material-symbols-outlined">sell</span></span>
+            <span class="topic-icon"><AppIcon class="material-symbols-outlined" name="sell" /></span>
             <span class="topic-name">{{ topic.name }}</span>
-            <span v-if="form.topicId === topic.id" class="material-symbols-outlined topic-check">check_circle</span>
+            <AppIcon v-if="form.topicId === topic.id" class="material-symbols-outlined topic-check" name="check_circle" />
           </button>
         </div>
       </section>

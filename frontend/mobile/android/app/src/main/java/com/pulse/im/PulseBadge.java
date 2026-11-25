@@ -22,8 +22,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.lang.reflect.Method;
+
 import java.util.Locale;
+import androidx.core.app.NotificationManagerCompat;
 
 /**
  * Desktop (launcher) icon badge.
@@ -37,14 +38,21 @@ import java.util.Locale;
  *   - vivo (Funtouch OS)
  *   - Sony, LG, HTC, ASUS, Nova, and generic notification-number launchers
  *
- * The notification-bar unread summary is handled by the JS layer through the
- * Capacitor LocalNotifications plugin; this plugin only touches the launcher
- * icon badge so it stays independent from vendor push extensions.
+ * MIUI derives its launcher count from the unread notification summary.
  */
 @CapacitorPlugin(name = "PulseBadge")
 public class PulseBadge extends Plugin {
+    private Context backgroundContext;
+    public static void setBackgroundCount(Context context, int count) {
+        PulseBadge badge = new PulseBadge();
+        badge.backgroundContext = context;
+        try { badge.applyLauncherBadge(Math.max(0, Math.min(999, count))); } catch (Exception ignored) {}
+    }
 
-    private static final String BADGE_CHANNEL_ID = "pulse_badge_fallback";
+    private static final String BADGE_CHANNEL_ID = "pulse_unread_count_v2";
+    static final String UNREAD_GROUP = "pulse_unread";
+    private static Integer previousCount;
+    private static boolean previousPermission;
     private static final int BADGE_FALLBACK_NOTIFICATION_ID = 0x50A0D6E;
 
     @PluginMethod
@@ -62,7 +70,7 @@ public class PulseBadge extends Plugin {
     }
 
     private Context ctx() {
-        return getContext();
+        return backgroundContext != null ? backgroundContext : getContext();
     }
 
     private String mainActivityClassName() {
@@ -98,17 +106,35 @@ public class PulseBadge extends Plugin {
     }
 
     private void applyLauncherBadge(int count) {
+        synchronized (PulseBadge.class) {
+            boolean permission = NotificationManagerCompat.from(ctx()).areNotificationsEnabled();
+            if (previousCount != null && previousCount == count && previousPermission == permission) return;
+            if (previousCount == null) {
+                // The old empty notification shared its ID with the new group summary.
+                // Cancelling a live summary would also dismiss its message notifications.
+                NotificationManager manager = ctx().getSystemService(NotificationManager.class);
+                for (android.service.notification.StatusBarNotification active : manager.getActiveNotifications()) {
+                    if (active.getId() == BADGE_FALLBACK_NOTIFICATION_ID && active.getTag() == null
+                            && (active.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) == 0) {
+                        manager.cancel(BADGE_FALLBACK_NOTIFICATION_ID);
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel("pulse_badge_fallback") != null)
+                    manager.deleteNotificationChannel("pulse_badge_fallback");
+            }
+            previousCount = count;
+            previousPermission = permission;
+            updateBadge(count);
+        }
+    }
+
+    private void updateBadge(int count) {
         String launcher = launcherPackage();
         String brand = (String.valueOf(Build.BRAND) + " " + String.valueOf(Build.MANUFACTURER))
                 .toLowerCase(Locale.ROOT);
-        if (launcher == null) {
-            tryAll(count);
-            return;
-        }
-
-        String lower = launcher.toLowerCase(Locale.ROOT);
+        String lower = launcher == null ? "" : launcher.toLowerCase(Locale.ROOT);
         boolean handled = true;
-        if (lower.contains("miui") || lower.contains("xiaomi")) {
+        if (lower.contains("miui") || lower.contains("xiaomi") || brand.contains("xiaomi") || brand.contains("redmi")) {
             applyXiaomi(count);
         } else if (lower.contains("huawei") || lower.contains("emui") || lower.contains("honor") || lower.contains("magic")) {
             applyHuawei(count);
@@ -120,7 +146,7 @@ public class PulseBadge extends Plugin {
             // OPPO / realme / OnePlus 的桌面启动器包名可能是 com.android.launcher，
             // 仅靠包名无法识别，需结合设备品牌判断。
             applyOppo(count);
-        } else if (lower.contains("vivo") || lower.contains("iqoo") || lower.contains("funtouch")) {
+        } else if (lower.contains("vivo") || lower.contains("iqoo") || lower.contains("funtouch") || brand.contains("vivo") || brand.contains("iqoo")) {
             applyVivo(count);
         } else if (lower.contains("sony") || lower.contains("sonimobile")) {
             applySony(count);
@@ -145,7 +171,6 @@ public class PulseBadge extends Plugin {
     }
 
     private void tryAll(int count) {
-        applyXiaomi(count);
         applyHuawei(count);
         applySamsung(count);
         applyOppo(count);
@@ -161,34 +186,28 @@ public class PulseBadge extends Plugin {
     // Xiaomi / MIUI
     // ------------------------------------------------------------------
     private void applyXiaomi(int count) {
-        NotificationManager manager =
-                (NotificationManager) ctx().getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager == null) return;
-        try {
-            Class<?> miuiNotificationClass = Class.forName("android.app.MiuiNotification");
-            Object miuiNotification = miuiNotificationClass.getDeclaredConstructor().newInstance();
-            Method setMessageCount = miuiNotificationClass.getMethod("setMessageCount", int.class);
-            setMessageCount.invoke(miuiNotification, count);
-            Method setLatestEventInfo = miuiNotificationClass.getMethod(
-                    "setLatestEventInfo", Context.class, CharSequence.class,
-                    CharSequence.class, PendingIntent.class);
-            setLatestEventInfo.invoke(miuiNotification, ctx(), "", "", null);
-            Method notify = NotificationManager.class.getMethod("notify", int.class, Notification.class);
-            notify.invoke(manager, BADGE_FALLBACK_NOTIFICATION_ID, miuiNotification);
-        } catch (Throwable ignored) {
-            // Newer MIUI accepts the notification number as the badge count.
-            try {
-                ensureFallbackChannel(manager);
-                NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx(), BADGE_CHANNEL_ID)
-                        .setContentTitle("")
-                        .setContentText("")
-                        .setSmallIcon(badgeSmallIcon())
-                        .setNumber(count);
-                manager.notify(BADGE_FALLBACK_NOTIFICATION_ID, builder.build());
-            } catch (Throwable ignored2) {
-                // Nothing else we can do.
-            }
+        NotificationManager manager = ctx().getSystemService(NotificationManager.class);
+        if (count == 0) {
+            manager.cancel(BADGE_FALLBACK_NOTIFICATION_ID);
+            return;
         }
+        if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(BADGE_CHANNEL_ID) == null) {
+            NotificationChannel channel = new NotificationChannel(BADGE_CHANNEL_ID, "未读消息数量", NotificationManager.IMPORTANCE_LOW);
+            channel.setShowBadge(true);
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+            manager.createNotificationChannel(channel);
+        }
+        Intent open = ctx().getPackageManager().getLaunchIntentForPackage(ctx().getPackageName());
+        if (open == null) return;
+        String text = count + " 条未读消息";
+        Notification summary = new NotificationCompat.Builder(ctx(), BADGE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_pulse).setContentTitle("Pulse 消息").setContentText(text)
+            .setStyle(new NotificationCompat.InboxStyle().setSummaryText(text))
+            .setGroup(UNREAD_GROUP).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setSilent(true).setOnlyAlertOnce(true).setShowWhen(false).setAutoCancel(true).setNumber(count)
+            .setContentIntent(PendingIntent.getActivity(ctx(), BADGE_FALLBACK_NOTIFICATION_ID, open, PendingIntent.FLAG_IMMUTABLE)).build();
+        manager.notify(BADGE_FALLBACK_NOTIFICATION_ID, summary);
     }
 
     // ------------------------------------------------------------------
@@ -457,17 +476,4 @@ public class PulseBadge extends Plugin {
         }
     }
 
-    private void ensureFallbackChannel(NotificationManager manager) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationChannel channel = new NotificationChannel(
-                BADGE_CHANNEL_ID, "Badge", NotificationManager.IMPORTANCE_MIN);
-        channel.setShowBadge(false);
-        manager.createNotificationChannel(channel);
-    }
-
-    private int badgeSmallIcon() {
-        int resId = ctx().getResources().getIdentifier(
-                "ic_stat_pulse", "drawable", ctx().getPackageName());
-        return resId != 0 ? resId : android.R.drawable.ic_dialog_info;
-    }
 }

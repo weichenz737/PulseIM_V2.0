@@ -113,4 +113,16 @@ public interface ChatMessageOrBuilder extends
    * @return The atAll.
    */
   boolean getAtAll();
+
+  /**
+   * <code>string inline_image_thumb = 12;</code>
+   * @return The inlineImageThumb.
+   */
+  java.lang.String getInlineImageThumb();
+  /**
+   * <code>string inline_image_thumb = 12;</code>
+   * @return The bytes for inlineImageThumb.
+   */
+  com.google.protobuf.ByteString
+      getInlineImageThumbBytes();
 }

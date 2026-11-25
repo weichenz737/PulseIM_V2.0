@@ -23,6 +23,7 @@ private static final long serialVersionUID = 0L;
     clientMsgId_ = "";
     replyToMsgId_ = "";
     mentionUserIds_ = emptyLongList();
+    inlineImageThumb_ = "";
   }
 
   @java.lang.Override
@@ -148,7 +149,7 @@ private static final long serialVersionUID = 0L;
     if (ref instanceof java.lang.String) {
       return (java.lang.String) ref;
     } else {
-      com.google.protobuf.ByteString bs = 
+      com.google.protobuf.ByteString bs =
           (com.google.protobuf.ByteString) ref;
       java.lang.String s = bs.toStringUtf8();
       content_ = s;
@@ -164,7 +165,7 @@ private static final long serialVersionUID = 0L;
       getContentBytes() {
     java.lang.Object ref = content_;
     if (ref instanceof java.lang.String) {
-      com.google.protobuf.ByteString b = 
+      com.google.protobuf.ByteString b =
           com.google.protobuf.ByteString.copyFromUtf8(
               (java.lang.String) ref);
       content_ = b;
@@ -187,7 +188,7 @@ private static final long serialVersionUID = 0L;
     if (ref instanceof java.lang.String) {
       return (java.lang.String) ref;
     } else {
-      com.google.protobuf.ByteString bs = 
+      com.google.protobuf.ByteString bs =
           (com.google.protobuf.ByteString) ref;
       java.lang.String s = bs.toStringUtf8();
       clientMsgId_ = s;
@@ -203,7 +204,7 @@ private static final long serialVersionUID = 0L;
       getClientMsgIdBytes() {
     java.lang.Object ref = clientMsgId_;
     if (ref instanceof java.lang.String) {
-      com.google.protobuf.ByteString b = 
+      com.google.protobuf.ByteString b =
           com.google.protobuf.ByteString.copyFromUtf8(
               (java.lang.String) ref);
       clientMsgId_ = b;
@@ -237,7 +238,7 @@ private static final long serialVersionUID = 0L;
     if (ref instanceof java.lang.String) {
       return (java.lang.String) ref;
     } else {
-      com.google.protobuf.ByteString bs = 
+      com.google.protobuf.ByteString bs =
           (com.google.protobuf.ByteString) ref;
       java.lang.String s = bs.toStringUtf8();
       replyToMsgId_ = s;
@@ -253,7 +254,7 @@ private static final long serialVersionUID = 0L;
       getReplyToMsgIdBytes() {
     java.lang.Object ref = replyToMsgId_;
     if (ref instanceof java.lang.String) {
-      com.google.protobuf.ByteString b = 
+      com.google.protobuf.ByteString b =
           com.google.protobuf.ByteString.copyFromUtf8(
               (java.lang.String) ref);
       replyToMsgId_ = b;
@@ -302,6 +303,45 @@ private static final long serialVersionUID = 0L;
   @java.lang.Override
   public boolean getAtAll() {
     return atAll_;
+  }
+
+  public static final int INLINE_IMAGE_THUMB_FIELD_NUMBER = 12;
+  @SuppressWarnings("serial")
+  private volatile java.lang.Object inlineImageThumb_ = "";
+  /**
+   * <code>string inline_image_thumb = 12;</code>
+   * @return The inlineImageThumb.
+   */
+  @java.lang.Override
+  public java.lang.String getInlineImageThumb() {
+    java.lang.Object ref = inlineImageThumb_;
+    if (ref instanceof java.lang.String) {
+      return (java.lang.String) ref;
+    } else {
+      com.google.protobuf.ByteString bs =
+          (com.google.protobuf.ByteString) ref;
+      java.lang.String s = bs.toStringUtf8();
+      inlineImageThumb_ = s;
+      return s;
+    }
+  }
+  /**
+   * <code>string inline_image_thumb = 12;</code>
+   * @return The bytes for inlineImageThumb.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getInlineImageThumbBytes() {
+    java.lang.Object ref = inlineImageThumb_;
+    if (ref instanceof java.lang.String) {
+      com.google.protobuf.ByteString b =
+          com.google.protobuf.ByteString.copyFromUtf8(
+              (java.lang.String) ref);
+      inlineImageThumb_ = b;
+      return b;
+    } else {
+      return (com.google.protobuf.ByteString) ref;
+    }
   }
 
   private byte memoizedIsInitialized = -1;
@@ -355,6 +395,9 @@ private static final long serialVersionUID = 0L;
     }
     if (atAll_ != false) {
       output.writeBool(11, atAll_);
+    }
+    if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(inlineImageThumb_)) {
+      com.google.protobuf.GeneratedMessageV3.writeString(output, 12, inlineImageThumb_);
     }
     getUnknownFields().writeTo(output);
   }
@@ -415,6 +458,9 @@ private static final long serialVersionUID = 0L;
       size += com.google.protobuf.CodedOutputStream
         .computeBoolSize(11, atAll_);
     }
+    if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(inlineImageThumb_)) {
+      size += com.google.protobuf.GeneratedMessageV3.computeStringSize(12, inlineImageThumb_);
+    }
     size += getUnknownFields().getSerializedSize();
     memoizedSize = size;
     return size;
@@ -451,6 +497,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getMentionUserIdsList())) return false;
     if (getAtAll()
         != other.getAtAll()) return false;
+    if (!getInlineImageThumb()
+        .equals(other.getInlineImageThumb())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -491,6 +539,8 @@ private static final long serialVersionUID = 0L;
     hash = (37 * hash) + AT_ALL_FIELD_NUMBER;
     hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
         getAtAll());
+    hash = (37 * hash) + INLINE_IMAGE_THUMB_FIELD_NUMBER;
+    hash = (53 * hash) + getInlineImageThumb().hashCode();
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -633,6 +683,7 @@ private static final long serialVersionUID = 0L;
       replyToMsgId_ = "";
       mentionUserIds_ = emptyLongList();
       atAll_ = false;
+      inlineImageThumb_ = "";
       return this;
     }
 
@@ -699,6 +750,9 @@ private static final long serialVersionUID = 0L;
       }
       if (((from_bitField0_ & 0x00000400) != 0)) {
         result.atAll_ = atAll_;
+      }
+      if (((from_bitField0_ & 0x00000800) != 0)) {
+        result.inlineImageThumb_ = inlineImageThumb_;
       }
     }
 
@@ -795,6 +849,11 @@ private static final long serialVersionUID = 0L;
       if (other.getAtAll() != false) {
         setAtAll(other.getAtAll());
       }
+      if (!other.getInlineImageThumb().isEmpty()) {
+        inlineImageThumb_ = other.inlineImageThumb_;
+        bitField0_ |= 0x00000800;
+        onChanged();
+      }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
       return this;
@@ -887,6 +946,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000400;
               break;
             } // case 88
+            case 98: {
+              inlineImageThumb_ = input.readStringRequireUtf8();
+              bitField0_ |= 0x00000800;
+              break;
+            } // case 98
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1150,7 +1214,7 @@ private static final long serialVersionUID = 0L;
         getContentBytes() {
       java.lang.Object ref = content_;
       if (ref instanceof String) {
-        com.google.protobuf.ByteString b = 
+        com.google.protobuf.ByteString b =
             com.google.protobuf.ByteString.copyFromUtf8(
                 (java.lang.String) ref);
         content_ = b;
@@ -1222,7 +1286,7 @@ private static final long serialVersionUID = 0L;
         getClientMsgIdBytes() {
       java.lang.Object ref = clientMsgId_;
       if (ref instanceof String) {
-        com.google.protobuf.ByteString b = 
+        com.google.protobuf.ByteString b =
             com.google.protobuf.ByteString.copyFromUtf8(
                 (java.lang.String) ref);
         clientMsgId_ = b;
@@ -1326,7 +1390,7 @@ private static final long serialVersionUID = 0L;
         getReplyToMsgIdBytes() {
       java.lang.Object ref = replyToMsgId_;
       if (ref instanceof String) {
-        com.google.protobuf.ByteString b = 
+        com.google.protobuf.ByteString b =
             com.google.protobuf.ByteString.copyFromUtf8(
                 (java.lang.String) ref);
         replyToMsgId_ = b;
@@ -1485,6 +1549,78 @@ private static final long serialVersionUID = 0L;
     public Builder clearAtAll() {
       bitField0_ = (bitField0_ & ~0x00000400);
       atAll_ = false;
+      onChanged();
+      return this;
+    }
+
+    private java.lang.Object inlineImageThumb_ = "";
+    /**
+     * <code>string inline_image_thumb = 12;</code>
+     * @return The inlineImageThumb.
+     */
+    public java.lang.String getInlineImageThumb() {
+      java.lang.Object ref = inlineImageThumb_;
+      if (!(ref instanceof java.lang.String)) {
+        com.google.protobuf.ByteString bs =
+            (com.google.protobuf.ByteString) ref;
+        java.lang.String s = bs.toStringUtf8();
+        inlineImageThumb_ = s;
+        return s;
+      } else {
+        return (java.lang.String) ref;
+      }
+    }
+    /**
+     * <code>string inline_image_thumb = 12;</code>
+     * @return The bytes for inlineImageThumb.
+     */
+    public com.google.protobuf.ByteString
+        getInlineImageThumbBytes() {
+      java.lang.Object ref = inlineImageThumb_;
+      if (ref instanceof String) {
+        com.google.protobuf.ByteString b =
+            com.google.protobuf.ByteString.copyFromUtf8(
+                (java.lang.String) ref);
+        inlineImageThumb_ = b;
+        return b;
+      } else {
+        return (com.google.protobuf.ByteString) ref;
+      }
+    }
+    /**
+     * <code>string inline_image_thumb = 12;</code>
+     * @param value The inlineImageThumb to set.
+     * @return This builder for chaining.
+     */
+    public Builder setInlineImageThumb(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      inlineImageThumb_ = value;
+      bitField0_ |= 0x00000800;
+      onChanged();
+      return this;
+    }
+    /**
+     * <code>string inline_image_thumb = 12;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearInlineImageThumb() {
+      inlineImageThumb_ = getDefaultInstance().getInlineImageThumb();
+      bitField0_ = (bitField0_ & ~0x00000800);
+      onChanged();
+      return this;
+    }
+    /**
+     * <code>string inline_image_thumb = 12;</code>
+     * @param value The bytes for inlineImageThumb to set.
+     * @return This builder for chaining.
+     */
+    public Builder setInlineImageThumbBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      inlineImageThumb_ = value;
+      bitField0_ |= 0x00000800;
       onChanged();
       return this;
     }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { showConfirmDialog, showImagePreview, showToast } from 'vant'
+import { showConfirmDialog, showToast } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import {
   fetchCommunityFavorites,
   removeCommunityFavorite,
@@ -183,12 +184,12 @@ onBeforeUnmount(() => mediaCacheGuard.dispose())
           <button v-for="(_, index) in item.images" :key="`${item.id}-${index}`" type="button" @click="openMedia(index)">
             <img v-if="item.mediaTypes[index] === 'video' && mediaSource(index)" :src="mediaSource(index)" alt="视频封面" />
             <img v-else-if="mediaSource(index)" :src="mediaSource(index)" alt="" />
-            <span v-if="item.mediaTypes[index] === 'video' || isVideoUrl(mediaSource(index))" class="play-icon material-symbols-outlined">play_circle</span>
+            <AppIcon v-if="item.mediaTypes[index] === 'video' || isVideoUrl(mediaSource(index))" class="play-icon material-symbols-outlined" name="play_circle" />
           </button>
         </div>
 
         <button type="button" class="original-btn" @click="openOriginal">
-          <span class="material-symbols-outlined">open_in_new</span>
+          <AppIcon class="material-symbols-outlined" name="open_in_new" />
           查看原动态
         </button>
       </article>

@@ -1,6 +1,22 @@
 import http, { type ApiResult } from './http'
 
 export type MoneyRecord = Record<string, any>
+export type Withdrawal = Record<string, any>
+export async function fetchWithdrawalRequests(params: {status?:string;keyword?:string;page?:number;size?:number} = {}): Promise<MoneyListResult> {
+  const { data } = await http.get<ApiResult<MoneyListResult>>('/admin/wallet/withdrawals', { params }); return data.data
+}
+export async function fetchWithdrawalRequest(id: number): Promise<Withdrawal> {
+  const { data } = await http.get<ApiResult<Withdrawal>>(`/admin/wallet/withdrawals/${id}`); return data.data
+}
+export async function fetchWithdrawalReceipt(id: number): Promise<Blob> {
+  const { data } = await http.get<Blob>(`/admin/wallet/withdrawals/${id}/receipt-image`, { responseType: 'blob' }); return data
+}
+export async function completeWithdrawalRequest(id:number, transferReference:string) {
+  await http.post(`/admin/wallet/withdrawals/${id}/complete`, { transferReference })
+}
+export async function rejectWithdrawalRequest(id:number, reason:string) {
+  await http.post(`/admin/wallet/withdrawals/${id}/reject`, { reason })
+}
 
 export interface MoneyListResult {
   list: MoneyRecord[]

@@ -63,7 +63,7 @@ export default defineConfig(({ mode }) => {
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: env.PULSE_LOCAL_API_TARGET || 'http://localhost:8080',
         changeOrigin: true,
         // 保证视频 Range 请求不被缓冲改写
         configure: (proxy) => {

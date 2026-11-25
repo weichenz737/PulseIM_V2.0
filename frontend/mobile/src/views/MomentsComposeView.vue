@@ -2,7 +2,8 @@
 import { ref, computed, onMounted, onBeforeUnmount, onActivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { onBeforeRouteLeave } from 'vue-router'
-import { showToast, showLoadingToast, closeToast, showImagePreview, showConfirmDialog } from 'vant'
+import { showToast, showLoadingToast, closeToast, showConfirmDialog } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import { checkDynamicContent, publishMoment } from '@/api/moments'
 import { publishPost as publishCommunityPost } from '@/api/community'
 import { fileDownloadUrl, normalizeUploadContentType, uploadChatFile } from '@/api/file'
@@ -186,6 +187,7 @@ onBeforeRouteLeave(async () => {
       message: '下次进入发布页可以继续编辑',
       confirmButtonText: '保存草稿',
       cancelButtonText: '不保存',
+      closeOnPopstate: false,
       confirmButtonColor: '#07c160',
     })
     saveDraft()
@@ -758,7 +760,7 @@ async function handlePublish() {
             />
             <img v-else :src="item.preview" alt="" class="thumb-img" />
             <span v-if="item.kind === 'video'" class="video-badge">
-              <span class="material-symbols-outlined">play_circle</span>
+              <AppIcon class="material-symbols-outlined" name="play_circle" />
             </span>
             <button type="button" class="thumb-remove" @click.stop="removeMedia(item.id)">
               <AppIcon name="close"  />
@@ -788,7 +790,7 @@ async function handlePublish() {
         <div class="option-item" @click="openLocation">
           <div class="option-left">
             <div class="option-icon-wrap">
-              <span class="material-symbols-outlined">place</span>
+              <AppIcon class="material-symbols-outlined" name="place" />
             </div>
             <div>
               <p class="option-title">所在位置</p>
@@ -834,7 +836,7 @@ async function handlePublish() {
           <div class="option-item" @click="showMentionPopup = true">
             <div class="option-left">
               <div class="option-icon-wrap">
-                <span class="material-symbols-outlined">alternate_email</span>
+                <AppIcon class="material-symbols-outlined" name="alternate_email" />
               </div>
               <div>
                 <p class="option-title">提醒谁看</p>
@@ -848,7 +850,7 @@ async function handlePublish() {
 
       <div v-if="!isCommunity" class="tip-card">
         <div class="tip-header">
-          <span class="material-symbols-outlined tip-icon">auto_awesome</span>
+          <AppIcon class="material-symbols-outlined tip-icon" name="auto_awesome" />
           <p class="tip-title">发布小贴士</p>
         </div>
         <p class="tip-text">最多 9 个图片/视频（原画质上传）；可见范围支持好友、仅自己或指定好友。</p>
@@ -975,15 +977,15 @@ async function handlePublish() {
             class="mention-item location-item"
             @click="selectLocation(item)"
           >
-            <span class="material-symbols-outlined location-pin">place</span>
+            <AppIcon class="material-symbols-outlined location-pin" name="place" />
             <span class="location-text">
               <strong>{{ item.title || '所在位置' }}</strong>
               <small>{{ item.address || '暂无详细地址' }}</small>
             </span>
-            <span
+            <AppIcon
               v-if="selectedLocation?.name === item.title"
               class="material-symbols-outlined mention-check on"
-            >check_circle</span>
+             name="check_circle" />
           </button>
           <p v-if="!locationResults.length && !locating" class="mention-empty">
             暂无附近位置，请搜索地点或重新定位

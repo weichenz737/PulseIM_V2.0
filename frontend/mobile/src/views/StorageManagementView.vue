@@ -149,7 +149,7 @@ onUnmounted(() => {
 
     <main class="storage-content">
       <section class="storage-hero">
-        <div class="hero-eyebrow"><span class="material-symbols-outlined">hard_drive</span>设备存储</div>
+        <div class="hero-eyebrow"><AppIcon class="material-symbols-outlined" name="hard_drive" />设备存储</div>
         <div class="ring-wrap">
           <svg class="storage-ring" viewBox="0 0 260 260" role="img" aria-label="设备存储占用情况">
             <circle class="ring-track" cx="130" cy="130" r="116" />
@@ -161,7 +161,7 @@ onUnmounted(() => {
         <div class="device-summary"><span>设备总容量 {{ formattedDeviceTotal }}</span><span>可用 {{ formattedAvailable }}</span></div>
       </section>
 
-      <div v-if="errorText" class="load-error"><span class="material-symbols-outlined">warning</span><span>{{ errorText }}</span><button type="button" @click="refresh(true)">重试</button></div>
+      <div v-if="errorText" class="load-error"><AppIcon class="material-symbols-outlined" name="warning" /><span>{{ errorText }}</span><button type="button" @click="refresh(true)">重试</button></div>
 
       <section class="storage-cards">
         <article class="storage-card" @click="openChatFiles">
@@ -175,7 +175,7 @@ onUnmounted(() => {
           <div class="card-top"><span class="card-title">缓存数据</span><button type="button" class="card-action primary" :disabled="clearingCache" @click.stop="clearCache">{{ clearingCache ? '清理中…' : '清理' }}</button></div>
           <div class="card-size">{{ loading ? '计算中…' : formatBytes(cacheSize) }}</div>
           <p>只清理本设备的聊天图片、视频、文件和音频缓存。</p>
-          <div class="cache-kind-actions"><button type="button" class="cache-kind-btn" :disabled="clearingCache || !!clearingKind" @click.stop="clearCategory('chatImage')">{{ clearingKind === 'chatImage' ? '清理中…' : '图片' }}</button><button type="button" class="cache-kind-btn" :disabled="clearingCache || !!clearingKind" @click.stop="clearCategory('chatVideo')">{{ clearingKind === 'chatVideo' ? '清理中…' : '视频' }}</button><button type="button" class="cache-kind-btn" :disabled="clearingCache || !!clearingKind" @click.stop="clearCategory('chatFile')">{{ clearingKind === 'chatFile' ? '清理中…' : '文件' }}</button><button type="button" class="cache-kind-btn" :disabled="clearingCache || !!clearingKind" @click.stop="clearCategory('chatAudio')">{{ clearingKind === 'chatAudio' ? '清理中…' : '音频' }}</button></div><div class="card-detail"><span>消息、fileId、服务器文件和用户保存文件均保留</span><span class="material-symbols-outlined">cleaning_services</span></div>
+          <div class="cache-kind-actions"><button type="button" class="cache-kind-btn" :disabled="clearingCache || !!clearingKind" @click.stop="clearCategory('chatImage')">{{ clearingKind === 'chatImage' ? '清理中…' : '图片' }}</button><button type="button" class="cache-kind-btn" :disabled="clearingCache || !!clearingKind" @click.stop="clearCategory('chatVideo')">{{ clearingKind === 'chatVideo' ? '清理中…' : '视频' }}</button><button type="button" class="cache-kind-btn" :disabled="clearingCache || !!clearingKind" @click.stop="clearCategory('chatFile')">{{ clearingKind === 'chatFile' ? '清理中…' : '文件' }}</button><button type="button" class="cache-kind-btn" :disabled="clearingCache || !!clearingKind" @click.stop="clearCategory('chatAudio')">{{ clearingKind === 'chatAudio' ? '清理中…' : '音频' }}</button></div><div class="card-detail"><span>消息、fileId、服务器文件和用户保存文件均保留</span><AppIcon class="material-symbols-outlined" name="cleaning_services" /></div>
         </article>
 
         <article class="storage-card" @click="openOtherData">

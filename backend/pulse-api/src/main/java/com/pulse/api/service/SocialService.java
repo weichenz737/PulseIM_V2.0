@@ -1717,6 +1717,9 @@ public class SocialService {
     }
 
     public com.pulse.api.vo.GlobalSearchVO globalSearch(Long userId, String keyword) {
+        return globalSearch(userId,keyword,true);
+    }
+    public com.pulse.api.vo.GlobalSearchVO globalSearch(Long userId, String keyword, boolean includeMessages) {
         if (!StringUtils.hasText(keyword)) {
             throw new BizException("请输入搜索关键词");
         }
@@ -1778,6 +1781,8 @@ public class SocialService {
             }
         }
 
+        if (!includeMessages) return com.pulse.api.vo.GlobalSearchVO.builder().contacts(contacts).groups(groups)
+                .messages(List.of()).conversations(List.of()).build();
         List<com.pulse.api.vo.GlobalSearchVO.MessageHit> messages = new ArrayList<>();
         List<com.pulse.api.vo.GlobalSearchVO.ConversationHit> conversations = new ArrayList<>();
         if (!myConvIds.isEmpty()) {
@@ -2765,7 +2770,11 @@ public class SocialService {
             throw new BizException("用户不存在");
         }
         if (body.get("nickname") != null) {
-            u.setNickname(nicknameConfigService.normalizeUserNickname(String.valueOf(body.get("nickname"))));
+            String nextNickname = String.valueOf(body.get("nickname")).trim();
+            // Older long names can remain while unrelated profile fields are edited.
+            if (!java.util.Objects.equals(nextNickname, u.getNickname())) {
+                u.setNickname(nicknameConfigService.normalizeUserNickname(nextNickname));
+            }
         }
         if (body.get("avatarUrl") != null) {
             String avatar = String.valueOf(body.get("avatarUrl"));
@@ -3807,7 +3816,8 @@ public class SocialService {
     public long countUnreadMomentInteractions(Long userId) {
         Long cnt = momentInteractionMapper.selectCount(new LambdaQueryWrapper<MomentInteraction>()
                 .eq(MomentInteraction::getRecipientUserId, userId)
-                .eq(MomentInteraction::getIsRead, false));
+                .eq(MomentInteraction::getIsRead, false)
+                .in(MomentInteraction::getType, List.of("like", "comment", "reply")));
         return cnt == null ? 0L : cnt;
     }
 

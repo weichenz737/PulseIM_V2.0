@@ -1,5 +1,4 @@
 import type { Router, RouteLocationNormalizedLoaded } from 'vue-router'
-import { closeDialog } from 'vant'
 import { markRouteTransitionBack } from '@/router/transition'
 
 const AUTH_PREFIXES = ['/login', '/register', '/forgot-password']
@@ -70,7 +69,9 @@ function closeTopmostPageLayer(): boolean {
 
   if (top.classList.contains('forced-update-mask') || top.closest('.forced-update-mask')) return true
   if (top.classList.contains('van-dialog') || top.querySelector('.van-dialog')) {
-    closeDialog()
+    // closeDialog() only hides Vant's dialog; its Promise remains pending and
+    // can leave a route guard blocked forever. Use the cancel action instead.
+    top.querySelector<HTMLElement>('.van-dialog__cancel')?.click()
     return true
   }
 
@@ -78,6 +79,7 @@ function closeTopmostPageLayer(): boolean {
     '.van-image-preview__close-icon',
     '.van-popup__close-icon',
     '.van-action-sheet__cancel',
+    '.van-picker__cancel',
     '.van-dialog__cancel',
     '[data-native-back-close]',
     '[aria-label="关闭"]',

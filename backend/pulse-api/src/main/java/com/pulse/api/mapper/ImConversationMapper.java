@@ -12,7 +12,7 @@ import java.util.List;
 @Mapper
 public interface ImConversationMapper extends BaseMapper<ImConversation> {
 
-    @Select("""
+    String LIST_SQL = """
             SELECT c.id,
                    c.type,
                    CASE
@@ -189,6 +189,21 @@ public interface ImConversationMapper extends BaseMapper<ImConversation> {
             ORDER BY COALESCE(m.pinned, FALSE) DESC,
                      lm.send_time DESC NULLS LAST,
                      c.last_msg_time DESC NULLS LAST
-            """)
+            """;
+
+    @Select(LIST_SQL)
     List<ConversationVO> listByUserId(@Param("userId") Long userId);
+    @org.apache.ibatis.annotations.SelectProvider(type = SubsetSql.class, method = "build")
+    List<ConversationVO> listSubset(@Param("userId") Long userId, @Param("ids") List<Long> ids);
+
+    class SubsetSql {
+        public static String build(java.util.Map<String, Object> args) {
+            List<?> ids = (List<?>) args.get("ids");
+            if (ids == null || ids.isEmpty()) return LIST_SQL.replace("WHERE m.user_id = #{userId}", "WHERE FALSE AND m.user_id = #{userId}");
+            String placeholders = java.util.stream.IntStream.range(0, ids.size())
+                    .mapToObj(i -> "#{ids[" + i + "]}").collect(java.util.stream.Collectors.joining(","));
+            return LIST_SQL.replace("WHERE m.user_id = #{userId}", "WHERE m.user_id = #{userId} AND c.id IN (" + placeholders + ")");
+        }
+    }
 }
+

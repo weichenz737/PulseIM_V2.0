@@ -39,6 +39,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/local-dev.ps1 -Act
 
 用户端已实现：登录、注册三步、消息列表（对齐 `ui设计图`）。
 
+## iOS 本地开发
+
+使用 macOS、Xcode、Node.js 22 或更高版本。从仓库根目录执行：
+
+```bash
+cd frontend/mobile
+npm ci
+npm run cap:sync:ios
+npm run cap:open:ios
+```
+
+在 Xcode 中选择 `App` scheme 和 iPhone 模拟器。连接真机时，在 Signing & Capabilities 中选择自己的开发团队。也可以在终端运行 `npm run cap:run:ios` 安装到已启动的模拟器，或运行 `npm run cap:run:ios -- <模拟器 UDID>` 指定设备。真机使用 Xcode 运行。
+
+iOS 和 Android 共用 Vue 页面、主题和聊天逻辑。连接测试后端时，可在构建前为 `VITE_SERVER_ORIGIN` 配置设备可访问且证书受信任的 HTTPS 服务地址。同一个地址用于派生 WSS 连接。
+
 ## Docker 开发编排
 
 这套编排使用开发默认凭据。Linux 正式部署前请阅读 `deploy/PRODUCTION.md`，准备证书、密钥、MinIO 和公网地址配置。

@@ -400,7 +400,7 @@ async function selectRange(value: MomentsVisibleRange) {
         <button type="button" class="item" @click="openBlocked">
           <div class="item-left">
             <span class="item-icon">
-              <span class="material-symbols-outlined">block</span>
+              <AppIcon class="material-symbols-outlined" name="block" />
             </span>
             <div class="item-text">
               <span class="item-label">黑名单</span>
@@ -425,10 +425,10 @@ async function selectRange(value: MomentsVisibleRange) {
           @click="selectRange(opt.value)"
         >
           <span>{{ opt.label }}</span>
-          <span
+          <AppIcon
             v-if="settings.momentsVisibleRange === opt.value"
             class="material-symbols-outlined check"
-          >check</span>
+           name="check" />
         </button>
         <button type="button" class="sheet-cancel" @click="showRangePicker = false">取消</button>
       </div>

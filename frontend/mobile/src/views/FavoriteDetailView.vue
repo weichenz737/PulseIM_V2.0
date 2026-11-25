@@ -2,13 +2,11 @@
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { smartBack } from '@/utils/navBack'
-import {
-  showConfirmDialog,
-  showImagePreview,
+import { showConfirmDialog,
   showLoadingToast,
   closeToast,
-  showToast,
-} from 'vant'
+  showToast } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import {
   fetchFavorite,
   fetchLocatableMessage,
@@ -520,7 +518,7 @@ async function onRemove() {
         </div>
 
         <button type="button" class="locate-button" :disabled="locating" @click="locateOriginalMessage">
-          <span class="material-symbols-outlined">my_location</span>
+          <AppIcon class="material-symbols-outlined" name="my_location" />
           {{ locating ? '正在定位…' : item.msgType === 10 ? '查看朋友圈动态' : '定位到原消息' }}
         </button>
 
@@ -603,7 +601,7 @@ async function onRemove() {
           </div>
 
           <div v-else-if="item.msgType === 6 && locationPayload" class="location-card">
-            <span class="material-symbols-outlined location-icon">place</span>
+            <AppIcon class="material-symbols-outlined location-icon" name="place" />
             <div class="location-info">
               <div class="location-name">{{ locationPayload.name || '位置信息' }}</div>
               <div class="location-address">{{ locationPayload.address || '暂无详细地址' }}</div>
@@ -631,10 +629,10 @@ async function onRemove() {
                 class="moment-fav-thumb"
                 @click="openMomentImage(index)"
               />
-              <span
+              <AppIcon
                 v-if="item.mediaTypes?.[index] === 'video'"
                 class="material-symbols-outlined moment-fav-play"
-              >play_circle</span>
+               name="play_circle" />
             </div>
           </div>
 

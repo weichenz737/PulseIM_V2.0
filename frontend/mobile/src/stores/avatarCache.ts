@@ -1,8 +1,9 @@
+import { openBinaryCache } from '@/utils/binaryCache'
 import { getToken, refreshTokenIfNeeded } from '@/api/http'
 import { fetchBinaryResponse } from '../../../shared/resumableDownload.ts'
 
 const STORAGE_KEY = 'pulse_avatar_cache_v1'
-const MAX_ENTRIES = 160
+const MAX_ENTRIES = 1024
 const ACCOUNT_AVATAR_CACHE_NAME = 'pulse-account-avatar-cache-v1'
 const CHAT_AVATAR_CACHE_NAME = 'pulse-chat-avatar-cache-v1'
 
@@ -69,25 +70,30 @@ export function getCachedAvatar(
 }
 
 /** Save a stable, already-resolved avatar URL for the next chat entry. */
-export function setCachedAvatar(
-  ownerId: string,
-  targetId: string,
-  avatar: string,
-  kind: 'user' | 'group' = 'user',
-): void {
-  if (
-    !ownerId
-    || !targetId
-    || !avatar
-    || avatar.startsWith('data:')
-    || avatar.startsWith('blob:')
-  ) return
+export interface AvatarCacheEntry {
+  targetId: string
+  avatar: string
+  kind?: 'user' | 'group'
+}
+
+/** A full inbox refresh writes one snapshot, rather than one per conversation. */
+export function setCachedAvatarBatch(ownerId: string, entries: AvatarCacheEntry[]): void {
+  if (!ownerId) return
   loadStorage()
-  const key = cacheKey(ownerId, targetId, kind)
-  memoryCache.delete(key)
-  memoryCache.set(key, avatar)
-  trimCache()
-  persistStorage()
+  let changed = false
+  for (const { targetId, avatar, kind = 'user' } of entries) {
+    if (!targetId || !avatar || avatar.startsWith('data:') || avatar.startsWith('blob:')) continue
+    const key = cacheKey(ownerId, targetId, kind)
+    if (memoryCache.get(key) === avatar) continue
+    memoryCache.delete(key)
+    memoryCache.set(key, avatar)
+    changed = true
+  }
+  if (changed) { trimCache(); persistStorage() }
+}
+
+export function setCachedAvatar(ownerId: string, targetId: string, avatar: string, kind: 'user' | 'group' = 'user'): void {
+  setCachedAvatarBatch(ownerId, [{ targetId, avatar, kind }])
 }
 
 export function removeCachedAvatar(
@@ -159,9 +165,8 @@ export async function loadCachedAccountAvatar(
   if (existing) return existing
 
   const task = (async () => {
-    if (typeof caches === 'undefined') return ''
     try {
-      const cache = await caches.open(ACCOUNT_AVATAR_CACHE_NAME)
+      const cache = await openBinaryCache(ACCOUNT_AVATAR_CACHE_NAME)
       const request = accountAvatarRequest(id, url)
       let response = await cache.match(request)
       if (!response) {
@@ -266,9 +271,8 @@ export async function loadCachedChatAvatar(
   if (existing) return existing
 
   const task = (async () => {
-    if (typeof caches === 'undefined') return ''
     try {
-      const cache = await caches.open(CHAT_AVATAR_CACHE_NAME)
+      const cache = await openBinaryCache(CHAT_AVATAR_CACHE_NAME)
       const request = chatAvatarRequest(key)
       let response = await cache.match(request)
       if (!response) {

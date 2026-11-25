@@ -4,13 +4,12 @@ import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { smartBack } from '@/utils/navBack'
 import {
-  fetchMyRingtone,
-  setMyRingtone,
   type CallRingtoneItem,
 } from '@/api/callRingtone'
 import {
   playPreviewRingtone,
-  prefetchCallRingtones,
+  choosePersonalRingtone,
+  loadPersonalRingtone,
   prefetchRingtoneList,
   stopPreviewRingtone,
   unlockCallRingtoneAudio,
@@ -68,7 +67,7 @@ async function load() {
   loading.value = true
   try {
     unlockCallRingtoneAudio()
-    const data = await fetchMyRingtone(true)
+    const data = await loadPersonalRingtone()
     list.value = data.list || []
     selectedId.value = data.selectedId
     effectiveId.value = data.id
@@ -91,11 +90,10 @@ async function choose(item: CallRingtoneItem) {
   saving.value = true
   stopPreview()
   try {
-    const data = await setMyRingtone(item.id)
+    const data = await choosePersonalRingtone(item)
     selectedId.value = data.selectedId
     effectiveId.value = data.id
     list.value = data.list || list.value
-    void prefetchCallRingtones()
     showToast('已设置来电铃声')
   } catch (e) {
     showToast(e instanceof Error ? e.message : '设置失败')
@@ -119,7 +117,7 @@ onUnmounted(stopPreview)
     </header>
 
     <main class="main">
-      <p class="tip">一对一通话时，对方会听到你选择的铃声；群通话仅接收方响铃。</p>
+      <p class="tip">收到语音或视频来电时，会播放你选择的铃声，音量跟随手机通知设置。</p>
 
       <section v-if="loading" class="empty">加载中…</section>
       <section v-else-if="empty" class="empty">暂无可用铃声，请联系管理员在后台上传</section>
@@ -144,7 +142,7 @@ onUnmounted(stopPreview)
               <span v-if="isPlaying(item)" class="wave" aria-hidden="true">
                 <i /><i /><i /><i />
               </span>
-              <span v-else class="material-symbols-outlined">pause</span>
+              <AppIcon v-else class="material-symbols-outlined" name="pause" />
             </button>
             <div class="menu-text">
               <div class="menu-title">

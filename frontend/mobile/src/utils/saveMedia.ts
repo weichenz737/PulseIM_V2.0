@@ -67,7 +67,7 @@ export async function saveMediaToDevice(
   const blob = await res.blob()
   const mime = options.mimeType || blob.type || 'application/octet-stream'
   const name = guessFilename(url, mime, options.filename)
-  const mediaType = mime.startsWith('video/') ? 'video' : 'image'
+  const mediaType = mime.startsWith('video/') ? 'video' : mime.startsWith('image/') ? 'image' : 'file'
 
   // 原生端：先申请相册/存储权限，再写入
   try {
@@ -87,7 +87,7 @@ export async function saveMediaToDevice(
   try {
     const shareData: ShareData = {
       files: [file],
-      title: isVideoMedia(mime, name) ? '保存视频' : '保存图片',
+      title: mediaType === 'file' ? '保存文件' : isVideoMedia(mime, name) ? '保存视频' : '保存图片',
     }
     if (typeof navigator.share === 'function' && navigator.canShare?.(shareData)) {
       try {

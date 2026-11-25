@@ -7,6 +7,7 @@ import { createGroupConversation } from '@/api/conversation'
 import { useUserStore } from '@/stores/user'
 import { smartBack } from '@/utils/navBack'
 import UserAvatar from '@/components/UserAvatar.vue'
+import { defaultGroupName, conversationNameTooLong } from '@/utils/conversationNames'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -43,7 +44,7 @@ const defaultTitle = computed(() => {
     .slice(0, 3)
   if (names.length === 0) return ''
   const me = userStore.nickname || '我'
-  return `${me}、${names.join('、')}${selected.value.size > 3 ? '…' : ''}`
+  return defaultGroupName(`${me}、${names.join('、')}${selected.value.size > 3 ? '…' : ''}`)
 })
 
 onMounted(async () => {
@@ -91,12 +92,19 @@ async function submit() {
     showToast('请至少选择一位好友')
     return
   }
-  const title = (groupName.value.trim() || defaultTitle.value || '新建群聊').slice(0, 32)
+  const title = groupName.value.trim() || defaultTitle.value || '新建群聊'
+  if (conversationNameTooLong(title)) { showToast('群名称不能超过12个字'); return }
   submitting.value = true
   showLoadingToast({ message: '创建中...', forbidClick: true })
   try {
-    const conv = await createGroupConversation(title, [...selected.value])
+    const memberIds = [...selected.value]
+    const founders = [
+      { userId: userStore.userId, avatar: userStore.avatar },
+      ...memberIds.map(userId => ({ userId, avatar: contacts.value.find(contact => contact.userId === userId)?.avatarUrl })),
+    ]
+    const conv = await createGroupConversation(title, memberIds, founders)
     closeToast()
+    if (conv.avatarSetupFailed) showToast('群聊已创建，群头像保存失败，请检查网络')
     router.replace({
       path: `/chat/${conv.id}`,
       query: {
@@ -137,7 +145,7 @@ async function submit() {
         v-model="groupName"
         class="name-input"
         type="text"
-        maxlength="32"
+        maxlength="12"
         :placeholder="defaultTitle || '群名称（可选）'"
       />
     </div>
@@ -173,7 +181,7 @@ async function submit() {
         @click="toggle(c.userId)"
       >
         <span class="check" :class="{ on: isSelected(c.userId) }">
-          <span v-if="isSelected(c.userId)" class="material-symbols-outlined">check</span>
+          <AppIcon v-if="isSelected(c.userId)" class="material-symbols-outlined" name="check" />
         </span>
         <div class="avatar">
           <UserAvatar

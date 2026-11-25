@@ -3,6 +3,7 @@ defineOptions({ name: 'GeneralSettingsView' })
 import { useRouter } from 'vue-router'
 import { smartBack } from '@/utils/navBack'
 import { usePreferenceStore } from '@/stores/preference'
+import { isNativeApp } from '@/native'
 
 const router = useRouter()
 const pref = usePreferenceStore()
@@ -41,6 +42,10 @@ function goFriendPermissions() {
 
     <main class="main">
       <section class="menu-card">
+        <button v-if="isNativeApp" type="button" class="menu-row" @click="router.push('/settings/notifications')">
+          <div class="menu-left"><AppIcon name="bell" class="menu-ico" /><div class="menu-title">消息通知</div></div>
+          <div class="menu-right"><AppIcon name="chevron_right" class="chevron" /></div>
+        </button>
         <button type="button" class="menu-row" @click="goSecurity">
           <div class="menu-left">
             <AppIcon name="shield" class="menu-ico" />
@@ -67,7 +72,7 @@ function goFriendPermissions() {
 
         <button type="button" class="menu-row" @click="goFontSize">
           <div class="menu-left">
-            <span class="material-symbols-outlined menu-ico">format_size</span>
+            <AppIcon class="material-symbols-outlined menu-ico" name="format_size" />
             <div class="menu-text">
               <div class="menu-title">字体大小</div>
               <div class="menu-desc">调节聊天消息文字大小</div>
@@ -81,7 +86,7 @@ function goFriendPermissions() {
 
         <button type="button" class="menu-row" @click="goRingtone">
           <div class="menu-left">
-            <span class="material-symbols-outlined menu-ico">ring_volume</span>
+            <AppIcon class="material-symbols-outlined menu-ico" name="ring_volume" />
             <div class="menu-text">
               <div class="menu-title">来电铃声</div>
               <div class="menu-desc">选择语音/视频来电时的铃声</div>

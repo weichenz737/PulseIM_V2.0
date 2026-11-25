@@ -18,6 +18,8 @@
   --pulse-on-primary: #002e69;
   --pulse-on-primary-container: #00285c;
   --pulse-secondary: #42e355;
+  --pulse-presence-online: #42e355;
+  --pulse-presence-offline: #8b90a0;
   --pulse-text: #e3e2e7;
   --pulse-text-secondary: #c1c6d7;
   --pulse-outline: #8b90a0;
@@ -894,7 +896,6 @@ button:disabled {
   border-color: rgba(137, 196, 228, 0.42) !important;
 }
 
-:root[data-theme='light'] .contacts-page .quick-sections,
 :root[data-theme='light'] .contacts-page .letter-group {
   margin: 0 12px 10px;
   overflow: hidden;
@@ -908,13 +909,6 @@ button:disabled {
   background: linear-gradient(90deg, rgba(207, 238, 255, 0.9), rgba(242, 249, 255, 0.75)) !important;
 }
 
-:root[data-theme='light'] .contacts-page .section-item {
-  padding-top: 10px !important;
-  padding-bottom: 10px !important;
-  gap: 12px !important;
-}
-
-:root[data-theme='light'] .contacts-page .section-item:active,
 :root[data-theme='light'] .contacts-page .contact-item:active {
   background: rgba(0, 122, 255, 0.06) !important;
 }
@@ -939,7 +933,6 @@ button:disabled {
   background: var(--pulse-divider) !important;
 }
 
-:root[data-theme='dark'] .contacts-page .quick-sections,
 :root[data-theme='dark'] .contacts-page .letter-group {
   margin: 0 12px 10px;
   overflow: hidden;
@@ -951,12 +944,6 @@ button:disabled {
 
 :root[data-theme='dark'] .contacts-page .letter-label {
   background: var(--pulse-surface-low) !important;
-}
-
-:root[data-theme='dark'] .contacts-page .section-item {
-  padding-top: 10px !important;
-  padding-bottom: 10px !important;
-  gap: 12px !important;
 }
 
 :root[data-theme='light'] .me-page .profile-card {
@@ -1072,19 +1059,6 @@ button:disabled {
   color: #087ed7 !important;
 }
 
-:root[data-theme='light'] .chat-page .bubble:not(.mine):not(.business):not(.image):not(.video):not(.location) {
-  color: #172536 !important;
-  background: linear-gradient(145deg, #ffffff 0%, #f4faff 100%) !important;
-  border: 1px solid rgba(137, 196, 228, 0.42) !important;
-  box-shadow: 0 7px 20px rgba(34, 112, 165, 0.09) !important;
-}
-
-:root[data-theme='light'] .chat-page .bubble.mine:not(.business):not(.image):not(.video):not(.location) {
-  color: #ffffff !important;
-  background: linear-gradient(135deg, #75dafa 0%, #43b2ee 48%, #6398f3 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.4) !important;
-}
-
 :root[data-theme='light'] .chat-page .bubble .mention-hl {
   color: #0759b8 !important;
   font-weight: 700;
@@ -1100,7 +1074,7 @@ button:disabled {
   border: 1px solid rgba(125, 190, 225, 0.38) !important;
 }
 
-:root[data-theme='light'] .chat-page .system-tip-time {
+:root[data-theme='light'] .chat-page .chat-time-divider {
   color: #718ea4 !important;
 }
 
@@ -1237,42 +1211,6 @@ button:disabled {
 
 :root[data-platform='android'] .messages-page .conv-preview {
   line-height: calc(18px * var(--pulse-font-scale, 1));
-}
-
-/* 用户资料页：返回 / 更多 */
-:root[data-theme='light'] .contact-detail-page .hero-btn {
-  color: #087ed7 !important;
-  background: rgba(255, 255, 255, 0.88) !important;
-  border: 1px solid rgba(137, 196, 228, 0.45);
-  box-shadow: 0 4px 14px rgba(34, 112, 165, 0.12);
-}
-
-:root[data-theme='light'] .contact-detail-page .hero-gradient {
-  background: linear-gradient(
-    to top,
-    rgba(10, 22, 35, 0.82) 0%,
-    rgba(10, 22, 35, 0.34) 42%,
-    transparent 72%
-  ) !important;
-}
-
-:root[data-theme='light'] .contact-detail-page .hero-bg {
-  background-color: #d6ecff !important;
-  background-image:
-    radial-gradient(circle at 78% 18%, rgba(70, 161, 225, 0.42), transparent 38%),
-    radial-gradient(circle at 18% 58%, rgba(145, 191, 235, 0.35), transparent 42%),
-    linear-gradient(145deg, #8ecdf3 0%, #b8dcf5 52%, #d8ecfa 100%) !important;
-}
-
-:root[data-theme='light'] .contact-detail-page :is(
-  .profile-name,
-  .profile-meta,
-  .profile-nickname,
-  .profile-region,
-  .profile-signature
-) {
-  color: #ffffff !important;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
 :root[data-theme='light'] .pulse-switch:not(.on) {

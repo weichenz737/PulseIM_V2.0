@@ -1,3 +1,4 @@
+import { currentLocalUser, localMessages, localMessage, saveLocalMessage, deleteLocalMessages, searchLocalMessages } from '@/localMessages/repository'
 import http, { type ApiResult } from './http'
 import {
   fileDownloadUrl,
@@ -67,6 +68,7 @@ export interface FilePayload {
   transcript?: string
   /** 发送方勾选“原图/原视频”后保留该标记，接收方不再提示查看原图。 */
   originalSent?: boolean
+  inlineThumb?: string
 }
 
 export interface ContactCardPayload {
@@ -132,7 +134,7 @@ export interface ChatMessage {
   fileId?: string
 }
 
-interface BackendMessageVO {
+export interface BackendMessageVO {
   id: number | string
   conversationId: number | string
   fromUserId: number | string
@@ -163,7 +165,7 @@ interface BackendMessageVO {
   autoDeleteExpiresAt?: string
 }
 
-function mapMessage(vo: BackendMessageVO, myUserId: string): ChatMessage {
+export function mapMessage(vo: BackendMessageVO, myUserId: string): ChatMessage {
   const fromId = String(vo.fromUserId)
   // REST responses from newer servers carry the attachment in `file`, while
   // legacy rows can still only contain the JSON/file marker in `content`.
@@ -269,6 +271,8 @@ function normalizeBackendFile(fileId?: string, raw?: Partial<FilePayload> & { do
     height: raw?.height != null ? Number(raw.height) : undefined,
     durationMs: raw?.durationMs != null ? Number(raw.durationMs) : undefined,
     originalSent: raw?.originalSent === true,
+    inlineThumb: typeof raw?.inlineThumb === 'string' && raw.inlineThumb.length <= 1800
+      && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(raw.inlineThumb) ? raw.inlineThumb : undefined,
   }
 }
 
@@ -281,22 +285,13 @@ export function normalizeMessageFilePayload(
   return normalizeBackendFile(fileId, raw)
 }
 
-export async function fetchMessages(
-  conversationId: string,
-  myUserId: string,
-  options?: { after?: string; before?: string; limit?: number },
-): Promise<ChatMessage[]> {
-  const { data } = await http.get<ApiResult<BackendMessageVO[]>>(
-    `/v1/conversations/${conversationId}/messages`,
-    {
-      params: {
-        after: options?.after || undefined,
-        before: options?.before || undefined,
-        limit: options?.limit || undefined,
-      },
-    },
-  )
-  return (data.data || []).map((m) => mapMessage(m, myUserId))
+/** Ordinary history reads never contact the server. */
+export async function fetchMessages(conversationId: string, myUserId: string,
+  options?: { after?: string; afterId?: string; before?: string; beforeId?: string; limit?: number }): Promise<ChatMessage[]> {
+  return localMessages(conversationId, {
+    after: options?.after ? Date.parse(options.after) : undefined, afterId: options?.afterId,
+    before: options?.before ? Date.parse(options.before) : undefined, beforeId: options?.beforeId, limit: options?.limit,
+  }, myUserId === 'me' ? undefined : myUserId)
 }
 
 export async function searchMessages(
@@ -309,18 +304,7 @@ export async function searchMessages(
     to?: string
   },
 ): Promise<ChatMessage[]> {
-  const { data } = await http.get<ApiResult<BackendMessageVO[]>>(
-    `/v1/conversations/${conversationId}/messages/search`,
-    {
-      params: {
-        q: keyword || undefined,
-        filter: options?.filter || undefined,
-        from: options?.from || undefined,
-        to: options?.to || undefined,
-      },
-    },
-  )
-  return (data.data || []).map((m) => mapMessage(m, myUserId))
+  return searchLocalMessages(conversationId, keyword, options, myUserId === 'me' ? undefined : myUserId)
 }
 
 export interface SendMessagePayload {
@@ -337,21 +321,16 @@ export interface SendMessagePayload {
 }
 
 async function postMessage(payload: SendMessagePayload): Promise<ChatMessage> {
-  const { data } = await http.post<ApiResult<BackendMessageVO>>(
-    `/v1/conversations/${payload.conversationId}/messages`,
-    {
-      content: payload.content,
-      toUserId: payload.toUserId,
-      clientMsgId: payload.clientMsgId,
-      replyToMsgId: payload.replyToMsgId,
-      msgType: payload.msgType ?? 0,
-      mentionUserIds: (payload.mentionUserIds || []).map((id) => Number(id)),
-      atAll: !!payload.atAll,
-      fileId: payload.fileId,
-    },
-  )
-  const vo = data.data
-  return mapMessage(vo, String(vo.fromUserId))
+  const owner = currentLocalUser()
+  const { data } = await http.post<ApiResult<BackendMessageVO>>(`/v1/conversations/${payload.conversationId}/messages`, {
+    content: payload.content, toUserId: payload.toUserId, clientMsgId: payload.clientMsgId,
+    replyToMsgId: payload.replyToMsgId, msgType: payload.msgType ?? 0,
+    mentionUserIds: (payload.mentionUserIds || []).map(Number), atAll: !!payload.atAll, fileId: payload.fileId,
+  })
+  const message = mapMessage(data.data, String(data.data.fromUserId))
+  void saveLocalMessage(message, owner).catch(() => {})
+  window.dispatchEvent(new Event('pulse:request-local-sync'))
+  return message
 }
 
 function isTransientSendError(error: unknown) {
@@ -364,6 +343,7 @@ function isTransientSendError(error: unknown) {
 }
 
 async function sendViaWebSocket(payload: SendMessagePayload): Promise<ChatMessage> {
+  const owner = payload.fromUserId || currentLocalUser()
   const ready = await ensureWsReady(getToken(), 6000)
   if (!ready) throw new Error('WebSocket 未连接')
   const ack = await sendChatMessageAwaitAck({
@@ -374,13 +354,14 @@ async function sendViaWebSocket(payload: SendMessagePayload): Promise<ChatMessag
       msgType: payload.msgType ?? 0,
       fileId: payload.fileId,
       replyToMsgId: payload.replyToMsgId,
+      inlineThumb: payload.msgType === 1 ? parseFilePayload(payload.content)?.inlineThumb : undefined,
       mentionUserIds: payload.mentionUserIds || [],
       atAll: !!payload.atAll,
   })
-  return {
+  const message: ChatMessage = {
       id: ack.msgId || payload.clientMsgId,
       conversationId: payload.conversationId,
-      fromUserId: payload.fromUserId || '',
+      fromUserId: owner,
       toUserId: payload.toUserId || '',
       content: payload.content,
       msgType: payload.msgType ?? 0,
@@ -393,6 +374,9 @@ async function sendViaWebSocket(payload: SendMessagePayload): Promise<ChatMessag
       atAll: payload.atAll,
       deliveryState: 'sent',
   }
+  void saveLocalMessage(message, owner).catch(() => window.dispatchEvent(new Event('pulse:request-local-sync')))
+  window.dispatchEvent(new Event('pulse:request-local-sync'))
+  return message
 }
 
 export async function sendTextMessage(payload: SendMessagePayload): Promise<ChatMessage> {
@@ -497,6 +481,8 @@ export async function deleteMessages(
   mode: 'self' | 'both' = 'self',
 ): Promise<void> {
   await http.post(`/v1/conversations/${conversationId}/messages/delete`, { msgIds, mode })
+  await deleteLocalMessages(msgIds)
+  await deleteLocalMessages(msgIds)
 }
 
 export async function forwardMessages(
@@ -778,15 +764,10 @@ export function copyableText(msg: ChatMessage): string {
   }
 }
 
-export async function fetchMessage(
-  conversationId: string,
-  msgId: string,
-  myUserId: string,
-): Promise<ChatMessage> {
-  const { data } = await http.get<ApiResult<BackendMessageVO>>(
-    `/v1/conversations/${conversationId}/messages/${encodeURIComponent(msgId)}`,
-  )
-  return mapMessage(data.data, myUserId)
+export async function fetchMessage(conversationId: string, msgId: string, myUserId: string): Promise<ChatMessage> {
+  const message = await localMessage(conversationId, msgId, myUserId === 'me' ? undefined : myUserId)
+  if (!message) throw new Error('本机暂无这条消息，请先恢复以前的聊天记录')
+  return message
 }
 
 /**

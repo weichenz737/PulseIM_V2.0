@@ -306,7 +306,7 @@ onBeforeUnmount(() => {
         <span>{{ conversationTitle }}</span>
       </div>
       <button type="button" class="round-btn" aria-label="查看全部成员" @click="renderParticipants(true)">
-        <span class="material-symbols-outlined">center_focus_strong</span>
+        <AppIcon class="material-symbols-outlined" name="center_focus_strong" />
       </button>
     </header>
 
@@ -330,11 +330,11 @@ onBeforeUnmount(() => {
       </div>
 
       <AppButton variant="primary" v-if="!sharing" type="button" class="primary-action" :disabled="locating || !!mapError" @click="startSharing">
-        <span class="material-symbols-outlined">share_location</span>{{ actionLabel }}
+        <AppIcon class="material-symbols-outlined" name="share_location" />{{ actionLabel }}
       </AppButton>
       <template v-else>
         <button v-if="isInitiator" type="button" class="end-session-action" @click="stopSharing(true)">
-          <span class="material-symbols-outlined">stop_circle</span>结束位置共享
+          <AppIcon class="material-symbols-outlined" name="stop_circle" />结束位置共享
         </button>
         <button type="button" class="stop-action" @click="stopSharing(false)">
           <AppIcon name="logout" />{{ isInitiator ? '仅退出共享' : '退出位置共享' }}

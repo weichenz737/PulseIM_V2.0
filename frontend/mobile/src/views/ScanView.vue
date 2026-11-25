@@ -231,6 +231,12 @@ async function onAlbumSelected(e: Event) {
 
 async function handleScanResult(raw: string) {
   const text = raw.trim()
+  const walletMatch = text.match(/^pulse:\/\/wallet\/receive\/(\d+)$/i)
+  if (walletMatch) {
+    stopCamera()
+    router.replace(`/wallet/pay/${walletMatch[1]}`)
+    return
+  }
   const desktopLoginMatch = text.match(/^pulse:\/\/desktop-login\/([A-Za-z0-9]{20,64})$/i)
   if (desktopLoginMatch) {
     stopCamera()

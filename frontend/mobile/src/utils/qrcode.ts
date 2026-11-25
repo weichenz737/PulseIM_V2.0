@@ -1,4 +1,6 @@
 import QRCode from 'qrcode'
+import { currentLocalUser } from '@/localMessages/repository'
+import { cachedDisplayImage } from './displayImageCache'
 import { nativeMediaGallery } from '@/native'
 import { isAndroid } from '@/native/platform'
 
@@ -13,12 +15,14 @@ export function groupQrPayload(conversationId: string): string {
 }
 
 export async function renderQrDataUrl(payload: string, size = 280): Promise<string> {
-  return QRCode.toDataURL(payload, {
-    width: size,
-    margin: 2,
-    color: { dark: '#121317', light: '#ffffff' },
-    errorCorrectionLevel: 'M',
-  })
+  return cachedDisplayImage(currentLocalUser(), 'qr-code:' + size, JSON.stringify([1, payload]), async () => ({
+    value: await QRCode.toDataURL(payload, {
+      width: size,
+      margin: 4,
+      color: { dark: '#121317', light: '#ffffff' },
+      errorCorrectionLevel: 'M',
+    }),
+  }))
 }
 
 function isAppleTouchDevice(): boolean {
@@ -47,8 +51,13 @@ export type SaveQrResult = 'gallery' | 'shared' | 'downloaded' | 'opened' | 'can
  * - iOS 分享不可用时：打开大图，提示长按保存
  */
 export async function saveQrToDevice(payload: string, filename: string): Promise<SaveQrResult> {
-  const name = normalizeFilename(filename)
   const dataUrl = await renderQrDataUrl(payload, 512)
+  return saveQrImageToDevice(dataUrl, filename)
+}
+
+/** Save an already composed QR poster through the same native/browser flow. */
+export async function saveQrImageToDevice(dataUrl: string, filename: string): Promise<SaveQrResult> {
+  const name = normalizeFilename(filename)
 
   if (isAndroid) {
     // 直接把 base64 交给原生层写入 MediaStore，避免 fetch/File/FileReader

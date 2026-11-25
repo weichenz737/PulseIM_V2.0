@@ -1,10 +1,10 @@
 import { createApp } from 'vue'
+import { keyboardVisibleHeight } from './utils/keyboardViewport'
 import { createPinia } from 'pinia'
 import {
   Tabbar,
   TabbarItem,
   Toast,
-  ActionSheet,
   Loading,
   Dialog,
   SwipeCell,
@@ -21,7 +21,7 @@ import {
 import App from './App.vue'
 import router from './router'
 import { usePreferenceStore } from '@/stores/preference'
-import { initializeNativeShell, isNativeApp } from '@/native'
+import { initializeNativeShell, isAndroid, isIOS, isNativeApp } from '@/native'
 import { initializeNativeBinaryFetch } from '@/native/binaryFetch'
 import { hideSplashScreen } from '@/native/splashScreen'
 import { applyNativeStatusBar, getNativeSafeAreaInsets } from '@/native/statusBar'
@@ -30,12 +30,14 @@ import { initializeServerOrigin } from '@/config/endpoints'
 import 'vant/lib/index.css'
 import './styles/global.css'
 import './styles/design-system.css'
+import './styles/flow-blue.css'
 import AppButton from './components/AppButton.vue'
 import IconBack from './components/IconBack.vue'
 import IconMore from './components/IconMore.vue'
 import AppIcon from './components/AppIcon.vue'
 import { installInputFocusGuard } from './utils/inputFocusGuard'
 import AppBottomSheet from './components/AppBottomSheet.vue'
+import AppActionSheet from './components/AppActionSheet.vue'
 
 // Material Symbols uses English ligatures such as "home" and "search".
 // Reveal icon slots only after the bundled font can render those ligatures.
@@ -119,7 +121,7 @@ if (isNativeApp) installInputFocusGuard()
  */
 function syncInitialNativeBackground() {
   if (!isNativeApp) return
-  const color = '#f7faff'
+  const color = '#edf5ff'
   document.documentElement.style.backgroundColor = color
   void applyNativeStatusBar(color, 'light', color).catch(() => {})
 }
@@ -173,6 +175,7 @@ function isSoftKeyboardOpen(): boolean {
 }
 
 function computeSafeAreaTopPx(): number {
+  if (isIOS) return 0
   const probe = document.createElement('div')
   probe.style.cssText =
     'position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top, 0px);'
@@ -221,7 +224,7 @@ function syncSafeAreaTopVar(force = false) {
 
 syncSafeAreaTopVar(true)
 function syncNativeSafeAreaInsets() {
-  if (!isNativeApp || isSoftKeyboardOpen()) return
+  if (!isAndroid || isSoftKeyboardOpen()) return
   void getNativeSafeAreaInsets()
     .then(({ top, bottom, left, right }) => {
       const nativeTop = Math.round(Math.max(0, Math.min(Number(top) || 0, 59)))
@@ -296,7 +299,8 @@ function syncKeyboardViewport() {
   const keyboardHeight = Number.parseFloat(
     getComputedStyle(root).getPropertyValue('--pulse-keyboard-height'),
   ) || 0
-  const keyboardOpen = nativeKeyboardOpen || keyboardHeight > 48 || layoutDrop > 80 || visualDrop > 80
+  const nativeBoundary = Number.parseFloat(getComputedStyle(root).getPropertyValue('--pulse-native-visible-height')) || 0
+  const keyboardOpen = nativeBoundary > 0 || nativeKeyboardOpen || keyboardHeight > 48 || layoutDrop > 80 || visualDrop > 80
 
   // During keyboard hide Android can clear the native class while the WebView
   // is still shortened. Do not record that shortened height as the next
@@ -319,15 +323,7 @@ function syncKeyboardViewport() {
   }
 
   const nativeLayoutAlreadyResized = nativeKeyboardOpen && layoutDrop > 48
-  const bothViewportsResized = nativeKeyboardOpen && layoutDrop > 48 && visualDrop > 48
-  const nativeVisibleHeight = nativeKeyboardOpen && keyboardHeight > 0 && !nativeLayoutAlreadyResized
-    ? Math.max(1, keyboardBaseViewportHeight - keyboardHeight)
-    : 0
-  const visibleHeight = nativeLayoutAlreadyResized
-    ? (bothViewportsResized ? Math.max(layoutHeight, visualBottom) : layoutHeight)
-    : nativeVisibleHeight > 0
-      ? nativeVisibleHeight
-      : Math.min(layoutHeight, visualBottom)
+  const visibleHeight = keyboardVisibleHeight(layoutHeight, visualBottom, keyboardBaseViewportHeight, nativeKeyboardOpen ? keyboardHeight : 0, nativeBoundary)
   const keyboardOffset = nativeLayoutAlreadyResized
     ? 0
     : Math.max(keyboardHeight, Math.max(0, keyboardBaseViewportHeight - visualBottom))
@@ -383,6 +379,7 @@ window.visualViewport?.addEventListener('resize', scheduleKeyboardViewport)
 window.visualViewport?.addEventListener('scroll', scheduleKeyboardViewport)
 window.addEventListener('pulse:native-keyboard', onNativeKeyboardViewportEvent)
 window.addEventListener('pulse:native-keyboard-settled', onNativeKeyboardViewportEvent)
+window.addEventListener('pulse:native-viewport', scheduleKeyboardViewport)
 syncKeyboardViewport()
 
 const app = createApp(App)
@@ -421,7 +418,7 @@ app.use(router)
 app.use(Tabbar)
 app.use(TabbarItem)
 app.use(Toast)
-app.use(ActionSheet)
+app.component('van-action-sheet', AppActionSheet)
 app.use(Loading)
 app.use(Dialog)
 app.use(SwipeCell)

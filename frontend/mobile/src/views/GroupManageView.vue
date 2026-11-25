@@ -996,7 +996,7 @@ async function onDissolve() {
             @click="toggleSelect(c.userId)"
           >
             <span class="check" :class="{ on: selected.has(c.userId) }">
-              <span v-if="selected.has(c.userId)" class="material-symbols-outlined">check</span>
+              <AppIcon v-if="selected.has(c.userId)" class="material-symbols-outlined" name="check" />
             </span>
             <span class="name">{{ c.nickname }}</span>
           </button>
@@ -1046,7 +1046,7 @@ async function onDissolve() {
       <div class="dialog scheduled-dialog" @click.stop>
         <h3>{{ editingScheduledId ? '编辑定时消息' : '新增定时消息' }}</h3>
         <button type="button" class="dialog-picker-button" @click="showScheduledTypeSheet = true">
-          <span class="dialog-picker-icon material-symbols-outlined">category</span>
+          <AppIcon class="dialog-picker-icon material-symbols-outlined" name="category" />
           <span class="dialog-picker-copy">
             <small>消息类型</small>
             <strong>{{ scheduledTypeSummary }}</strong>
@@ -1102,7 +1102,7 @@ async function onDissolve() {
           @change="onScheduledFileChange($event, scheduledUploadingType || 2)"
         />
         <button type="button" class="dialog-picker-button time-picker-button" @click="openScheduledTimePicker">
-          <span class="dialog-picker-icon material-symbols-outlined">schedule</span>
+          <AppIcon class="dialog-picker-icon material-symbols-outlined" name="schedule" />
           <span class="dialog-picker-copy">
             <small>发送时间</small>
             <strong>{{ scheduledAtDisplay() }}</strong>

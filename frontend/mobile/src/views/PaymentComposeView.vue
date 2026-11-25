@@ -257,7 +257,7 @@ function openPasswordSettings() {
           @click="selectPacketType(option.value)"
         >
           <span class="payment-choice-icon">
-            <span class="material-symbols-outlined filled">redeem</span>
+            <AppIcon class="material-symbols-outlined filled" name="redeem" />
           </span>
           <span class="payment-choice-copy">
             <strong>{{ option.title }}</strong>

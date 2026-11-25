@@ -28,11 +28,11 @@ export async function takePhoto(options: TakePhotoOptions = {}): Promise<Photo> 
     resultType: CameraResultType.Uri,
     source: sources[options.source ?? 'prompt'],
     direction: CameraDirection.Rear,
-    quality: options.quality ?? 90,
+    quality: options.source !== 'photos' ? Math.min(options.quality ?? 80, 80) : (options.quality ?? 90),
     allowEditing: options.allowEditing ?? false,
     saveToGallery: options.saveToGallery ?? false,
-    width: options.width,
-    height: options.height,
+    width: options.source !== 'photos' ? Math.min(options.width ?? 1280, 1280) : options.width,
+    height: options.source !== 'photos' ? Math.min(options.height ?? 1280, 1280) : options.height,
     correctOrientation: true,
   })
 }

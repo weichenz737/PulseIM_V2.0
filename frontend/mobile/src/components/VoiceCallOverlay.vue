@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, watch, computed, onBeforeUnmount } from 'vue'
+import { isNativeApp } from '@/native/platform'
+import { ref, watch, computed, nextTick, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useVoiceCallStore } from '@/stores/voiceCall'
 import { useCallFloatWindow } from '@/composables/useCallFloatWindow'
-import CallSwipeActions from '@/components/CallSwipeActions.vue'
 import { resolveAvatarUrl } from '@/api/file'
 import {
   unlockCallRingtoneAudio,
@@ -97,6 +97,7 @@ const canFlipCamera = computed(
 
 /** iOS 来电/呼出：一碰屏幕就解锁并补播（手势链内最稳） */
 function onIncomingTouchUnlock() {
+  if (isNativeApp) return
   if (uiState.value !== 'incoming' && uiState.value !== 'outgoing') return
   promoteCallAudioSession('playback')
   unlockCallRingtoneAudio()
@@ -111,6 +112,8 @@ async function onFlipCamera() {
   flipping.value = true
   try {
     await call.flipCamera()
+    await nextTick()
+    await localVideoRef.value?.play().catch(() => {})
   } finally {
     flipping.value = false
   }
@@ -185,15 +188,16 @@ watch([isVideo, uiState, remoteStream], () => {
   }
 })
 
-watch(speakerOn, (on) => {
+// Volume stays intact: the native audio route selects speaker/earpiece.
+watch([speakerOn, audioRef, remoteVideoRef], () => {
   const audioEl = audioRef.value
   if (audioEl) {
-    audioEl.volume = on ? 1 : 0.35
+    audioEl.volume = 1
     audioEl.muted = false
   }
   const videoEl = remoteVideoRef.value
   if (videoEl) {
-    videoEl.volume = on ? 1 : 0.35
+    videoEl.volume = 1
     videoEl.muted = false
   }
 })
@@ -273,6 +277,7 @@ onBeforeUnmount(() => {
           class="local-video"
           :class="{
             mirror: cameraFacing === 'user',
+            switching: flipping,
             'as-main': localVideoIsMain,
             'as-pip': !localVideoIsMain,
             swappable: !localVideoIsMain && canSwapVideos,
@@ -312,24 +317,28 @@ onBeforeUnmount(() => {
           <p class="call-status">{{ headline }}</p>
         </div>
 
-        <div class="actions" :class="{ incoming: uiState === 'incoming' }">
-          <CallSwipeActions
-            v-if="uiState === 'incoming'"
-            :accept-icon="isVideo ? 'videocam' : 'call'"
-            accept-label="接听"
-            reject-label="拒绝"
-            @accept="call.acceptIncoming()"
-            @reject="call.rejectIncoming()"
-          />
+        <div class="actions" :class="{ incoming: uiState === 'incoming', 'video-actions': isVideo && uiState !== 'incoming' }" @pointerdown.stop @pointerup.stop @touchstart.stop @touchend.stop>
+          <template v-if="uiState === 'incoming'">
+            <button type="button" class="act reject" :aria-label="isVideo ? '挂断视频通话' : '挂断语音通话'" @click.stop="call.rejectIncoming()">
+              <span class="act-icon"><AppIcon name="call_end" /></span>
+              <span class="act-label">挂断</span>
+            </button>
+            <button type="button" class="act accept" :aria-label="isVideo ? '接听视频通话' : '接听语音通话'" @click.stop="call.acceptIncoming()">
+              <span class="act-icon"><AppIcon :name="isVideo ? 'videocam' : 'call'" /></span>
+              <span class="act-label">接听</span>
+            </button>
+          </template>
 
           <template v-else>
             <button
               type="button"
               class="act"
               :class="{ on: muted }"
+              :aria-label="muted ? '开启麦克风' : '静音麦克风'"
+              :aria-pressed="muted"
               @click="call.toggleMute()"
             >
-              <AppIcon :name="muted ? 'mic_off' : 'mic'" class="filled" />
+              <span class="act-icon"><AppIcon :name="muted ? 'mic_off' : 'mic'" /></span>
               <span class="act-label">{{ muted ? '已静音' : '静音' }}</span>
             </button>
             <button
@@ -337,9 +346,11 @@ onBeforeUnmount(() => {
               type="button"
               class="act"
               :class="{ on: !cameraOn }"
+              :aria-label="cameraOn ? '关闭摄像头' : '开启摄像头'"
+              :aria-pressed="!cameraOn"
               @click="call.toggleCamera()"
             >
-              <AppIcon :name="cameraOn ? 'videocam' : 'videocam_off'" class="filled" />
+              <span class="act-icon"><AppIcon :name="cameraOn ? 'videocam' : 'videocam_off'" /></span>
               <span class="act-label">{{ cameraOn ? '摄像头' : '已关闭' }}</span>
             </button>
             <button
@@ -347,23 +358,26 @@ onBeforeUnmount(() => {
               type="button"
               class="act"
               :disabled="flipping"
+              aria-label="切换前后摄像头"
               @click="onFlipCamera"
             >
-              <span class="material-symbols-outlined filled">cameraswitch</span>
+              <span class="act-icon"><AppIcon name="cameraswitch" /></span>
               <span class="act-label">翻转</span>
             </button>
             <button
               v-if="!isVideo"
               type="button"
               class="act"
-              :class="{ on: !speakerOn }"
+              :class="{ on: speakerOn }"
+              :aria-pressed="speakerOn"
+              :aria-label="speakerOn ? '关闭扬声器' : '开启扬声器'"
               @click="call.toggleSpeaker()"
             >
-              <AppIcon :name="speakerOn ? 'volume_up' : 'volume_down'" class="filled" />
+              <span class="act-icon"><AppIcon :name="speakerOn ? 'volume_up' : 'volume_down'" /></span>
               <span class="act-label">扬声器</span>
             </button>
-            <button type="button" class="act hangup" @click="call.hangup()">
-              <span class="material-symbols-outlined filled">call_end</span>
+            <button type="button" class="act hangup" aria-label="挂断通话" @click.stop="call.hangup()">
+              <span class="act-icon"><AppIcon name="call_end" /></span>
               <span class="act-label">挂断</span>
             </button>
           </template>
@@ -595,6 +609,10 @@ onBeforeUnmount(() => {
   transform: scaleX(-1);
 }
 
+.local-video.switching {
+  visibility: hidden;
+}
+
 .call-body {
   position: relative;
   z-index: 1;
@@ -677,6 +695,39 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
+.actions.video-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 16px;
+  width: 100%;
+  max-width: 400px;
+  align-self: center;
+}
+
+.video-actions .act.hangup {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
+.video-actions .hangup .act-icon {
+  width: 72px;
+  height: 72px;
+}
+
+.call-overlay.video .actions {
+  position: relative;
+  isolation: isolate;
+}
+
+.call-overlay.video .actions::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -40px -24px calc(-40px - env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.65));
+  pointer-events: none;
+}
+
 .act {
   border: none;
   background: transparent;
@@ -689,32 +740,40 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-.act .material-symbols-outlined {
-  width: 64px;
-  height: 64px;
+.act-icon {
+  width: clamp(56px, 16vw, 64px);
+  height: clamp(56px, 16vw, 64px);
+  flex-shrink: 0;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.12);
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.act-icon :deep(.material-symbols-outlined) {
+  width: 28px;
+  height: 28px;
   font-size: 28px;
+  line-height: 1;
 }
 
-.call-overlay.video .act .material-symbols-outlined {
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(8px);
+.act:active .act-icon {
+  transform: scale(0.94);
 }
 
-.act.on .material-symbols-outlined {
-  background: rgba(255, 255, 255, 0.28);
+.act.on .act-icon {
+  color: #1a1c24;
+  background: #fff;
 }
 
-.act.accept .material-symbols-outlined {
+.act.accept .act-icon {
   background: #34c759;
 }
 
-.act.reject .material-symbols-outlined,
-.act.hangup .material-symbols-outlined {
+.act.reject .act-icon,
+.act.hangup .act-icon {
   background: #ff3b30;
 }
 

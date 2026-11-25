@@ -2,6 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
+import { showImagePreview } from '@/utils/imagePreview'
 import { useUserStore } from '@/stores/user'
 import { fetchUserProfile } from '@/api/contact'
 import { userQrPayload } from '@/utils/qrcode'
@@ -143,14 +144,49 @@ interface SettingItem {
   nativeOnly?: boolean
 }
 
-const displayPulseId = computed(() => {
-  if (userStore.pulseId && /^\d{7}$/.test(userStore.pulseId)) return userStore.pulseId
-  if (userStore.userId) {
-    const n = Number(userStore.userId)
-    if (Number.isFinite(n) && n > 0) return String(1_000_000 + n).padStart(7, '0').slice(-7)
-  }
-  return '—'
+const displayPulseId = computed(() => userStore.pulseId?.trim() || '—')
+const displayNickname = computed(() => {
+  const name = userStore.nickname || 'Pulse 用户'
+  const characters = Array.from(name)
+  return characters.length > 12 ? `${characters.slice(0, 12).join('')}...` : name
 })
+const displaySignature = computed(() => {
+  const characters = Array.from(signature.value || '')
+  return characters.length > 16 ? `${characters.slice(0, 16).join('')}...` : signature.value
+})
+const idPressed = ref(false)
+const idCopied = ref(false)
+let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined
+
+let idPressTimer: ReturnType<typeof setTimeout> | undefined
+let idPressOrigin: { x: number; y: number } | undefined
+function cancelIdPress() {
+  clearTimeout(idPressTimer)
+  idPressTimer = undefined
+  idPressOrigin = undefined
+  idPressed.value = false
+}
+function beginIdPress(event: PointerEvent) {
+  cancelIdPress()
+  if (event.button !== 0) return
+  idPressed.value = true
+  idPressOrigin = { x: event.clientX, y: event.clientY }
+  idPressTimer = setTimeout(() => {
+    cancelIdPress()
+    void copyPulseId()
+  }, 500)
+}
+function moveIdPress(event: PointerEvent) {
+  if (idPressOrigin && Math.hypot(event.clientX - idPressOrigin.x, event.clientY - idPressOrigin.y) > 8) cancelIdPress()
+}
+onBeforeUnmount(cancelIdPress)
+onDeactivated(cancelIdPress)
+function clearCopyFeedback() {
+  clearTimeout(copyFeedbackTimer)
+  idCopied.value = false
+}
+onBeforeUnmount(clearCopyFeedback)
+onDeactivated(clearCopyFeedback)
 
 const qrPayload = computed(() =>
   displayPulseId.value !== '—' ? userQrPayload(displayPulseId.value) : '',
@@ -167,19 +203,7 @@ const settingGroups: { items: SettingItem[] }[] = [
   },
   {
     items: [
-      {
-        icon: 'bell',
-        label: '消息通知',
-        action: () => router.push('/settings/notifications'),
-        nativeOnly: true,
-      },
       { icon: 'tune', label: '通用', action: () => router.push('/settings/general') },
-      { icon: 'storage', label: '存储空间', sub: '管理缓存与离线数据', action: () => router.push('/settings/storage') },
-    ],
-  },
-  {
-    items: [
-      { icon: 'help', label: '帮助与反馈', sub: '常见问题与意见反馈', action: () => router.push('/help') },
       { icon: 'info', label: '关于 Pulse', action: () => router.push('/about') },
     ],
   },
@@ -244,6 +268,9 @@ async function copyPulseId() {
     } else {
       throw new Error('clipboard-unavailable')
     }
+    clearCopyFeedback()
+    idCopied.value = true
+    copyFeedbackTimer = setTimeout(() => { idCopied.value = false }, 1200)
     showToast('PulseID 已复制')
   } catch {
     showToast('当前环境不支持复制，请手动记录')
@@ -257,6 +284,12 @@ async function onPullRefresh() {
   } finally {
     refreshing.value = false
   }
+}
+
+function previewAvatar(event: MouseEvent) {
+  const image = (event.currentTarget as HTMLButtonElement).querySelector('img')
+  const source = image?.currentSrc || image?.src
+  if (source) showImagePreview({ images: [source], showIndex: false, closeable: true })
 }
 
 function goEditProfile() {
@@ -299,47 +332,50 @@ async function handleLogout() {
         loading-text="刷新中..."
         @refresh="onPullRefresh"
       >
-      <div class="profile-card" data-me-entry="profile" @click="goEditProfile">
-        <UserAvatar
-          :src="userStore.avatar"
-          :user-id="userStore.userId"
-          :name="userStore.nickname || '用'"
-          :size="64"
-          class="profile-avatar"
-        />
+      <div class="profile-card" data-me-entry="profile">
+        <button type="button" class="profile-avatar-button" aria-label="查看头像" :disabled="!userStore.avatar" @click="previewAvatar">
+          <UserAvatar
+            :src="userStore.avatar"
+            :user-id="userStore.userId"
+            :name="userStore.nickname || '用'"
+            :size="64"
+            class="profile-avatar"
+          />
+        </button>
         <div class="profile-info">
-          <div class="profile-name">{{ userStore.nickname || 'Pulse 用户' }}</div>
+          <div class="profile-name">{{ displayNickname }}</div>
           <div class="profile-id-row">
-            <div class="profile-id">PulseID: {{ displayPulseId }}</div>
-            <button type="button" class="profile-copy-btn" aria-label="复制 PulseID" @click.stop="copyPulseId">
-              <AppIcon name="content_copy"  />
-            </button>
+            <div class="profile-id" :class="{ 'is-pressed': idPressed, 'is-copied': idCopied }"
+              role="button" tabindex="0" aria-label="长按复制 PulseID"
+              @pointerdown.stop="beginIdPress" @pointermove="moveIdPress"
+              @pointerup="cancelIdPress" @pointercancel="cancelIdPress" @pointerleave="cancelIdPress"
+              @contextmenu.prevent @click.stop
+              @keydown.enter.prevent.stop="copyPulseId" @keydown.space.prevent.stop="copyPulseId"
+            >PulseID: {{ displayPulseId }}</div>
           </div>
           <div class="profile-meta" :class="{ 'is-placeholder': !region }" :aria-hidden="!region">
             {{ region }}
           </div>
           <div class="profile-signature" :class="{ 'is-placeholder': !signature }" :aria-hidden="!signature">
-            {{ signature }}
+            {{ displaySignature }}
           </div>
         </div>
-        <AppIcon name="chevronRight" :size="16" class="chevron" />
-        <button
-          v-if="qrPayload"
-          type="button"
-          class="profile-qr-btn"
-          aria-label="展示我的二维码"
-          title="我的二维码"
-          @click.stop="previewVisible = true"
-        >
-          <span class="material-symbols-outlined" aria-hidden="true">qr_code_2</span>
-        </button>
+        <div class="profile-actions">
+          <button
+            v-if="qrPayload"
+            type="button"
+            class="profile-action"
+            aria-label="展示我的二维码"
+            title="我的二维码"
+            @click.stop="previewVisible = true"
+          >
+            <AppIcon class="material-symbols-outlined" aria-hidden="true" name="qr_code_2" />
+          </button>
+          <button type="button" class="profile-action" aria-label="编辑资料" @click.stop="goEditProfile">
+            <AppIcon class="material-symbols-outlined" aria-hidden="true" name="edit" />
+          </button>
+        </div>
       </div>
-
-      <button type="button" class="switch-account-btn" @click="goSwitchAccount">
-        <span class="material-symbols-outlined">switch_account</span>
-        <span>切换账号</span>
-        <AppIcon name="chevronRight" :size="16" />
-      </button>
 
       <div class="groups">
         <section v-for="(group, gi) in settingGroups" :key="gi" class="setting-group">
@@ -371,10 +407,22 @@ async function handleLogout() {
         </section>
       </div>
 
-      <button type="button" class="logout-btn" @click="handleLogout">
-        <AppIcon name="logout" :size="20" />
-        退出登录
-      </button>
+      <section class="account-actions" aria-label="账号操作">
+        <button type="button" class="account-action" @click="goSwitchAccount">
+          <span class="account-action-left">
+            <AppIcon class="material-symbols-outlined" aria-hidden="true" name="switch_account" />
+            <span>切换账号</span>
+          </span>
+          <AppIcon name="chevronRight" :size="16" />
+        </button>
+        <button type="button" class="account-action logout-action" @click="handleLogout">
+          <span class="account-action-left">
+            <AppIcon name="logout" :size="20" />
+            <span>退出登录</span>
+          </span>
+          <AppIcon name="chevronRight" :size="16" />
+        </button>
+      </section>
 
       <p class="brand-footer">Pulse Communications</p>
       </van-pull-refresh>
@@ -383,7 +431,8 @@ async function handleLogout() {
     <QrPreviewModal
       :show="previewVisible"
       :payload="qrPayload"
-      :title="userStore.nickname || '我的二维码'"
+      title="我的二维码"
+      :poster-identity="{userId:userStore.userId,nickname:userStore.nickname,pulseId:displayPulseId,avatar:userStore.avatar}"
       :filename="`pulse-${displayPulseId}.png`"
       @close="previewVisible = false"
     />
@@ -418,10 +467,11 @@ async function handleLogout() {
 
 .profile-card {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 44px;
   align-items: center;
-  gap: 16px;
-  height: 148px;
+  column-gap: 8px;
+  height: auto;
   min-height: 148px;
   padding: 18px 20px;
   box-sizing: border-box;
@@ -440,62 +490,42 @@ async function handleLogout() {
   background: var(--pulse-surface-high);
 }
 
-.profile-qr-btn {
-  position: absolute;
-  top: 10px;
-  right: 10px;
+.profile-actions {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.profile-action {
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--pulse-primary);
-  cursor: pointer;
-}
-
-.profile-qr-btn .material-symbols-outlined {
-  font-size: 25px;
-}
-
-.profile-qr-btn:active {
-  background: var(--pulse-pressed);
-}
-
-.profile-qr-btn:focus-visible {
-  outline: 2px solid var(--pulse-primary);
-  outline-offset: -2px;
-}
-
-.switch-account-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  margin: 0 0 8px;
-  padding: 10px 16px;
   border: 1px solid var(--pulse-border);
-  border-radius: 14px;
+  border-radius: 12px;
+  color: var(--pulse-text);
   background: var(--pulse-surface-container);
-  color: var(--pulse-primary);
-  font: inherit;
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.05);
 }
 
-.switch-account-btn:active {
+.profile-action:active {
   background: var(--pulse-pressed);
-  transform: scale(0.98);
 }
 
-.switch-account-btn .material-symbols-outlined {
+.profile-action .material-symbols-outlined {
   font-size: 20px;
+}
+
+.profile-avatar-button {
+  flex: none;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
 }
 
 .profile-avatar {
@@ -520,12 +550,11 @@ async function handleLogout() {
   flex: 1;
   min-width: 0;
   height: auto;
-  max-height: 110px;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .profile-name {
-  height: 22px;
+  min-height: 22px;
   line-height: calc(22px * var(--pulse-font-scale, 1));
   font-size: calc(var(--pulse-content-font-size, 15px) + 3px);
   font-weight: 600;
@@ -544,40 +573,35 @@ async function handleLogout() {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-x: auto;
+  scrollbar-width: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-x pan-y;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background-color .15s, color .15s, box-shadow .15s;
 }
+
+.profile-id.is-pressed,
+.profile-id:active,
+.profile-id:focus-visible,
+.profile-id.is-copied {
+  color: var(--pulse-primary);
+  background: var(--pulse-primary-soft, #dcefff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pulse-primary) 35%, transparent);
+}
+
+.profile-id::-webkit-scrollbar { display: none; }
 
 .profile-id-row {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  height: 20px;
+  min-height: 20px;
+  height: auto;
   margin-top: 4px;
-}
-
-.profile-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--pulse-primary);
-  font: inherit;
-  font-size: var(--pulse-font-caption);
-  cursor: pointer;
-}
-
-.profile-copy-btn:active {
-  background: var(--pulse-pressed);
-}
-
-.profile-copy-btn .material-symbols-outlined {
-  font-size: 16px;
 }
 
 .profile-meta {
@@ -594,14 +618,13 @@ async function handleLogout() {
 
 .profile-signature {
   flex-shrink: 0;
-  height: 36px;
+  min-height: 18px;
   line-height: calc(18px * var(--pulse-font-scale, 1));
   margin-top: 4px;
   font-size: var(--pulse-font-small);
   color: var(--pulse-outline);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
   overflow: hidden;
 }
 
@@ -610,10 +633,6 @@ async function handleLogout() {
   display: none;
 }
 
-.chevron {
-  flex-shrink: 0;
-  color: var(--pulse-text-secondary);
-}
 
 .groups {
   display: flex;
@@ -689,27 +708,54 @@ async function handleLogout() {
   font-weight: 500;
 }
 
-.logout-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  width: 100%;
+.account-actions {
   margin-top: 32px;
-  padding: 16px 24px;
+  overflow: hidden;
   border: 1px solid var(--pulse-border);
   border-radius: var(--pulse-radius-lg, 16px);
   background: var(--pulse-surface-container);
-  color: var(--pulse-error);
-  font-size: calc(var(--pulse-content-font-size, 15px) + 1px);
-  font-weight: 600;
-  cursor: pointer;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-  transition: transform 0.15s;
 }
 
-.logout-btn:active {
-  transform: scale(0.98);
+.account-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 16px 24px;
+  border: 0;
+  background: transparent;
+  color: var(--pulse-text);
+  font: inherit;
+  font-size: calc(var(--pulse-content-font-size, 15px) + 1px);
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-action + .account-action {
+  border-top: 0.5px solid var(--pulse-divider);
+}
+
+.account-action:active {
+  background: var(--pulse-pressed);
+}
+
+.account-action-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.account-action-left > .material-symbols-outlined {
+  font-size: 20px;
+}
+
+.account-action-left > :first-child {
+  color: var(--pulse-primary);
+}
+
+.logout-action .account-action-left > :first-child {
+  color: var(--pulse-error);
 }
 
 .brand-footer {

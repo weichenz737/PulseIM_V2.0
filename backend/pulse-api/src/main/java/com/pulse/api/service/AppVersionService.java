@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -15,25 +16,37 @@ import java.util.Map;
 public class AppVersionService {
     private final JdbcTemplate jdbcTemplate;
 
+    public Map<String, Object> latest(String platform, String userAgent) {
+        // Older native clients only send a User-Agent. Their Android build numbers
+        // are comparable to the uploaded APK; iOS build numbers are independent.
+        boolean android = platform.isBlank()
+                ? userAgent.toLowerCase(Locale.ROOT).contains("android") || userAgent.startsWith("Dalvik/")
+                : "android".equalsIgnoreCase(platform.trim());
+        return android ? get() : unavailable();
+    }
+
+    private Map<String, Object> unavailable() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("versionCode", 1);
+        out.put("versionName", "1.0.0");
+        out.put("apkUrl", "");
+        out.put("apkName", "");
+        out.put("apkSize", 0L);
+        out.put("releaseNotes", "");
+        out.put("forceUpdate", false);
+        out.put("enabled", false);
+        out.put("updatedAt", null);
+        return out;
+    }
+
     public Map<String, Object> get() {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT version_code, version_name, apk_url, apk_name, apk_size,
                        release_notes, force_update, enabled, updated_at
                 FROM sys_app_version WHERE id = 1
                 """);
+        if (rows.isEmpty()) return unavailable();
         Map<String, Object> out = new LinkedHashMap<>();
-        if (rows.isEmpty()) {
-            out.put("versionCode", 1);
-            out.put("versionName", "1.0.0");
-            out.put("apkUrl", "");
-            out.put("apkName", "");
-            out.put("apkSize", 0L);
-            out.put("releaseNotes", "");
-            out.put("forceUpdate", false);
-            out.put("enabled", false);
-            out.put("updatedAt", null);
-            return out;
-        }
         Map<String, Object> row = rows.get(0);
         out.put("versionCode", row.get("version_code"));
         out.put("versionName", row.get("version_name"));

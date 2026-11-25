@@ -20,7 +20,7 @@ const query = reactive({
 
 const yuan = (v: any) => `¥${(Number(v || 0) / 100).toFixed(2)}`
 const typeLabel = (v: string) =>
-  ({ RED_PACKET: '红包', TRANSFER: '转账', ADMIN_ADJUST: '后台余额调整', COMMUNITY_INCOME: '圈子收益', REFUND: '退款' }[v] || '其他流水')
+  ({ RED_PACKET: '红包', TRANSFER: '转账', ADMIN_ADJUST: '后台余额调整', WITHDRAWAL: '提现', RECHARGE: '充值', COMMUNITY_INCOME: '圈子收益', REFUND: '退款' }[v] || '其他流水')
 
 function applyRouteQuery() {
   const raw = Array.isArray(route.query.userId) ? route.query.userId[0] : route.query.userId
@@ -92,6 +92,8 @@ watch(
             <el-option label="红包" value="RED_PACKET" />
             <el-option label="转账" value="TRANSFER" />
             <el-option label="后台余额调整" value="ADMIN_ADJUST" />
+            <el-option label="提现" value="WITHDRAWAL" />
+            <el-option label="充值" value="RECHARGE" />
           </el-select>
         </el-form-item>
         <el-form-item label="收支">

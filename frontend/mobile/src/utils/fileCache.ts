@@ -1,3 +1,4 @@
+import { openBinaryCache } from './binaryCache'
 import { refreshTokenIfNeeded } from '@/api/http'
 import { clearResumableDownloadParts, fetchResumableBlob, getResumableDownloadUsage } from '../../../shared/resumableDownload.ts'
 
@@ -42,6 +43,10 @@ const pendingClearKeys = new Set<string>()
 // is activated makes every <img>/<video> start a fresh decode and causes a
 // visible flash even though the bytes are already cached.
 const stableObjectUrls = new Map<string, string>()
+
+function hasAttachmentStorage(): boolean {
+  return typeof caches !== 'undefined' || typeof indexedDB !== 'undefined'
+}
 
 function cacheScope(): string {
   try {
@@ -171,9 +176,9 @@ export async function getCachedChatFile(
   variant: ChatCacheVariant,
 ): Promise<string> {
   const id = String(fileId || '').trim()
-  if (!id || typeof caches === 'undefined') return ''
+  if (!id || !hasAttachmentStorage()) return ''
   try {
-    const cache = await caches.open(CACHE_NAME)
+    const cache = await openBinaryCache(CACHE_NAME)
     const request = cacheRequest(kind, id, variant)
     const response = await cache.match(request)
     if (!response) {
@@ -222,29 +227,7 @@ async function cacheChatFileInternal(
       refreshToken: refreshTokenIfNeeded,
       onProgress,
     })
-    const request = cacheRequest(kind, id, variant)
-    if (typeof caches !== 'undefined' && id) {
-      const cache = await caches.open(CACHE_NAME)
-      await cache.put(request, new Response(blob, {
-        headers: { 'Content-Type': blob.type, 'Content-Length': String(blob.size) },
-      }))
-      const now = new Date().toISOString()
-      const entries = readIndex().filter((item) => entryKey(item.fileId, item.variant) !== entryKey(id, variant))
-      entries.push({
-        fileId: id,
-        cacheType: cacheTypeOf(kind, variant),
-        variant,
-        localPath: request.url,
-        fileSize: blob.size,
-        hash: await hashBlob(blob),
-        createdAt: now,
-        lastAccessAt: now,
-      })
-      writeIndex(entries)
-    }
-    const objectUrl = URL.createObjectURL(blob)
-    rememberObjectUrl(objectUrl, id, variant)
-    return objectUrl
+    return await storeChatFileBlob(kind, id, variant, blob)
   } finally {
     inFlightKeys.delete(cacheKey)
     inFlightKinds.delete(cacheKey)
@@ -253,6 +236,40 @@ async function cacheChatFileInternal(
       void deleteCacheEntryKey(cacheKey)
     }
   }
+}
+
+/** Keep bytes already held by an upload or renderer without downloading again. */
+export async function storeChatFileBlob(kind: ChatCacheKind, id: string, variant: ChatCacheVariant, blob: Blob): Promise<string> {
+  const existing = getStableChatFileUrl(id, variant)
+  const objectUrl = existing || URL.createObjectURL(blob)
+  if (!existing) rememberObjectUrl(objectUrl, id, variant)
+  const request = cacheRequest(kind, id, variant)
+  if (hasAttachmentStorage() && id) {
+    try {
+      const cache = await openBinaryCache(CACHE_NAME)
+      await cache.put(request, new Response(blob, {
+        headers: { 'Content-Type': blob.type, 'Content-Length': String(blob.size) },
+      }))
+      const hash = await hashBlob(blob)
+      const now = new Date().toISOString()
+      const entries = readIndex().filter((item) => entryKey(item.fileId, item.variant) !== entryKey(id, variant))
+      entries.push({
+        fileId: id,
+        cacheType: cacheTypeOf(kind, variant),
+        variant,
+        localPath: request.url,
+        fileSize: blob.size,
+        hash,
+        createdAt: now,
+        lastAccessAt: now,
+      })
+      writeIndex(entries)
+    } catch {
+      // Keep the in-memory image available when storage is full or disabled.
+    }
+  }
+  void enforceCacheLimit(entryKey(id, variant))
+  return objectUrl
 }
 
 /** Shares concurrent requests for the same local cache entry. */
@@ -318,8 +335,8 @@ function shouldClear(kind: ChatCacheKind | undefined, entry: ChatCacheIndexEntry
 }
 
 async function deleteCacheEntries(predicate: (item: ChatCacheIndexEntry) => boolean): Promise<void> {
-  if (typeof caches === 'undefined') return
-  const cache = await caches.open(CACHE_NAME)
+  if (!hasAttachmentStorage()) return
+  const cache = await openBinaryCache(CACHE_NAME)
   const entries = readIndex()
   const kept: ChatCacheIndexEntry[] = []
   await Promise.all(entries.map(async (entry) => {
@@ -340,9 +357,9 @@ async function deleteCacheEntries(predicate: (item: ChatCacheIndexEntry) => bool
 }
 
 async function deleteCacheEntryKey(key: string): Promise<void> {
-  if (typeof caches === 'undefined') return
+  if (!hasAttachmentStorage()) return
   try {
-    const cache = await caches.open(CACHE_NAME)
+    const cache = await openBinaryCache(CACHE_NAME)
     const entries = readIndex()
     const matched = entries.filter((entry) => entryKey(entry.fileId, entry.variant) === key)
     await Promise.all(matched.map((entry) => cache.delete(new Request(entry.localPath))))
@@ -358,12 +375,12 @@ async function deleteCacheEntryKey(key: string): Promise<void> {
 }
 
 async function enforceCacheLimit(protectedKey = ''): Promise<void> {
-  if (typeof caches === 'undefined') return
+  if (!hasAttachmentStorage()) return
   try {
     let entries = await listChatCacheIndex()
     let total = entries.reduce((sum, entry) => sum + Math.max(0, Number(entry.fileSize || 0)), 0)
     if (total <= CACHE_MAX_BYTES) return
-    const cache = await caches.open(CACHE_NAME)
+    const cache = await openBinaryCache(CACHE_NAME)
     const candidates = [...entries].sort((a, b) => Date.parse(a.lastAccessAt || a.createdAt) - Date.parse(b.lastAccessAt || b.createdAt))
     for (const entry of candidates) {
       const key = entryKey(entry.fileId, entry.variant)
@@ -455,10 +472,10 @@ function parseCacheRequest(url: string): {
 
 /** Reconciles the index against real CacheStorage entries before storage statistics are shown. */
 export async function listChatCacheIndex(): Promise<ChatCacheIndexEntry[]> {
-  if (typeof caches === 'undefined') return []
+  if (!hasAttachmentStorage()) return []
   try {
-    await caches.delete(LEGACY_CACHE_NAME)
-    const cache = await caches.open(CACHE_NAME)
+    if (typeof caches !== 'undefined') await caches.delete(LEGACY_CACHE_NAME)
+    const cache = await openBinaryCache(CACHE_NAME)
     const entries = readIndex()
     const validByKey = new Map<string, ChatCacheIndexEntry>()
     for (const entry of entries) {

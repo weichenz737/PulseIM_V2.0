@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, onActivated, onDeactivated, ref } fro
 import { useRoute, useRouter } from 'vue-router'
 import {
   showConfirmDialog,
-  showImagePreview,
   showToast,
   type ActionSheetAction,
 } from 'vant'
@@ -18,11 +17,11 @@ import {
 } from '@/api/moments'
 import { fetchContacts } from '@/api/contact'
 import { openMediaVideoPreview } from '@/composables/useMediaVideoPreview'
-import { openMediaActions } from '@/composables/useMediaActions'
+import { openMomentImagePreview } from '@/utils/momentImagePreview'
 import { useUserStore } from '@/stores/user'
 import { smartBack } from '@/utils/navBack'
 import MomentComments from '@/components/MomentComments.vue'
-import { createMomentMediaCacheGuard, getStableMomentMedia, loadMomentMedia, loadMomentMediaWithRetry } from '@/utils/momentMedia'
+import { createMomentMediaCacheGuard, getStableMomentMedia, loadMomentMediaWithRetry } from '@/utils/momentMedia'
 import { fileDownloadUrl } from '@/api/file'
 
 const route = useRoute()
@@ -184,34 +183,9 @@ async function openMedia(index: number) {
     void openMediaVideoPreview(url, { allowActions: true, fileId: item.value.mediaFileIds?.[index], variant: 'preview' })
     return
   }
-  const imageIndexes = item.value.originalImages.map((_, i) => i).filter((i) => item.value?.mediaTypes?.[i] !== 'video')
-  const images = await Promise.all(imageIndexes.map(async (sourceIndex) => {
-    const current = item.value!
-    const fileId = current.mediaFileIds?.[sourceIndex]
-    if (!fileId) return current.originalImages[sourceIndex]
-    try {
-      return await loadMomentMedia(fileId, 'image', 'original', current.originalImages[sourceIndex] || current.images[sourceIndex],
-        (variant) => mediaCacheGuard.onLoaded(fileId, variant))
-    } catch {
-      return ''
-    }
-  }))
-  if (!images.some(Boolean)) return
-  const start = Math.max(0, imageIndexes.indexOf(index))
-  showImagePreview({
-    images,
-    startPosition: start >= 0 ? start : 0,
-    closeable: true,
-    closeIconPosition: 'top-right',
-    onLongPress: ({ index: mediaIndex }: { index: number }) => {
-      const target = images[mediaIndex]
-      if (!target) return
-      const sourceIndex = imageIndexes[mediaIndex]
-      void openMediaActions({ url: target, kind: 'image', fileId: item.value?.mediaFileIds?.[sourceIndex] })
-    },
-  } as Parameters<typeof showImagePreview>[0] & {
-    onLongPress?: (e: { index: number }) => void
-  })
+  const current = item.value
+  openMomentImagePreview(current, index, current.images.map((_, i) => mediaSrc(i)),
+    (fileId, variant) => mediaCacheGuard.onLoaded(fileId, variant))
 }
 
 async function onDelete() {
@@ -310,22 +284,22 @@ async function onMore() {
           <img v-if="item.mediaTypes?.[idx] === 'video'" :src="mediaSrc(idx)" alt="视频封面" class="grid-img" />
           <img v-else :src="mediaSrc(idx)" alt="" class="grid-img" />
           <span v-if="item.mediaTypes?.[idx] === 'video' || isVideoUrl(media)" class="video-play">
-            <span class="material-symbols-outlined">play_circle</span>
+            <AppIcon class="material-symbols-outlined" name="play_circle" />
           </span>
         </button>
       </div>
       <p v-if="item.locationName" class="moment-location">
-        <span class="material-symbols-outlined">place</span>
+        <AppIcon class="material-symbols-outlined" name="place" />
         {{ item.locationName }}
       </p>
 
       <div class="actions">
         <button type="button" class="action-btn" :class="{ liked: item.likedByMe }" @click="onLike">
-          <span class="material-symbols-outlined" :class="{ filled: item.likedByMe }">favorite</span>
+          <AppIcon class="material-symbols-outlined" :class="{ filled: item.likedByMe }" name="favorite" />
           <span>{{ item.likeCount || 0 }}</span>
         </button>
         <button type="button" class="action-btn" @click="commentOpen = !commentOpen">
-          <span class="material-symbols-outlined">chat_bubble</span>
+          <AppIcon class="material-symbols-outlined" name="chat_bubble" />
           <span>{{ item.commentCount || 0 }}</span>
         </button>
       </div>

@@ -20,7 +20,8 @@ import { sendTextMessage } from '@/api/message'
 import { useConversationInboxStore } from '@/stores/conversationInbox'
 import { useUserStore } from '@/stores/user'
 import type { CallMediaType } from '@/im/voiceCallSession'
-import { startCallRingtone, stopCallRingtone, unlockCallRingtoneAudio } from '@/utils/callRingtone'
+import { isNativeApp } from '@/native/platform'
+import { startCallRingtone, startOutgoingRingback, stopCallRingtone, unlockCallRingtoneAudio } from '@/utils/callRingtone'
 
 export interface GroupCallMember {
   userId: string
@@ -56,6 +57,8 @@ export const useGroupCallStore = defineStore('groupCall', () => {
   const groupTitle = ref('')
   const mediaType = ref<CallMediaType>('audio')
   const state = ref<'idle' | 'incoming' | 'connecting' | 'connected'>('idle')
+  const waitingForAnswer = ref(false)
+  let ringbackTimer: ReturnType<typeof setTimeout> | undefined
   const participants = ref<Participant[]>([])
   const availableMembers = ref<GroupCallMember[]>([])
   const localStream = shallowRef<MediaStream | null>(null)
@@ -118,6 +121,13 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     participants.value = next
   }
 
+  function stopOutgoingTone() {
+    if (!waitingForAnswer.value) return
+    waitingForAnswer.value = false
+    clearTimeout(ringbackTimer)
+    stopCallRingtone()
+  }
+
   function markPeerConnected(userId: string, stream?: MediaStream) {
     const id = uid(userId)
     const index = participants.value.findIndex((p) => uid(p.userId) === id)
@@ -131,6 +141,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     }
     participants.value = next
     maxParticipantCount = Math.max(maxParticipantCount, connectedCount.value)
+    stopOutgoingTone()
     state.value = 'connected'
     startTimer()
     if (isHost) {
@@ -162,6 +173,8 @@ export const useGroupCallStore = defineStore('groupCall', () => {
 
   async function prepareMedia() {
     if (localStream.value) return
+    const requestedId = callId.value
+    const video = isVideo.value
     const audioFancy = {
       echoCancellation: true,
       noiseSuppression: true,
@@ -174,28 +187,27 @@ export const useGroupCallStore = defineStore('groupCall', () => {
       frameRate: { ideal: 24, max: 30 },
     } as MediaTrackConstraints
 
-    try {
-      localStream.value = await navigator.mediaDevices.getUserMedia({
-        audio: audioFancy,
-        video: isVideo.value ? videoFancy : false,
-      })
+    const constraints: MediaStreamConstraints[] = [
+      { audio: audioFancy, video: video ? videoFancy : false },
+      { audio: true, video: video ? { facingMode: 'user' } : false },
+      { audio: true, video },
+    ]
+    for (const options of constraints) {
+      if (requestedId !== callId.value) throw new Error('Call ended')
+      let stream: MediaStream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(options)
+      } catch (error) {
+        if (options === constraints[constraints.length - 1]) throw error
+        continue
+      }
+      if (requestedId !== callId.value) {
+        stream.getTracks().forEach(track => track.stop())
+        throw new Error('Call ended')
+      }
+      localStream.value = stream
       return
-    } catch {
-      /* fall through */
     }
-    try {
-      localStream.value = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: isVideo.value ? { facingMode: 'user' } : false,
-      })
-      return
-    } catch {
-      /* fall through */
-    }
-    localStream.value = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: isVideo.value,
-    })
   }
 
   async function pcFor(userId: string) {
@@ -289,7 +301,6 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     allMembers: GroupCallMember[]
   }) {
     if (visible.value) return showToast('当前正在通话中')
-    // 发起方只等待对方接听，不播放来电/回铃
     stopCallRingtone()
     const user = useUserStore()
     if (!(await ensureWsReady(user.token))) return showToast('信令未连接，请稍后重试')
@@ -304,20 +315,28 @@ export const useGroupCallStore = defineStore('groupCall', () => {
       .filter((m) => m.userId && m.userId !== me())
     participants.value = []
     opts.members.forEach((m) => upsert({ ...m, userId: uid(m.userId) }, 'invited'))
+    const outgoingId = callId.value
+    waitingForAnswer.value = true
     state.value = 'connecting'
     try {
       await prepareMedia()
     } catch {
+      if (outgoingId !== callId.value) return
       reset()
       return showToast(isVideo.value ? '无法使用摄像头或麦克风' : '无法使用麦克风')
     }
-    stopCallRingtone()
-    if (!(await ensureSignalAfterMedia(user.token))) {
+    if (outgoingId !== callId.value) return
+    const signalReady = await ensureSignalAfterMedia(user.token)
+    if (outgoingId !== callId.value) return
+    if (!signalReady) {
       reset()
       return showToast('信令连接已断开，请稍后重试')
     }
     inviteMembers(opts.members)
-    startInviteRetry()
+    if (participants.value.length) {
+      startOutgoingRingback()
+      ringbackTimer = setTimeout(stopOutgoingTone, 45_000)
+    }
     void reportGroupCallLog({
       callId: callId.value,
       conversationId: conversationId.value,
@@ -405,8 +424,20 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     }, 1_000)
   }
 
+  function alertIncomingGroup() {
+    if (state.value !== 'incoming') return
+    if (isNativeApp) {
+      void notifyIncomingCall({ callId: callId.value, nickname: inviter.value?.nickname || '群成员',
+        mediaType: mediaType.value, group: true, title: groupTitle.value || '群聊' })
+    } else {
+      unlockCallRingtoneAudio()
+      void startCallRingtone()
+    }
+  }
+
   async function accept() {
     if (state.value !== 'incoming') return
+    const acceptingId = callId.value
     const inviteUserId = uid(inviter.value?.userId)
     // 已接听：清掉来电通知
     if (callId.value) void clearCallNotification(callId.value, true)
@@ -431,26 +462,28 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     try {
       await mediaTask
     } catch {
+      if (callId.value !== acceptingId) return
       state.value = 'incoming'
-      void startCallRingtone()
+      alertIncomingGroup()
       return showToast(isVideo.value ? '无法使用摄像头或麦克风' : '无法使用麦克风')
     }
     const user = useUserStore()
     // 采集音视频后部分机型会掐断 WS，这里主动重连再发 JOIN
-    if (!(await ensureSignalAfterMedia(user.token))) {
+    const ready = await ensureSignalAfterMedia(user.token)
+    if (callId.value !== acceptingId) return
+    if (!ready) {
       state.value = 'incoming'
-      void startCallRingtone()
+      alertIncomingGroup()
       return showToast('信令连接已断开，请稍后重试')
     }
     const sent = signal(inviteUserId, 'CALL_GROUP_JOIN', { member: selfInfo() })
     if (!sent) {
       reconnectWs(user.token)
-      if (
-        !(await ensureWsReady(user.token, 12000)) ||
-        !signal(inviteUserId, 'CALL_GROUP_JOIN', { member: selfInfo() })
-      ) {
+      const reconnected = await ensureWsReady(user.token, 12000)
+      if (callId.value !== acceptingId) return
+      if (!reconnected || !signal(inviteUserId, 'CALL_GROUP_JOIN', { member: selfInfo() })) {
         state.value = 'incoming'
-        void startCallRingtone()
+        alertIncomingGroup()
         return showToast('加入失败，请重试')
       }
     }
@@ -472,6 +505,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     pcs.get(id)?.close()
     pcs.delete(id)
     participants.value = participants.value.filter((p) => uid(p.userId) !== id)
+    if (!participants.value.length) stopOutgoingTone()
   }
 
   /** 主持人挂断时写入群聊系统 tip（幂等）；所有端立刻本地插入 */
@@ -565,7 +599,6 @@ export const useGroupCallStore = defineStore('groupCall', () => {
 
   function leave(endForAll = false) {
     clearJoinRetry()
-    stopCallRingtone()
     const cid = callId.value
     const convId = conversationId.value
     const media = mediaType.value
@@ -662,7 +695,8 @@ export const useGroupCallStore = defineStore('groupCall', () => {
 
   function reset() {
     clearJoinRetry()
-    stopCallRingtone()
+    if (waitingForAnswer.value) stopOutgoingTone()
+    else if (state.value !== 'idle') stopCallRingtone()
     pcs.forEach((pc) => pc.close())
     pcs.clear()
     pendingIce.clear()
@@ -756,22 +790,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
         })
         upsert(inviter.value, 'ringing')
         state.value = 'incoming'
-        // 群来电弹系统通知：锁屏/后台也能看到
-        void notifyIncomingCall({
-          callId: sid,
-          nickname: String(raw.fromNickname || '群成员'),
-          mediaType: String(raw.mediaType) === 'video' ? 'video' : 'audio',
-          group: true,
-          title: String(raw.groupTitle || '群聊'),
-        })
-        unlockCallRingtoneAudio()
-        void startCallRingtone()
-        window.setTimeout(() => {
-          if (state.value === 'incoming') {
-            unlockCallRingtoneAudio()
-            void startCallRingtone()
-          }
-        }, 120)
+        alertIncomingGroup()
       }
       signal(from, 'CALL_GROUP_RINGING')
       return
@@ -784,6 +803,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
         patchParticipant(from, { state: 'ringing' })
       }
     } else if (cmd === 'CALL_GROUP_JOIN') {
+      stopOutgoingTone()
       clearJoinRetry()
       const member = (raw.member || {}) as GroupCallMember
       const existing = participants.value.filter((p) =>
@@ -885,7 +905,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
           inviter.value = nextInviter
         }
       } else if (leftWasHost && state.value === 'incoming') {
-        // 发起人离开且无人可接主持 → 结束来电
+        void clearCallNotification(callId.value, true)
         showToast('群通话已结束')
         reset()
       }
@@ -929,7 +949,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
 
   return {
     callId, conversationId, groupTitle, mediaType, state, participants, availableMembers,
-    localStream, muted, cameraOn, elapsedSec, inviter, visible, isVideo, connectedCount,
+    localStream, muted, cameraOn, elapsedSec, inviter, visible, isVideo, connectedCount, waitingForAnswer,
     startBridge, stopBridge, startGroupCall, inviteMembers, accept, reject, leave,
     toggleMute, toggleCamera,
   }

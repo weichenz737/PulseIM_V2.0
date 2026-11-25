@@ -91,8 +91,8 @@ public class AdminUserService {
         if (!StringUtils.hasText(nickname)) {
             throw new BizException("用户昵称不能为空");
         }
-        if (nickname.length() > 64) {
-            throw new BizException("用户昵称不能超过64个字符");
+        if (nickname.codePointCount(0, nickname.length()) > 12) {
+            throw new BizException("用户昵称不能超过12个字");
         }
         return nickname;
     }
@@ -892,6 +892,12 @@ public class AdminUserService {
             Boolean deleteOwnedCommunities
     ) {
         SysUser user = requireUser(id);
+        jdbcTemplate.queryForObject("SELECT id FROM sys_user WHERE id=? FOR UPDATE", Long.class, id);
+        Long pendingWithdrawals = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM wallet_withdrawal WHERE user_id=? AND status='PENDING'", Long.class, id);
+        if (pendingWithdrawals != null && pendingWithdrawals > 0) {
+            throw new BizException("该用户有待处理提现申请，请先完成或驳回后再删除账号");
+        }
         boolean deleteCommunities = Boolean.TRUE.equals(deleteOwnedCommunities);
         List<AdminOwnedCommunityVO> ownedCommunities = listOwnedCommunities(id);
         if (!ownedCommunities.isEmpty() && !deleteCommunities) {
@@ -1115,6 +1121,7 @@ public class AdminUserService {
     }
 
     private void deleteWalletUserData(Long userId) {
+        jdbcTemplate.update("DELETE FROM wallet_withdrawal_account WHERE user_id=?", userId);
         jdbcTemplate.update("DELETE FROM wallet_transaction WHERE user_id=? OR counterparty_user_id=?", userId, userId);
         jdbcTemplate.update("""
                 DELETE FROM red_packet_receive

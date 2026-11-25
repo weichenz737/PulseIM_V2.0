@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreviewBackBar from '@/components/PreviewBackBar.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { showLoadingToast, closeToast, showToast } from 'vant'
 import { filePreviewState, closeFilePreview } from '@/composables/useFilePreview'
@@ -7,7 +8,7 @@ import { isAndroid, isNativeApp } from '@/native/platform'
 import { formatFileSize } from '@/utils/media'
 import { refreshTokenIfNeeded } from '@/api/http'
 import { fileDocumentPreviewUrl } from '@/api/file'
-import { cacheChatFile, getCachedChatFile, markChatCacheInUse } from '@/utils/fileCache'
+import { cacheChatFile, getCachedChatFile, markChatCacheInUse, storeChatFileBlob } from '@/utils/fileCache'
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -46,6 +47,7 @@ const textLoading = ref(false)
 const textTruncated = ref(false)
 const previewUrl = ref('')
 const previewLoading = ref(false)
+const fileActionBusy = ref(false)
 const videoReady = ref(false)
 const previewError = ref('')
 const pdfPreviewReady = ref(false)
@@ -486,8 +488,11 @@ async function loadPreview() {
       await loadPdfPreview(requestId, source)
       if (!pdfCacheHit && filePreviewState.fileId && remoteSource) {
         const variant = kind === 'document' ? 'preview' : 'original'
-        void cacheChatFile('file', filePreviewState.fileId, variant, remoteSource)
-          .catch(() => undefined)
+        const fileId = filePreviewState.fileId
+        // Reuse PDF.js's bytes; a second HTTP download of the same PDF is unnecessary.
+        void pdfDocument?.getData().then(data =>
+          storeChatFileBlob('file', fileId, variant, new Blob([new Uint8Array(data)], { type: 'application/pdf' })),
+        ).catch(() => undefined)
       }
       return
     }
@@ -502,6 +507,13 @@ async function loadPreview() {
         type: res.headers.get('content-type')?.split(';')[0] || currentMime(),
       })
     } else if (previewKind.value === 'image' || previewKind.value === 'video' || previewKind.value === 'audio') {
+      if (filePreviewState.fileId && (kind === 'image' || kind === 'video')) {
+        const fileId = filePreviewState.fileId
+        const cached = await getCachedChatFile(kind, fileId, 'original')
+        if (cached) source = cached
+        else if (kind === 'image') source = await cacheChatFile(kind, fileId, 'original', remoteSource)
+        if (requestId !== previewRequestId || !filePreviewState.visible) return
+      }
       activeMediaSource = source
       mediaFallbackStarted = false
       if (isDirectMediaSource(source)) {
@@ -554,6 +566,9 @@ async function fallbackMediaPreview() {
 
 function onPreviewVideoReady() {
   videoReady.value = true
+  if (filePreviewState.fileId && activeMediaSource && !/^(blob|data):/.test(activeMediaSource)) {
+    void cacheChatFile('video', filePreviewState.fileId, 'original', activeMediaSource).catch(() => undefined)
+  }
 }
 
 function onPreviewVideoError() {
@@ -738,20 +753,6 @@ function currentMime(): string {
   return guessMime(filePreviewState.name || '')
 }
 
-function nativePreviewFilename(name: string): string {
-  if (previewKind.value !== 'document') return name || '文件'
-  const value = String(name || '文件').trim()
-  const dot = value.lastIndexOf('.')
-  const stem = dot > 0 ? value.slice(0, dot) : value
-  return `${stem || '文件'}.pdf`
-}
-
-function nativePreviewMime(): string {
-  return previewKind.value === 'document' || previewKind.value === 'pdf'
-    ? 'application/pdf'
-    : currentMime()
-}
-
 async function downloadViaBlob(url: string, filename: string) {
   const res = await fetchPreviewResponse(url)
   if (!res.ok) throw new Error(`下载失败（${res.status}）`)
@@ -768,12 +769,13 @@ async function downloadViaBlob(url: string, filename: string) {
 
 async function downloadCurrentFile() {
   const { url, name } = filePreviewState
-  if (!url) return
+  if (!url || fileActionBusy.value) return
+  fileActionBusy.value = true
   showLoadingToast({ message: '正在下载…', forbidClick: true, duration: 0, zIndex: 21001 })
   try {
     if (isNativeApp && isAndroid) {
-      await nativeMediaGallery.downloadFile(url, name || '文件', currentMime())
-      showToast({ message: '已开始下载，请在通知栏或文件管理中查看', zIndex: 21001 })
+      const result = await nativeMediaGallery.downloadFile(url, name || '文件', currentMime())
+      showToast({ message: result.completed ? '文件已下载，可在文件管理中查看' : result.reused ? '文件正在下载，请勿重复操作' : '已开始下载，请在通知栏或文件管理中查看', zIndex: 21001 })
     } else {
       await downloadViaBlob(url, name || '文件')
       showToast({ message: '已开始下载', zIndex: 21001 })
@@ -781,13 +783,15 @@ async function downloadCurrentFile() {
   } catch (e) {
     showToast({ message: e instanceof Error ? e.message : '下载失败', zIndex: 21001 })
   } finally {
+    fileActionBusy.value = false
     closeToast()
   }
 }
 
 async function openExternally() {
   const { url, name } = filePreviewState
-  if (!url) return
+  if (!url || fileActionBusy.value) return
+  fileActionBusy.value = true
   const externalUrl = previewKind.value === 'document'
     ? (filePreviewState.fileId ? fileDocumentPreviewUrl(filePreviewState.fileId) : documentPreviewUrl(url))
     : url
@@ -806,17 +810,10 @@ async function openExternally() {
   let objectUrl = ''
   try {
     if (isNativeApp && isAndroid) {
-      if (previewBlob.value?.size) {
-        await nativeMediaGallery.openBlob(
-          previewBlob.value,
-          nativePreviewFilename(name || '文件'),
-          nativePreviewMime(),
-        )
-        showToast({ message: '已使用其他应用打开', zIndex: 21001 })
-      } else {
-        await nativeMediaGallery.downloadAndOpen(url, name || '文件', currentMime())
-        showToast({ message: '预览未完成，已下载后选择应用打开', zIndex: 21001 })
-      }
+      // Opening and downloading share the same account/file download record.
+      // External apps receive the original file, including Office originals.
+      const result = await nativeMediaGallery.downloadAndOpen(url, name || '文件', currentMime())
+      showToast({ message: result.completed ? '已使用本地文件打开' : '文件准备完成后选择应用打开', zIndex: 21001 })
       return
     }
 
@@ -847,6 +844,7 @@ async function openExternally() {
     if (popup && !popup.closed) popup.close()
     if (objectUrl) URL.revokeObjectURL(objectUrl)
   } finally {
+    fileActionBusy.value = false
     closeToast()
   }
 }
@@ -872,24 +870,25 @@ function onForward() {
     >
       <div class="fp-mask" @click="onClose" />
 
-      <div class="fp-chrome">
-        <div class="fp-title-wrap">
-          <AppIcon name="description" class="fp-file-icon" />
-          <div class="fp-title-meta">
-            <strong class="fp-title">{{ filePreviewState.name }}</strong>
-            <small v-if="filePreviewState.size" class="fp-sub">{{ formatFileSize(filePreviewState.size) }}</small>
+      <PreviewBackBar @back="onClose">
+        <template #default>
+          <div class="fp-title-wrap">
+            <AppIcon name="description" class="fp-file-icon" />
+            <div class="fp-title-meta">
+              <strong class="fp-title">{{ filePreviewState.name }}</strong>
+              <small v-if="filePreviewState.size" class="fp-sub">{{ formatFileSize(filePreviewState.size) }}</small>
+            </div>
           </div>
-        </div>
-        <div class="fp-header-actions">
+        </template>
+        <template #actions>
           <button
             v-if="filePreviewState.onForward"
             type="button"
             class="fp-forward"
             @click="onForward"
           >转发</button>
-          <button type="button" class="fp-close" @click="onClose">关闭</button>
-        </div>
-      </div>
+        </template>
+      </PreviewBackBar>
 
       <div class="fp-stage">
         <div
@@ -923,11 +922,11 @@ function onForward() {
         >
           <video
             :src="previewUrl"
-            crossorigin="use-credentials"
             class="fp-video"
             :class="{ 'fp-video-ready': videoReady }"
             :style="fileImageTransform"
             controls
+            controlslist="nofullscreen"
             playsinline
             preload="metadata"
             @loadeddata="onPreviewVideoReady"
@@ -979,11 +978,11 @@ function onForward() {
       </div>
 
       <div class="fp-actions">
-        <button type="button" class="fp-action" @click="openExternally">
+        <button type="button" class="fp-action" :disabled="fileActionBusy" @click="openExternally">
           <span class="material-symbols-outlined">open_in_new</span>
           {{ isNativeApp && isAndroid ? '用其他应用打开' : '新窗口打开' }}
         </button>
-        <button type="button" class="fp-action primary" @click="downloadCurrentFile">
+        <button type="button" class="fp-action primary" :disabled="fileActionBusy" @click="downloadCurrentFile">
           <span class="material-symbols-outlined">download</span>
           下载
         </button>
@@ -1009,18 +1008,6 @@ function onForward() {
   background: #121317;
 }
 
-.fp-chrome {
-  position: relative;
-  z-index: 3;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: calc(var(--pulse-safe-top, 0px) + 8px) 12px 8px;
-  background: rgba(0, 0, 0, 0.72);
-}
-
 .fp-title-wrap {
   min-width: 0;
   display: flex;
@@ -1030,7 +1017,7 @@ function onForward() {
 
 .fp-file-icon {
   flex: 0 0 auto;
-  color: #adc6ff;
+  color: var(--preview-header-action, var(--pulse-primary));
   font-size: 24px;
 }
 
@@ -1043,36 +1030,15 @@ function onForward() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #f4f4f6;
+  color: inherit;
   font-size: var(--pulse-font-body);
   font-weight: 600;
 }
 
 .fp-sub {
-  color: rgba(255, 255, 255, 0.55);
+  color: inherit;
+  opacity: 0.72;
   font-size: var(--pulse-font-caption);
-}
-
-.fp-close {
-  flex: 0 0 auto;
-  min-width: 64px;
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-  font-size: var(--pulse-font-body);
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.fp-header-actions {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .fp-forward {
@@ -1082,7 +1048,7 @@ function onForward() {
   padding: 0 10px;
   border: 0;
   background: transparent;
-  color: #adc6ff;
+  color: var(--preview-header-action, var(--pulse-primary));
   font-size: var(--pulse-font-body);
   font-weight: 600;
   cursor: pointer;

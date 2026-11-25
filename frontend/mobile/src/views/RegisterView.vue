@@ -2,19 +2,36 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import RegisterProgress from '@/components/RegisterProgress.vue'
-import IconPhone from '@/components/icons/IconPhone.vue'
+import RegistrationLayout from '@/components/RegistrationLayout.vue'
 import { useRegisterStore } from '@/stores/register'
 import { sendSmsCode } from '@/api/auth'
 import { compressAvatarFile } from '@/utils/media'
+import { registrationAvatars, registrationAvatarFile, defaultRegistrationAvatar, registrationAvatarStyle } from '@/utils/registrationAvatars'
 
 const router = useRouter()
 const route = useRoute()
 const registerStore = useRegisterStore()
 
 const phone = ref(registerStore.phone)
-const avatarPreview = ref(registerStore.avatar)
+const avatarPreview = ref(registerStore.avatar || defaultRegistrationAvatar.src)
 const sending = ref(false)
+const preparingAvatar = ref(false)
+let avatarSelection = 0
+
+async function selectDefaultAvatar(avatar: typeof registrationAvatars[number]) {
+  const selection = ++avatarSelection
+  preparingAvatar.value = true
+  try {
+    const file = await registrationAvatarFile(avatar)
+    if (selection !== avatarSelection) return
+    avatarPreview.value = avatar.src
+    registerStore.setAvatar(avatar.src, file)
+  } catch (error) {
+    if (selection === avatarSelection) showToast((error as Error).message)
+  } finally {
+    if (selection === avatarSelection) preparingAvatar.value = false
+  }
+}
 
 async function onAvatarChange(event: Event) {
   const input = event.target as HTMLInputElement
@@ -27,17 +44,28 @@ async function onAvatarChange(event: Event) {
     return
   }
 
-  const avatarFile = await compressAvatarFile(file)
-  const reader = new FileReader()
-  reader.onload = () => {
-    const result = reader.result as string
+  const selection = ++avatarSelection
+  preparingAvatar.value = true
+  try {
+    const avatarFile = await compressAvatarFile(file)
+    const result = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as string)
+      reader.onerror = () => reject(new Error('头像读取失败，请重试'))
+      reader.readAsDataURL(avatarFile)
+    })
+    if (selection !== avatarSelection) return
     avatarPreview.value = result
     registerStore.setAvatar(result, avatarFile)
+  } catch (error) {
+    if (selection === avatarSelection) showToast((error as Error).message || '头像处理失败，请重试')
+  } finally {
+    if (selection === avatarSelection) preparingAvatar.value = false
   }
-  reader.readAsDataURL(avatarFile)
 }
 
 async function handleContinue() {
+  if (sending.value || preparingAvatar.value) return
   if (!phone.value.trim() || phone.value.trim().length < 11) {
     showToast('请输入有效手机号')
     return
@@ -72,237 +100,102 @@ function accountFlowQuery(): Record<string, string> {
 </script>
 
 <template>
-  <div class="register-page">
-    <main class="register-panel">
-      <header class="register-header">
-        <h1 class="title">加入 Pulse</h1>
-        <p class="step-text">第 1 步，共 3 步</p>
-        <RegisterProgress :percent="33" />
-      </header>
-
-      <div class="avatar-section">
-        <label class="avatar-upload">
+  <RegistrationLayout title="加入 Pulse" :step="1" @back="goLogin">
+    <section class="avatar-section" aria-label="选择头像">
+      <h2 class="avatar-title">设置头像</h2>
+      <div class="avatar-row">
+        <div class="avatar-options" role="group" aria-label="默认头像">
+          <button
+            v-for="avatar in [defaultRegistrationAvatar, ...registrationAvatars]"
+            :key="avatar.id"
+            type="button"
+            class="avatar-option"
+            :aria-label="avatar.label"
+            :aria-pressed="avatarPreview === avatar.src"
+            @click="selectDefaultAvatar(avatar)"
+          >
+            <span class="avatar-art" :style="registrationAvatarStyle(avatar)" />
+            <span v-if="avatarPreview === avatar.src" class="avatar-check"><AppIcon name="check" :size="12" /></span>
+          </button>
+        </div>
+        <label class="avatar-upload avatar-option" aria-label="上传头像">
           <input type="file" accept="image/*" hidden @change="onAvatarChange" />
-          <div class="avatar-circle" :class="{ filled: !!avatarPreview }">
-            <img v-if="avatarPreview" :src="avatarPreview" alt="头像" class="avatar-img" />
-            <AppIcon name="add" :size="36" v-else />
-          </div>
-          <span class="upload-text">上传头像</span>
+          <img v-if="avatarPreview.startsWith('data:')" :src="avatarPreview" alt="已上传头像" />
+          <template v-else><AppIcon name="add_photo_alternate" :size="24" /><span>上传头像</span></template>
         </label>
       </div>
-
-      <div class="form-section">
-        <div class="field-group">
-          <label class="field-label">手机号</label>
-          <div class="field">
-            <span class="field-icon"><IconPhone /></span>
-            <input
-              v-model="phone"
-              type="tel"
-              maxlength="11"
-              placeholder="请输入手机号"
-              class="field-input"
-            />
-          </div>
+    </section>
+    <form class="registration-form" @submit.prevent="handleContinue">
+      <div class="registration-field">
+        <label for="register-phone">手机号</label>
+        <div class="registration-control">
+          <input id="register-phone" v-model="phone" type="tel" inputmode="tel" autocomplete="tel-national"
+            enterkeyhint="go" maxlength="11" placeholder="请输入手机号" class="registration-input" />
         </div>
-
-        <AppButton variant="primary" type="button" class="primary-btn" :disabled="sending" @click="handleContinue">
-          继续
-        </AppButton>
       </div>
-
-      <footer class="login-hint">
-        已有账号？
-        <a href="javascript:void(0)" @click="goLogin">登录</a>
-      </footer>
-    </main>
-  </div>
+      <AppButton variant="primary" type="submit" class="registration-submit" :disabled="sending || preparingAvatar">
+        {{ sending ? '发送验证码中…' : '继续' }}
+      </AppButton>
+    </form>
+    <footer class="login-hint">
+      已有账号？<button type="button" @click="goLogin">登录</button>
+    </footer>
+  </RegistrationLayout>
 </template>
 
 <style scoped>
-.register-page {
-  min-height: 100vh;
-  background: var(--pulse-page-bg, var(--pulse-bg));
+.avatar-section { min-width: 0; margin-bottom: 28px; }
+.avatar-title { margin: 0 0 12px; font-size: var(--pulse-font-body); font-weight: 600; }
+.avatar-row { display: flex; align-items: center; gap: 10px; }
+.avatar-options {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 16px;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 3px 10px;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
-
-.register-panel {
-  width: 100%;
-  max-width: 480px;
-  background: rgba(28, 28, 30, 0.7);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 0.5px solid rgba(255, 255, 255, 0.1);
-  border-radius: var(--pulse-radius);
-  padding: 32px 24px;
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35);
+.avatar-option {
+  position: relative;
+  flex: 0 0 60px;
+  width: 60px;
+  height: 60px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
 }
-
-.register-header {
-  text-align: center;
-  margin-bottom: 32px;
-}
-
-.title {
-  margin: 0 0 4px;
-  font-size: calc(34px * var(--pulse-font-scale, 1));
-  font-weight: 700;
-  line-height: calc(41px * var(--pulse-font-scale, 1));
-  letter-spacing: -0.02em;
-  color: var(--pulse-text);
-}
-
-.step-text {
-  margin: 0 0 24px;
-  font-size: var(--pulse-font-body);
-  color: var(--pulse-text-secondary);
-}
-
-.avatar-section {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 32px;
-}
-
+.avatar-art { display: block; width: 100%; height: 100%; border-radius: 50%; background-repeat: no-repeat; }
 .avatar-upload {
   display: flex;
   flex-direction: column;
   align-items: center;
-  cursor: pointer;
-}
-
-.avatar-circle {
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  border: 2px dashed var(--pulse-outline-variant);
-  background: var(--pulse-surface-high);
-  display: flex;
-  align-items: center;
   justify-content: center;
-  overflow: hidden;
-  color: var(--pulse-outline);
-  transition: border-color 0.2s;
-}
-
-.avatar-circle:hover {
-  border-color: var(--pulse-primary-container);
-  color: var(--pulse-primary-container);
-}
-
-.avatar-circle.filled {
-  border-style: solid;
-  border-color: var(--pulse-primary-container);
-}
-
-.avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.upload-text {
-  margin-top: 12px;
-  font-size: var(--pulse-font-small);
-  font-weight: 500;
+  gap: 3px;
+  border-radius: 16px;
+  background: var(--pulse-primary-soft);
   color: var(--pulse-primary);
+  font-size: 10px;
 }
-
-.form-section {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.field-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.field-label {
-  font-size: var(--pulse-font-small);
-  font-weight: 500;
-  color: var(--pulse-text-secondary);
-  padding-left: 4px;
-}
-
-.field {
-  position: relative;
-}
-
-.field-icon {
+.avatar-option[aria-pressed='true'] { border-color: var(--pulse-primary); }
+.avatar-option img { width: 100%; height: 100%; border-radius: 12px; }
+.avatar-check {
   position: absolute;
-  left: 16px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 20px;
-  height: 20px;
-  color: var(--pulse-outline);
-  display: flex;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--pulse-surface-container);
+  border-radius: 50%;
+  background: var(--pulse-primary);
+  color: #fff;
 }
-
-.field-icon :deep(svg) {
-  width: 20px;
-  height: 20px;
-}
-
-.field-input {
-  width: 100%;
-  height: 48px;
-  padding: 0 16px 0 48px;
-  background: var(--pulse-surface-low);
-  border: none;
-  border-radius: 8px;
-  color: var(--pulse-text);
-  font-size: var(--pulse-font-body);
-  outline: none;
-  transition: box-shadow 0.2s;
-}
-
-.field-input:focus {
-  box-shadow: 0 0 0 2px rgba(75, 142, 255, 0.2);
-}
-
-.field-input::placeholder {
-  color: var(--pulse-outline-variant);
-}
-
-.primary-btn {
-  width: 100%;
-  height: 48px;
-  border: none;
-  border-radius: 8px;
-  background: var(--pulse-primary-container);
-  color: var(--pulse-on-primary-container);
-  font-size: var(--pulse-font-heading);
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(75, 142, 255, 0.2);
-  transition: transform 0.15s, opacity 0.15s;
-}
-
-.primary-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.primary-btn:disabled {
-  opacity: 0.7;
-}
-
-.login-hint {
-  margin-top: 32px;
-  text-align: center;
-  font-size: var(--pulse-font-small);
-  font-weight: 500;
-  color: var(--pulse-text-secondary);
-}
-
-.login-hint a {
-  color: var(--pulse-primary);
-  font-weight: 700;
-}
+.login-hint { margin-top: 20px; text-align: center; font-size: var(--pulse-font-small); color: var(--pulse-text-secondary); }
+.login-hint button { min-height: 44px; padding: 0 6px; border: 0; background: transparent; color: var(--pulse-primary); font: inherit; font-weight: 600; }
 </style>

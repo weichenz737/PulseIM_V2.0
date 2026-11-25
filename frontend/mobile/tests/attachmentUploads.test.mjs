@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+import vm from 'node:vm'
+import ts from 'typescript'
+
+function compile(source) { return ts.transpile(source, {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS}) }
+function setup() {
+  const exports = {}, revoked = [], window = new EventTarget()
+  vm.runInNewContext(compile(fs.readFileSync(new URL('../src/stores/attachmentUploads.ts', import.meta.url), 'utf8')), {
+    exports, window, CustomEvent, URL: {revokeObjectURL: url => revoked.push(url)}, require: () => ({reactive: x => x}),
+  })
+  const message = {id:'upload_test', clientMsgId:'upload_test', conversationId:'A', fromUserId:'owner', toUserId:'peer-A', content:'local-video', msgType:2, deliveryState:'queued', mine:true}
+  exports.attachmentUploads.upload_test = {file:{name:'video.mp4'},kind:'video',ownerId:'owner',message,progress:35,phase:'uploading',previewUrl:'blob:local'}
+  return {...exports,window,revoked,message}
+}
+
+test('remount restores the same upload and progress after an empty server refresh', () => {
+  const s=setup()
+  const first=s.mergeAttachmentMessages([], 'owner', 'A')
+  s.attachmentUploads.upload_test.progress=78
+  const restored=s.mergeAttachmentMessages([], 'owner', 'A')
+  assert.equal(first[0], restored[0])
+  assert.equal(s.attachmentUploads.upload_test.progress,78)
+  assert.equal(s.revoked.length,0)
+  assert.equal(s.mergeAttachmentMessages([], 'owner', 'B').length,0)
+  assert.equal(s.mergeAttachmentMessages([], 'other-owner', 'A').length,0)
+})
+
+test('failed uploads remain retryable and an acknowledgement replaces the placeholder once', () => {
+  const s=setup(),task=s.attachmentUploads.upload_test
+  task.phase='failed';task.message.deliveryState='failed'
+  assert.equal(s.mergeAttachmentMessages([], 'owner','A')[0].deliveryState,'failed')
+  const saved={...task.message,id:'server-1',deliveryState:'sent'}
+  s.completeAttachmentUpload('upload_test',saved);s.releaseAttachmentUpload('upload_test')
+  const restored=s.mergeAttachmentMessages([task.message], 'owner','A')
+  assert.equal(restored.length,1);assert.equal(restored[0].id,'server-1')
+  assert.equal(s.mergeAttachmentMessages([saved], 'owner','A').length,1)
+  assert.deepEqual(s.revoked,['blob:local'])
+})
+
+test('outbox completion while the page is absent preserves the delivered message', () => {
+  const s=setup()
+  s.window.dispatchEvent(new CustomEvent('pulse:message-sent',{detail:{clientMsgId:'upload_test',message:{...s.message,id:'server-2',deliveryState:'sent'}}}))
+  assert.equal(s.attachmentUploads.upload_test,undefined)
+  assert.equal(s.mergeAttachmentMessages([], 'owner','A')[0].id,'server-2')
+})
+
+test('upload finishing after navigation sends to its original conversation and recipient', async () => {
+  const s=setup(),requests=[],snapshots=new Map()
+  const source=fs.readFileSync(new URL('../src/views/ChatView.vue',import.meta.url),'utf8')
+  const fn=source.slice(source.indexOf('async function sendTypedMessage('),source.indexOf('\nfunction imageUrlOf('))
+  const exports={}
+  vm.runInNewContext(compile(fn+'\nexport {sendTypedMessage}'),{
+    exports, uploadStates:s.attachmentUploads, myUserId:{value:'owner'},conversationId:{value:'B'},peerUserId:{value:'peer-B'},
+    userStore:{userId:'owner'},chatViewMounted:false,
+    sendTextMessage:async payload=>{requests.push(payload);return {...s.message,...payload,id:'server-3',deliveryState:'sent'}},
+    outgoingRetention:()=>({}),completeAttachmentUpload:s.completeAttachmentUpload,finishUploadMessage:s.releaseAttachmentUpload,
+    getCachedChatMessages:cid=>snapshots.get(cid),setCachedChatMessages:(cid,list)=>snapshots.set(cid,list),
+    inbox:{notifyLocalMessage:cid=>assert.equal(cid,'A')},msgLabel:()=> '[视频]',
+  })
+  await exports.sendTypedMessage('uploaded-video',2,'file-1','upload_test')
+  assert.equal(requests.length,1);assert.equal(requests[0].conversationId,'A');assert.equal(requests[0].toUserId,'peer-A')
+  assert.equal(snapshots.get('A')[0].id,'server-3');assert.equal(snapshots.has('B'),false)
+  assert.equal(s.mergeAttachmentMessages([], 'owner','A')[0].id,'server-3')
+})

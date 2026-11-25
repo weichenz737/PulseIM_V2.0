@@ -6,6 +6,7 @@ import {
   isCacheableAvatarUrl,
   loadCachedUserAvatar,
 } from '@/stores/avatarCache'
+import { defaultAvatarForUser, registrationAvatarStyle } from '@/utils/registrationAvatars'
 import { useUserStore } from '@/stores/user'
 
 defineOptions({ inheritAttrs: false })
@@ -37,7 +38,10 @@ const broken = ref(false)
 const displaySrc = ref('')
 let loadSequence = 0
 
-const resolved = computed(() => resolveAvatarUrl(props.src || ''))
+const resolved = computed(() => props.name === '文件传输助手'
+  ? new URL('pulse-flow-logo.png', window.location.origin + '/').href
+  : resolveAvatarUrl(props.src || ''))
+const defaultStyle = computed(() => registrationAvatarStyle(defaultAvatarForUser(props.userId)))
 const showImg = computed(() => !!displaySrc.value && !broken.value)
 const initial = computed(() => (props.initialName || props.name || '?').trim().slice(0, 1) || '?')
 const passthroughAttrs = computed(() => {
@@ -108,6 +112,12 @@ function onError() {
     loading="lazy"
     decoding="async"
     @error="onError"
+  />
+  <div v-else-if="kind === 'user' && !resolved"
+    v-bind="passthroughAttrs"
+    :class="['user-avatar', attrs.class]"
+    :style="[boxStyle, defaultStyle, attrs.style]"
+    role="img" :aria-label="name"
   />
   <div
     v-else

@@ -89,8 +89,10 @@ export async function initializeImRuntime() {
   const browserOffline = () => void applyNetworkStatus(false)
   const visibility = () => void applyAppState(document.visibilityState !== 'hidden')
   const tokenUpdated = (event: Event) => {
-    const token = String((event as CustomEvent<{ token?: string }>).detail?.token || '')
-    if (token) updateWsToken(token)
+    const detail = (event as CustomEvent<{ token?: string; renewed?: boolean }>).detail
+    // Rotating an access token does not invalidate the authenticated socket.
+    // Keep the new credential for its next connection.
+    if (detail?.token) updateWsToken(detail.token, !detail.renewed)
   }
   window.addEventListener('online', browserOnline)
   window.addEventListener('offline', browserOffline)

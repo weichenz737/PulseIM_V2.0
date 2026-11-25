@@ -503,6 +503,7 @@ export interface SendMsgPayload {
   clientMsgId: string
   msgType: number
   fileId?: string
+  inlineThumb?: string
   replyToMsgId?: string
   mentionUserIds?: string[]
   atAll?: boolean

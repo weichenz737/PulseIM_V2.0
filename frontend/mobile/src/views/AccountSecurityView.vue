@@ -311,7 +311,7 @@ async function continueAccountDeletion() {
     </header>
     <main class="content">
       <section class="security-hero">
-        <span class="material-symbols-outlined hero-icon">verified_user</span>
+        <AppIcon class="material-symbols-outlined hero-icon" name="verified_user" />
         <div class="hero-copy">
           <strong>账号保护</strong>
           <p>{{ securityCodeEnabled ? '安全码已开启，陌生设备登录会受到保护' : '开启安全码，进一步保护账号登录安全' }}</p>
@@ -319,7 +319,7 @@ async function continueAccountDeletion() {
         <span class="security-badge" :class="{ enabled: securityCodeEnabled }">{{ securityStatus }}</span>
       </section>
       <section class="phone-card">
-        <span class="material-symbols-outlined">mobile</span>
+        <AppIcon class="material-symbols-outlined" name="mobile" />
         <div>
           <div class="label">当前绑定手机号</div>
           <div class="phone">{{ loading ? '加载中...' : maskedPhone }}</div>
@@ -331,12 +331,12 @@ async function continueAccountDeletion() {
       </div>
       <section class="menu">
         <button type="button" aria-label="修改手机号" @click="router.push('/settings/security/phone')">
-          <span class="material-symbols-outlined">mobile</span>
+          <AppIcon class="material-symbols-outlined" name="mobile" />
           <span>修改手机号</span>
           <AppIcon name="chevron_right" class="arrow" />
         </button>
         <button type="button" aria-label="修改密码" @click="router.push('/settings/security/password')">
-          <span class="material-symbols-outlined">password</span>
+          <AppIcon class="material-symbols-outlined" name="password" />
           <span>修改密码</span>
           <AppIcon name="chevron_right" class="arrow" />
         </button>

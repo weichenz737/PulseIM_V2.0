@@ -1,3 +1,5 @@
+import { isIOS } from '@/native/platform'
+
 type CapacitorRuntime = {
   isNativePlatform?: () => boolean
 }
@@ -12,10 +14,10 @@ function normalizeOrigin(value: string): string {
 }
 
 // Live reload 跟随页面地址，兼容局域网和 USB 转发两种本地调试方式。
-const LOCAL_NATIVE_ORIGIN = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)
+const DEFAULT_NATIVE_ORIGIN = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)
   && !['localhost', ''].includes(window.location.hostname)
   ? window.location.origin
-  : 'http://127.0.0.1:5173'
+  : (isIOS ? 'https://117.72.220.127' : 'http://127.0.0.1:5173')
 const SERVER_ORIGIN_CACHE_KEY = 'pulse_server_origin'
 const CUSTOM_SERVER_KEY = 'pulse_custom_server_origin'
 function savedOrigin(): string {
@@ -45,17 +47,17 @@ const browserDeployOrigin = configuredDeployPrefix && typeof window !== 'undefin
  * relative /api and /ws URLs because its origin is Capacitor's local web server.
  */
 export let SERVER_ORIGIN = savedOrigin() || configuredOrigin ||
-  (isNativeRuntime() ? LOCAL_NATIVE_ORIGIN : browserDeployOrigin)
+  (isNativeRuntime() ? DEFAULT_NATIVE_ORIGIN : browserDeployOrigin)
 
 export let API_BASE_URL = SERVER_ORIGIN ? `${SERVER_ORIGIN}/api` : '/api'
 
 /**
- * 优先使用用户明确保存的地址；未设置时 Native 使用本地调试地址。
+ * 优先使用用户明确保存的地址；未设置时使用当前平台的默认地址。
  * 旧版本自动写入的服务器缓存不作为配置来源。
  */
 export function initializeServerOrigin(_force = false): Promise<string> {
   if (isNativeRuntime()) {
-    SERVER_ORIGIN = savedOrigin() || configuredOrigin || LOCAL_NATIVE_ORIGIN
+    SERVER_ORIGIN = savedOrigin() || configuredOrigin || DEFAULT_NATIVE_ORIGIN
     API_BASE_URL = `${SERVER_ORIGIN}/api`
     try {
       // 兼容仍读取旧缓存键的代码。

@@ -2,7 +2,7 @@
 defineOptions({ name: 'SettingsView' })
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { showConfirmDialog, showToast } from 'vant'
+import { showConfirmDialog } from 'vant'
 import { useUserStore } from '@/stores/user'
 import { smartBack } from '@/utils/navBack'
 import { isNativeApp } from '@/native'
@@ -31,18 +31,15 @@ const settingGroups = computed<{ items: SettingItem[] }[]>(() => {
     },
     {
       items: [
-        { icon: 'bell', label: '消息通知', action: () => showToast('即将完善') },
         {
           icon: 'tune',
           label: '通用',
           path: '/settings/general',
         },
-        { icon: 'storage', label: '存储空间', sub: '管理缓存与离线数据', path: '/settings/storage' },
       ],
     },
     {
       items: [
-        { icon: 'help', label: '帮助与反馈', sub: '常见问题与意见反馈', path: '/help' },
         { icon: 'info', label: '关于 Pulse', action: () => router.push('/about') },
       ],
     },

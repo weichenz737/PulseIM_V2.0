@@ -63,10 +63,10 @@ function openRow(row: CommunityDashboardDetail) {
             <div class="card-copy"><strong>{{ row.nickname || '用户' }}</strong><small>{{ roleLabel(row.role) }} · {{ statusLabel(row.status) }}</small><time>{{ row.operation_label }}：{{ formatDate(row.operation_date) }}</time></div>
           </template>
           <template v-else-if="row.item_type === 'POST'">
-            <span class="type-icon material-symbols-outlined">article</span><div class="card-copy"><strong>{{ row.nickname || '用户' }} · {{ statusLabel(row.status) }}</strong><p>{{ row.content || '媒体动态' }}</p><time>发布时间：{{ formatDate(row.operation_date) }}</time><small>{{ row.like_count || 0 }} 赞 · {{ row.comment_count || 0 }} 评论</small></div><AppIcon name="chevron_right" class="arrow" />
+            <AppIcon class="type-icon material-symbols-outlined" name="article" /><div class="card-copy"><strong>{{ row.nickname || '用户' }} · {{ statusLabel(row.status) }}</strong><p>{{ row.content || '媒体动态' }}</p><time>发布时间：{{ formatDate(row.operation_date) }}</time><small>{{ row.like_count || 0 }} 赞 · {{ row.comment_count || 0 }} 评论</small></div><AppIcon name="chevron_right" class="arrow" />
           </template>
           <template v-else>
-            <span class="type-icon money material-symbols-outlined">receipt_long</span><div class="card-copy"><strong>{{ row.nickname || '用户' }} · {{ ((row.owner_income || 0) / 100).toFixed(2) }} PLU</strong><small>订单金额 {{ ((row.amount || 0) / 100).toFixed(2) }} PLU</small><p>订单号：{{ row.order_no }}</p><time>支付时间：{{ formatDate(row.operation_date) }}</time></div>
+            <AppIcon class="type-icon money material-symbols-outlined" name="receipt_long" /><div class="card-copy"><strong>{{ row.nickname || '用户' }} · {{ ((row.owner_income || 0) / 100).toFixed(2) }} PLU</strong><small>订单金额 {{ ((row.amount || 0) / 100).toFixed(2) }} PLU</small><p>订单号：{{ row.order_no }}</p><time>支付时间：{{ formatDate(row.operation_date) }}</time></div>
           </template>
         </article>
         <div v-if="!rows.length" class="state">暂无相关记录</div>

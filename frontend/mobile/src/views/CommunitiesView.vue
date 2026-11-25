@@ -137,7 +137,7 @@ function reviewStatusTitle(status: string): string {
           @click="router.push('/communities/notifications')"
         >
           <AppIcon name="notifications"  />
-          <span v-if="notificationUnread > 0" class="notification-badge">
+          <span v-if="notificationUnread > 0" class="notification-badge pulse-unread-badge">
             {{ notificationUnread > 99 ? '99+' : notificationUnread }}
           </span>
         </button>
@@ -151,6 +151,7 @@ function reviewStatusTitle(status: string): string {
         <button :class="{ on: activeTab === 'created' }" @click="selectTab('created')">我创建的</button>
       </nav>
       <div v-if="activeTab === 'discover'" class="search">
+        <AppIcon name="search" class="search-icon" />
         <input v-model="keyword" placeholder="搜索圈子、主题或圈主" @keyup.enter="load()">
         <button v-if="keyword" type="button" class="search-clear-btn" aria-label="清除搜索" @click="keyword = ''; load()"><AppIcon name="cancel"  /></button>
         <button @click="load()">搜索</button>
@@ -185,7 +186,7 @@ button{border:0;background:none;color:inherit;font:inherit}
 .header-side{display:flex;width:80px;align-items:center}.header-left{grid-column:1;justify-content:flex-start}.header-actions{grid-column:3;justify-content:flex-end}
 .icon-btn,.header-spacer{width:40px;height:40px;flex:none}.icon-btn{display:grid;place-items:center;border-radius:50%;color:var(--pulse-primary)}.icon-btn .material-symbols-outlined{font-size:22px}
 .page-title{grid-column:2;min-width:0;margin:0;text-align:center;font-size:var(--pulse-font-title);font-weight:600;color:var(--pulse-primary)}
-.notification-btn{position:relative}.notification-badge{position:absolute;top:1px;right:0;min-width:17px;height:17px;padding:0 4px;border:2px solid var(--pulse-page-bg,var(--pulse-bg));border-radius:999px;background:var(--pulse-danger,#ff5447);color:#fff;font-size:var(--pulse-font-caption);font-weight: 700;line-height:calc(13px * var(--pulse-font-scale, 1));text-align:center;box-sizing:border-box}
+.notification-btn{position:relative}.notification-badge { position: absolute; top: 1px; right: 0; }
 .community-tabs{display:flex;height:48px;background:var(--pulse-page-bg,var(--pulse-bg));border-bottom:1px solid var(--pulse-outline-variant)}.community-tabs button{position:relative;flex:1;padding:0;font-size:var(--pulse-font-body);color:var(--pulse-text-secondary)}.community-tabs button.on{color:var(--pulse-primary);font-weight:600}.community-tabs button.on::after{content:"";position:absolute;left:25%;right:25%;bottom:0;height:2px;border-radius:2px;background:var(--pulse-primary)}
 .community-pull{min-height:calc(100dvh - 56px - var(--pulse-header-pad-top))}
 .search{display:flex;gap:8px;padding:12px 16px}.search input{flex:1;border:0;border-radius:12px;padding:11px;background:var(--pulse-surface-high);color:var(--pulse-text)}.search button{color:var(--pulse-primary)}.chips{display:flex;gap:8px;overflow:auto;padding:0 16px 12px}.chips button{white-space:nowrap;padding:6px 12px;border-radius:16px;background:var(--pulse-surface-high)}.chips .on{background:var(--pulse-primary);color:var(--pulse-on-primary)}

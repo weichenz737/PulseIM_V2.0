@@ -13,10 +13,10 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class NicknameConfigService {
     public static final int USER_MIN_LENGTH = 1;
-    public static final int USER_MAX_LENGTH = 64;
+    public static final int USER_MAX_LENGTH = 12;
     public static final int COMMUNITY_MIN_LENGTH = 2;
     public static final int COMMUNITY_MAX_LENGTH = 30;
-    private static final int DEFAULT_USER_LENGTH = 20;
+    private static final int DEFAULT_USER_LENGTH = 12;
     private static final int DEFAULT_COMMUNITY_LENGTH = 30;
 
     private final JdbcTemplate jdbcTemplate;
@@ -32,7 +32,7 @@ public class NicknameConfigService {
 
     public Map<String, Object> update(Integer userNicknameMaxLength, Integer communityNicknameMaxLength) {
         int userLength = userNicknameMaxLength == null
-                ? readLength("user_nickname_max_length", DEFAULT_USER_LENGTH)
+                ? Math.min(USER_MAX_LENGTH, readLength("user_nickname_max_length", DEFAULT_USER_LENGTH))
                 : userNicknameMaxLength;
         int communityLength = communityNicknameMaxLength == null
                 ? readLength("community_nickname_max_length", DEFAULT_COMMUNITY_LENGTH)
@@ -49,8 +49,8 @@ public class NicknameConfigService {
 
     public String normalizeUserNickname(String raw) {
         String nickname = normalize(raw, "用户昵称");
-        int maxLength = readLength("user_nickname_max_length", DEFAULT_USER_LENGTH);
-        if (nickname.length() > maxLength) {
+        int maxLength = Math.min(USER_MAX_LENGTH, readLength("user_nickname_max_length", DEFAULT_USER_LENGTH));
+        if (nickname.codePointCount(0, nickname.length()) > maxLength) {
             throw new BizException("用户昵称不能超过" + maxLength + "个字符");
         }
         sensitiveWordService.assertCleanNickname(nickname);
@@ -70,7 +70,7 @@ public class NicknameConfigService {
     private Map<String, Object> readConfig() {
         Map<String, Object> row = jdbcTemplate.queryForMap("SELECT * FROM sys_nickname_config WHERE id=1");
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("userNicknameMaxLength", ((Number) row.get("user_nickname_max_length")).intValue());
+        result.put("userNicknameMaxLength", Math.min(USER_MAX_LENGTH, ((Number) row.get("user_nickname_max_length")).intValue()));
         result.put("communityNicknameMaxLength", ((Number) row.get("community_nickname_max_length")).intValue());
         result.put("updatedAt", row.get("updated_at"));
         return result;

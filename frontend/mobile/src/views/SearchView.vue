@@ -206,13 +206,7 @@ function openConversationHits(c: SearchConversationHit) {
 
 <template>
   <div class="search-page">
-    <header class="pulse-page-nav top-row">
-      <button type="button" class="back-link" aria-label="返回" @click="goBack">
-        <IconBack />
-      </button>
-    </header>
-
-    <div class="search-bar-wrap">
+    <header class="search-bar-wrap">
       <div class="search-bar">
         <AppIcon name="search" class="search-ico" />
         <input
@@ -228,7 +222,8 @@ function openConversationHits(c: SearchConversationHit) {
           <AppIcon name="cancel"  />
         </button>
       </div>
-    </div>
+      <button type="button" class="search-cancel" @click="goBack">取消</button>
+    </header>
 
     <main class="main">
       <div v-if="!keyword.trim()" class="hint">输入关键词搜索已添加的联系人、群聊和聊天记录</div>
@@ -267,7 +262,8 @@ function openConversationHits(c: SearchConversationHit) {
 
         <section v-if="regularContacts.length" class="section">
           <div class="section-head">
-            <h2 class="section-title">联系人</h2>
+            <h2 class="section-title"><AppIcon name="person" :size="20" /> 联系人</h2>
+            <span v-if="regularContacts.length <= contactLimit" class="section-count">{{ regularContacts.length }} 个结果</span>
             <button
               v-if="regularContacts.length > contactLimit"
               type="button"
@@ -290,14 +286,16 @@ function openConversationHits(c: SearchConversationHit) {
             </div>
             <div class="meta">
               <div class="name" v-html="highlight(c.nickname)" />
-              <div class="sub">{{ c.subtitle || '好友' }}</div>
+              <div class="sub" v-html="highlight(c.subtitle || '好友')" />
             </div>
+            <AppIcon name="chevron_right" class="chevron" />
           </button>
         </section>
 
         <section v-if="groups.length" class="section">
           <div class="section-head">
-            <h2 class="section-title">群聊</h2>
+            <h2 class="section-title"><AppIcon name="group" :size="20" /> 群聊</h2>
+            <span class="section-count">{{ groups.length }} 个结果</span>
           </div>
           <button
             v-for="g in groups"
@@ -323,7 +321,8 @@ function openConversationHits(c: SearchConversationHit) {
 
         <section v-if="conversations.length" class="section">
           <div class="section-head">
-            <h2 class="section-title">聊天记录</h2>
+            <h2 class="section-title"><AppIcon name="message" :size="20" /> 聊天记录</h2>
+            <span class="section-count">{{ conversations.length }} 个会话</span>
           </div>
           <div class="history-card">
             <button
@@ -379,35 +378,25 @@ function openConversationHits(c: SearchConversationHit) {
   color: var(--pulse-text);
 }
 
-.top-row {
+.search-bar-wrap {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 8px 16px 0;
-  padding-top: var(--pulse-header-pad-top);
+  gap: 8px;
+  padding: calc(var(--pulse-header-pad-top) + 8px) 16px 8px;
 }
 
-.back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  border: none;
+.search-cancel {
+  min-height: 44px;
+  padding: 0 4px;
+  white-space: nowrap;
+  color: var(--pulse-primary);
   background: transparent;
-  color: var(--pulse-text-secondary);
-  font-size: var(--pulse-font-body);
-  cursor: pointer;
-  padding: 6px 0;
-}
-
-.back-link .material-symbols-outlined {
-  font-size: 20px;
-}
-
-.search-bar-wrap {
-  padding: 10px 16px 8px;
+  border: none;
 }
 
 .search-bar {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;

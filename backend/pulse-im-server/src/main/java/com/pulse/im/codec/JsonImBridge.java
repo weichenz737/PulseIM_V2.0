@@ -61,6 +61,7 @@ public final class JsonImBridge {
                         .setReplyToMsgId(node.path("replyToMsgId").asText(""))
                         .addAllMentionUserIds(mentionUserIds)
                         .setAtAll(node.path("atAll").asBoolean(false))
+                        .setInlineImageThumb(node.path("inlineThumb").asText(""))
                         .build();
                 yield builder.setCmd(Cmd.SEND_MSG).setPayload(msg.toByteString()).build();
             }
@@ -101,6 +102,7 @@ public final class JsonImBridge {
                 if (p.getContent().startsWith("file:")) {
                     root.put("fileId", p.getContent().substring("file:".length()));
                 }
+                if (!p.getInlineImageThumb().isBlank()) root.put("inlineThumb", p.getInlineImageThumb());
                 root.put("clientMsgId", p.getClientMsgId());
                 root.put("sendTime", p.getSendTime());
                 if (!p.getReplyToMsgId().isBlank()) root.put("replyToMsgId", p.getReplyToMsgId());

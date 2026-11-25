@@ -1,14 +1,17 @@
+import { registerPlugin } from '@capacitor/core'
 import type { Channel } from '@capacitor/local-notifications'
 import {
   cancelNotifications,
   createChannel,
-  scheduleNotifications,
+  ensureNotificationPermission, removeDeliveredNotifications,
 } from './localNotifications'
-import { isAndroid } from './platform'
+import { isAndroid, isNativeApp } from './platform'
 import { getNotificationSettings } from '@/stores/notificationSettings'
 
+import { incomingRingtoneKey } from '@/utils/callRingtone'
+
 const CALL_CHANNEL_ID = 'pulse_calls'
-const CALL_NOTIFICATION_BASE = 300_000_000
+const CALL_NOTIFICATION_BASE = 320_000_000
 const CALL_NOTIFICATION_SPAN = 1_000_000
 /** 快捷接听/拒绝的动作类型 id（与 App.vue 中的监听对应）。 */
 export const CALL_QUICK_ACTION_TYPE = 'pulse_call_actions'
@@ -38,79 +41,59 @@ function ensureChannel(): Promise<void> {
     importance: 4,
     vibration: true,
     lights: true,
-  } as Channel).catch(() => {})
+  } as Channel).catch(error => { channelReady = null; throw error })
   return channelReady
 }
 
-/** 来电时弹通知：锁屏/后台也能看到是谁在呼叫。 */
-export async function notifyIncomingCall(options: {
+interface CallNotice {
   callId: string
   nickname?: string
   mediaType?: 'audio' | 'video'
   group?: boolean
   title?: string
-}): Promise<void> {
-  if (!isAndroid) return
-  const settings = getNotificationSettings()
-  // 语音/视频通话通知关闭：后台不再弹通话提醒
-  if (!settings.callNotify) return
-  await ensureChannel()
-  const group = !!options.group
-  await scheduleNotifications([
-    {
-      id: callNotificationId(options.callId, group),
-      title: options.title || options.nickname || 'Pulse',
-      body: group
-        ? `${options.nickname || '群成员'}邀请你加入${options.mediaType === 'video' ? '群视频' : '群语音'}`
-        : options.mediaType === 'video' ? '邀请你视频通话' : '邀请你语音通话',
-      smallIcon: 'ic_stat_pulse',
-      iconColor: '#3B82F6',
-      channelId: CALL_CHANNEL_ID,
-      actionTypeId: settings.callQuick ? CALL_QUICK_ACTION_TYPE : undefined,
-      extra: {
-        callId: options.callId,
-        mediaType: options.mediaType || 'audio',
-        group,
-      },
-      autoCancel: true,
-    },
-  ]).catch(() => {
-    // 未授权通知权限或系统限制：静默跳过。
-  })
+}
+const alerts = registerPlugin<{ postCall(options: {
+  id: number; title: string; body: string; incoming: boolean; ringtoneKey?: string; actionTypeId?: string; extra: object
+}): Promise<void> }>('PulseNotifications')
+
+const pending = new Map<number, Promise<void>>()
+function replaceNotice(id: number, work: (current: () => boolean) => Promise<void>): Promise<void> {
+  const prior = pending.get(id)
+  const task: Promise<void> = Promise.resolve(prior).then(() => work(() => pending.get(id) === task))
+    .catch(() => {}).finally(() => { if (pending.get(id) === task) pending.delete(id) })
+  pending.set(id, task)
+  return task
 }
 
-/** 通话结束/已接听时清除来电通知。群通话需传 group=true。 */
-export async function clearCallNotification(callId: string, group = false): Promise<void> {
-  if (!isAndroid) return
-  await cancelNotifications([{ id: callNotificationId(callId, group) }]).catch(() => {})
-}
-
-/** 未接来电：把来电通知更新为“未接来电”。 */
-export async function notifyMissedCall(options: {
-  callId: string
-  nickname?: string
-  mediaType?: 'audio' | 'video'
-  group?: boolean
-  title?: string
-}): Promise<void> {
-  if (!isAndroid) return
-  const settings = getNotificationSettings()
-  if (!settings.callNotify) return
-  await ensureChannel()
+async function post(options: CallNotice, incoming: boolean) {
+  if (!isNativeApp) return
   const group = !!options.group
-  await scheduleNotifications([
-    {
-      id: callNotificationId(options.callId, group),
-      title: options.title || options.nickname || 'Pulse',
-      body: group
-        ? `未接${options.mediaType === 'video' ? '群视频' : '群语音'}`
-        : options.mediaType === 'video' ? '未接视频通话' : '未接语音通话',
-      smallIcon: 'ic_stat_pulse',
-      iconColor: '#3B82F6',
-      channelId: CALL_CHANNEL_ID,
-      autoCancel: true,
-    },
-  ]).catch(() => {
-    // 未授权通知权限或系统限制：静默跳过。
+  const id = callNotificationId(options.callId, group)
+  return replaceNotice(id, async current => {
+    const settings = getNotificationSettings()
+    if (!settings.callNotify || !await ensureNotificationPermission()) return
+    const [, ringtoneKey] = await Promise.all([ensureChannel(), incoming ? incomingRingtoneKey() : undefined])
+    if (!current()) return
+    const kind = (group ? '群' : '') + (options.mediaType === 'video' ? '视频' : '语音')
+    const body = incoming ? group ? `${options.nickname || '群成员'}邀请你加入${kind}` : `邀请你${kind}通话`
+      : `未接${kind}通话`
+    await alerts.postCall({
+      id, title: options.title || options.nickname || 'Pulse', body, incoming, ringtoneKey,
+      actionTypeId: incoming && settings.callQuick ? CALL_QUICK_ACTION_TYPE : undefined,
+      extra: { callId: options.callId, mediaType: options.mediaType || 'audio', group },
+    })
   })
+}
+export function notifyIncomingCall(options: CallNotice) { return post(options, true) }
+export function notifyMissedCall(options: CallNotice) { return post(options, false) }
+export async function clearCallNotification(callId: string, group = false) {
+  if (!isNativeApp) return
+  const id = callNotificationId(callId, group)
+  return replaceNotice(id, async () => {
+    await cancelNotifications([{ id }])
+    await removeDeliveredNotifications([{ id, title: '', body: '' }])
+  })
+}
+export function isCallNotification(id: number) {
+  return id >= CALL_NOTIFICATION_BASE && id < CALL_NOTIFICATION_BASE + CALL_NOTIFICATION_SPAN
 }

@@ -97,12 +97,12 @@ onUnmounted(() => {
     </header>
     <main class="records-content" :class="{ 'with-selection': selectMode }">
       <div class="intro"><strong>按会话清理</strong><span>只清理当前设备上的聊天记录，不会删除服务端消息。</span></div>
-      <div v-if="loading" class="state"><span class="material-symbols-outlined spinning">sync</span>正在统计会话…</div>
+      <div v-if="loading" class="state"><AppIcon class="material-symbols-outlined spinning" name="sync" />正在统计会话…</div>
       <div v-else-if="errorText" class="state error"><span>{{ errorText }}</span><button type="button" @click="load(true)">重试</button></div>
       <div v-else-if="!stats.length" class="state">暂无聊天记录</div>
       <section v-else class="record-list">
          <div v-for="stat in stats" :key="stat.conversation.id" class="record-row" :class="{ selected: selectMode && selected.has(stat.conversation.id) }" tabindex="0" @click="onRecordClick(stat)" @keydown.enter="onRecordClick(stat)">
-           <button type="button" class="check" :class="{ checked: selected.has(stat.conversation.id) }" :aria-checked="selected.has(stat.conversation.id)" role="checkbox" aria-label="选择会话" @click.stop="onCheckClick(stat.conversation.id)"><span v-if="selected.has(stat.conversation.id)" class="material-symbols-outlined">check</span></button>
+           <button type="button" class="check" :class="{ checked: selected.has(stat.conversation.id) }" :aria-checked="selected.has(stat.conversation.id)" role="checkbox" aria-label="选择会话" @click.stop="onCheckClick(stat.conversation.id)"><AppIcon v-if="selected.has(stat.conversation.id)" class="material-symbols-outlined" name="check" /></button>
            <img v-if="stat.conversation.avatar" :src="stat.conversation.avatar" alt="" class="avatar" /><span v-else class="avatar avatar-fallback">{{ stat.conversation.name.slice(0, 1) }}</span>
            <span class="row-body"><strong>{{ stat.conversation.name }}</strong><small>{{ formatBytes(stat.recordsBytes) }} · {{ stat.messageCount }} 条消息</small></span>
            <span class="row-size">{{ formatBytes(stat.recordsBytes) }}</span><button type="button" class="record-open" :aria-label="`查看${stat.conversation.name}的聊天记录`" @click.stop="openFiles(stat)"><AppIcon name="chevron_right" class="chevron" /></button>
@@ -120,7 +120,7 @@ onUnmounted(() => {
         </div>
       <div class="selection-actions">
         <button type="button" class="secondary" @click="toggleAll">
-          <span class="material-symbols-outlined">checklist</span>
+          <AppIcon class="material-symbols-outlined" name="checklist" />
           {{ allSelected ? '取消全选' : '全选' }}
         </button>
         <button type="button" class="danger" :disabled="!selected.size || deleting" @click="deleteSelected">

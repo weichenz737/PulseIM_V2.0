@@ -3,8 +3,9 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { showToast } from 'vant'
 import { fetchAccountSecurity, sendSmsCode } from '@/api/auth'
 import { resetPaymentPassword, setPaymentPassword } from '@/api/wallet'
+import AppBottomSheet from '@/components/AppBottomSheet.vue'
 
-const props = defineProps<{ hasPassword: boolean }>()
+const props = defineProps<{ hasPassword: boolean; embedded?: boolean }>()
 const emit = defineEmits<{ success: [] }>()
 const visible = defineModel<boolean>({ default: false })
 
@@ -112,7 +113,7 @@ watch(visible, (value) => {
   password.value = ''
   confirmPassword.value = ''
   code.value = ''
-})
+}, { immediate: true })
 
 function close() {
   if (!saving.value) visible.value = false
@@ -291,14 +292,16 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppBottomSheet
+  <component
+    :is="embedded ? 'section' : AppBottomSheet"
     v-model:show="visible"
     position="bottom"
     round
     class="pay-password-popup"
+    :class="{ 'pay-password-inline': embedded }"
     :close-on-click-overlay="!saving"
   >
-    <div class="popup-head">
+    <div v-if="!embedded" class="popup-head">
       <button type="button" @click="close">取消</button>
       <h2>{{ title }}</h2>
       <span />
@@ -361,7 +364,7 @@ onUnmounted(() => {
         返回密码验证
       </button>
     </div>
-  </AppBottomSheet>
+  </component>
 </template>
 
 <style scoped>
@@ -372,6 +375,7 @@ onUnmounted(() => {
   max-height: min(92vh, 100dvh);
   overflow: auto;
 }
+.pay-password-inline { max-height: none; overflow: visible; border: 1px solid var(--pulse-border); border-radius: 14px; }
 
 .popup-head {
   height: 52px;

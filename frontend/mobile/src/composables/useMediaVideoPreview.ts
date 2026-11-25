@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import { fetchFileMetadata, fileDownloadUrl, resolveFileUrl } from '@/api/file'
-import { cacheChatFile, getStableChatFileUrl } from '@/utils/fileCache'
+import { cacheChatFile, getCachedChatFile, getStableChatFileUrl } from '@/utils/fileCache'
 
 function toAbsoluteMediaUrl(url: string): string {
   const resolved = resolveFileUrl(url)
@@ -88,9 +88,12 @@ export async function openMediaVideoPreview(
   }
 
   if (options.fileId) {
-    const cached = getStableChatFileUrl(options.fileId, options.variant || 'preview')
+    const original = await getCachedChatFile('video', options.fileId, 'original')
+    const cached = original || getStableChatFileUrl(options.fileId, options.variant || 'preview')
+      || await getCachedChatFile('video', options.fileId, options.variant || 'preview')
     if (cached) {
       if (token !== openToken) return
+      if (original) mediaVideoPreviewState.variant = 'original'
       mediaVideoPreviewState.src = cached
       mediaVideoPreviewState.loading = false
       return
@@ -109,6 +112,13 @@ export async function openMediaVideoPreview(
   mediaVideoPreviewState.src = abs
   mediaVideoPreviewState.loading = false
 
+}
+
+/** Persist the viewed rendition after its first frame, without changing the active source. */
+export function cacheViewedMediaVideo() {
+  const { fileId, variant, src } = mediaVideoPreviewState
+  if (!fileId || !src || /^(blob|data):/.test(src)) return
+  void cacheChatFile('video', fileId, variant, src).catch(() => undefined)
 }
 
 /** Wait for a just-uploaded compressed rendition without switching to the original. */

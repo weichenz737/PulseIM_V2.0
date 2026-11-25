@@ -1,28 +1,33 @@
 package com.pulse.im;
 
 import android.graphics.Color;
+import android.graphics.Rect;
+import android.os.SystemClock;
+import android.util.Log;
+import androidx.activity.OnBackPressedCallback;
+import android.view.ViewTreeObserver;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.os.Bundle;
 import android.os.Build;
-import android.content.Intent;
-import android.content.SharedPreferences;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
-import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
-    private static final String SHELL_PREFS = "pulse_native_shell";
-    private static final String WINDOW_BACKGROUND_COLOR = "window_background_color";
-    private static final String DEFAULT_BACKGROUND_COLOR = "#121317";
+    private static final String DEFAULT_BACKGROUND_COLOR = "#edf5ff";
+    private ViewTreeObserver.OnGlobalLayoutListener keyboardViewportListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(MediaGalleryPlugin.class);
+        registerPlugin(CallAudioPlugin.class);
         registerPlugin(StorageInfoPlugin.class);
         registerPlugin(SystemBarPlugin.class);
         registerPlugin(UpdaterPlugin.class);
         registerPlugin(PulseBadge.class);
+        registerPlugin(PulseNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
         // Keep the edge-to-edge decision after BridgeActivity has initialized
         // its window. Some MIUI/HyperOS builds otherwise restore the default
@@ -34,11 +39,10 @@ public class MainActivity extends BridgeActivity {
             getWindow().setStatusBarContrastEnforced(false);
             getWindow().setNavigationBarContrastEnforced(false);
         }
-        ContextCompat.startForegroundService(this, new Intent(this, PulseKeepAliveService.class));
         WebView webView = getBridge().getWebView();
-        SharedPreferences shellPrefs = getSharedPreferences(SHELL_PREFS, MODE_PRIVATE);
-        String backgroundValue = shellPrefs.getString(WINDOW_BACKGROUND_COLOR, DEFAULT_BACKGROUND_COLOR);
-        int backgroundColor = parseColorOrDefault(backgroundValue);
+        // The app starts in light mode. A persisted dark shell color from an
+        // older launch must not appear between the splash and the first frame.
+        int backgroundColor = parseColorOrDefault(DEFAULT_BACKGROUND_COLOR);
         webView.setBackgroundColor(backgroundColor);
         getWindow().getDecorView().setBackgroundColor(backgroundColor);
         WebSettings webSettings = webView.getSettings();
@@ -54,6 +58,71 @@ public class MainActivity extends BridgeActivity {
         }
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        observeKeyboardViewport(webView);
+        // Keep system back independent of plugin-response traffic (database,
+        // notifications and HTTP). The page still owns modal/keyboard rules.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                long started = SystemClock.uptimeMillis();
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new Event('pulse:android-system-back',{cancelable:true}))",
+                    result -> {
+                        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+                            Log.d("PulseBack", "page dispatch "
+                            + (SystemClock.uptimeMillis() - started) + "ms");
+                        if ("false".equals(result)) return;
+                        // Before the web shell is ready, use the Activity's
+                        // normal fallback without calling this callback again.
+                        setEnabled(false);
+                        try { getOnBackPressedDispatcher().onBackPressed(); }
+                        finally { setEnabled(true); }
+                    }
+                );
+            }
+        });
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        PulseKeepAliveService.activityResumed = true;
+        PulseKeepAliveService.configure(this, true);
+    }
+
+    @Override public void onPause() {
+        PulseKeepAliveService.activityResumed = false;
+        super.onPause();
+    }
+
+    // IME toolbars can change the occluded area without another keyboard
+    // animation callback. Measure the real visible frame on every layout.
+    private void observeKeyboardViewport(WebView webView) {
+        final int[] previous = { -1, -1 };
+        keyboardViewportListener = () -> {
+            Rect frame = new Rect();
+            webView.getWindowVisibleDisplayFrame(frame);
+            int[] location = new int[2];
+            webView.getLocationOnScreen(location);
+            int height = Math.max(0, Math.min(webView.getHeight(), frame.bottom - location[1]));
+            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(webView);
+            boolean open = insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+            int visible = open ? height : 0;
+            if (visible == previous[0] && webView.getHeight() == previous[1]) return;
+            previous[0] = visible;
+            previous[1] = webView.getHeight();
+            webView.evaluateJavascript("(()=>{const r=document.documentElement;const h=" + visible
+                + "/window.devicePixelRatio;if(h>0)r.style.setProperty('--pulse-native-visible-height',h+'px');"
+                + "else r.style.removeProperty('--pulse-native-visible-height');"
+                + "window.dispatchEvent(new CustomEvent('pulse:native-viewport'));})()", null);
+        };
+        webView.getViewTreeObserver().addOnGlobalLayoutListener(keyboardViewportListener);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (keyboardViewportListener != null && getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getViewTreeObserver().removeOnGlobalLayoutListener(keyboardViewportListener);
+        }
+        super.onDestroy();
     }
 
     private static int parseColorOrDefault(String value) {

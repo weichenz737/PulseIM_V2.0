@@ -13,6 +13,6 @@ export interface AppVersionInfo {
 }
 
 export async function fetchLatestAppVersion(): Promise<AppVersionInfo> {
-  const { data } = await http.get<ApiResult<AppVersionInfo>>('/v1/app-version/latest')
+  const { data } = await http.get<ApiResult<AppVersionInfo>>('/v1/app-version/latest', { params: { platform: 'android' } })
   return data.data
 }

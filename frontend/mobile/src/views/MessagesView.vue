@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick, type ComponentPublicInstance } from 'vue'
 import { onActivated, onDeactivated } from 'vue'
+import { createPageRefresh } from '@/utils/pageRefresh'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast } from 'vant'
+import WalletIcon from '@/components/WalletIcon.vue'
 
 type SwipeCellExpose = { close: (position?: string) => void }
 import {
@@ -25,22 +27,24 @@ import { formatCallPreview } from '@/utils/callPreview'
 import { formatBusinessPreview } from '@/utils/businessPreview'
 import { formatContactCardPreview, formatLocationPreview } from '@/utils/contactPreview'
 import { friendTagStyle } from '@/utils/friendTagColor'
-import { warmChatMessages } from '@/stores/chatWarmCache'
-import { setCachedAvatar } from '@/stores/avatarCache'
+import { setCachedAvatarBatch } from '@/stores/avatarCache'
 import { chatDraftRevision, getChatDraft } from '@/stores/chatDraft'
 import UserAvatar from '@/components/UserAvatar.vue'
-import { readListSnapshot, writeListSnapshot } from '@/utils/listSnapshot'
+import VirtualRows from '@/components/VirtualRows.vue'
+import { reconcileRows } from '@/utils/virtualRange'
+import { formatMessageTime } from '@/utils/messageTime'
+import { useLocalDay } from '@/composables/useLocalDay'
+import { compareConversationOrder } from '@/utils/conversationOrder'
+import { localMessageSyncState, requestLocalSync } from '@/localMessages/sync'
 
 const router = useRouter()
+const today = useLocalDay()
 const userStore = useUserStore()
 const inbox = useConversationInboxStore()
-const initialSnapshot = readListSnapshot<ConversationItem>('conversations', String(userStore.userId || ''))
-const conversations = ref<ConversationItem[]>(initialSnapshot || [])
-const loading = ref(initialSnapshot === null)
+const conversations = ref<ConversationItem[]>([])
+const pendingPinChanges = ref(new Map<string, { pinned: boolean; unpinnedAt: number }>())
+const loading = ref(true)
 const listLoadFailed = ref(false)
-watch(conversations, (items) => {
-  writeListSnapshot('conversations', String(userStore.userId || ''), items)
-}, { deep: true })
 const refreshing = ref(false)
 const deviceSessions = ref<DeviceSession[]>([])
 const desktopSessionsLoading = ref(false)
@@ -77,6 +81,8 @@ function formatDesktopLoginTime(value?: string): string {
 
 async function loadDesktopSessions(options: { showLoading?: boolean } = {}) {
   if (desktopSessionsLoading.value) return
+  if (options.showLoading === undefined && Date.now() - desktopSessionsFetchedAt < 15_000) return
+  desktopSessionsFetchedAt = Date.now()
   // Polling happens while this page is alive. Do not replace an already
   // rendered popup with a loading state on every poll; only the first request
   // (or an explicit retry) should show the loading view.
@@ -125,13 +131,14 @@ async function revokeDesktopSession(device: DeviceSession) {
 }
 
 function syncOfflineConversations() {
-  void loadConversations(false)
+  pageRefresh.request()
 }
 
 function syncConversationSettings(event: Event) {
   const detail = (event as CustomEvent<{
     id?: string
     pinned?: boolean
+    unpinnedAt?: number
     mute?: boolean
     removed?: boolean
   }>).detail
@@ -142,6 +149,7 @@ function syncConversationSettings(event: Event) {
   }
   const patch: Partial<ConversationItem> = {}
   if (typeof detail.pinned === 'boolean') patch.pinned = detail.pinned
+  if (detail.unpinnedAt !== undefined) patch.unpinnedAt = detail.unpinnedAt
   if (typeof detail.mute === 'boolean') patch.mute = detail.mute
   patchConversationLocal(detail.id, patch)
 }
@@ -150,9 +158,9 @@ const pullMinHeight = ref(0)
 const editMode = ref(false)
 const selectedIds = ref<Set<string>>(new Set())
 let pollTimer: ReturnType<typeof setInterval> | null = null
-let reloadTimer: ReturnType<typeof setTimeout> | null = null
 let pullResizeObserver: ResizeObserver | null = null
-let hasMounted = false
+let desktopSessionsFetchedAt = 0
+const pageRefresh = createPageRefresh(() => loadConversations(false))
 let conversationLoadTask: Promise<void> | null = null
 const peerProfileCache = new Map<
   string,
@@ -317,7 +325,7 @@ function withPreviewPatches(list: ConversationItem[]): ConversationItem[] {
     return {
       ...c,
       preview: formatGroupPreview(c, nextPreview, p.fromSelf, p.fromNickname),
-      time: p.time || inbox.formatNowTime(),
+      lastMsgTimeMs: Math.max(c.lastMsgTimeMs || 0, p.at),
       mentionUnread: p.mentionUnread != null ? !!p.mentionUnread : c.mentionUnread,
     }
   })
@@ -335,7 +343,7 @@ async function repairPeerAvatars(list: ConversationItem[]): Promise<Conversation
     const peerId = String(item.peerUserId)
     const cached = peerProfileCache.get(peerId)
     const avatar = resolveAvatarUrl(item.avatar || '')
-    const avatarNeedsRepair = !avatar || (!!myAvatar && avatar === myAvatar)
+    const avatarNeedsRepair = !avatar || (!!myAvatar && avatar === myAvatar && !avatar.includes('/auth/avatars/preset-'))
     if (!avatarNeedsRepair) return false
     return !cached || Date.now() - cached.fetchedAt >= 10 * 60_000
   })
@@ -364,14 +372,15 @@ async function repairPeerAvatars(list: ConversationItem[]): Promise<Conversation
     )
   }
 
-  return list.map((item) => {
+  const avatarUpdates: { targetId: string; avatar: string }[] = []
+  const repaired = list.map((item) => {
     if (item.type !== 'personal' || !item.peerUserId) return item
     const peer = peerProfileCache.get(String(item.peerUserId))?.profile
     if (!peer) return item
     const displayName = peer.displayName?.trim() || peer.remark?.trim()
     const tag = peer.tag?.trim()
     const avatar = resolveAvatarUrl(peer.avatarUrl || '')
-    if (avatar) setCachedAvatar(String(userStore.userId || ''), String(item.peerUserId), avatar)
+    if (avatar) avatarUpdates.push({ targetId: String(item.peerUserId), avatar })
     // 有对方资料时不要回退到会话里过期的 avatar（否则会串成别人的头像）
     return {
       ...item,
@@ -382,17 +391,14 @@ async function repairPeerAvatars(list: ConversationItem[]): Promise<Conversation
       fileTransferAssistant: !!peer.fileTransferAssistant || !!item.fileTransferAssistant,
     }
   })
+  setCachedAvatarBatch(String(userStore.userId || ''), avatarUpdates)
+  return repaired
 }
 
 /** 底部「消息」Tab：免打扰会话不计入红点 */
-const tabUnreadTotal = computed(() => {
-  void inbox.revision
-  return sumUnread(
-    withPreviewPatches(conversations.value).filter(
-      (c) => !isSelfConversation(c) && !c.mute,
-    ),
-  )
-})
+const tabUnreadTotal = computed(() => sumUnread(
+  conversations.value.filter(c => !isSelfConversation(c) && !c.mute),
+))
 
 watch(
   () => tabUnreadTotal.value,
@@ -408,14 +414,10 @@ const filteredList = computed(() => {
   // 依赖 revision，确保补丁触发重算
   void inbox.revision
   const list = withPreviewPatches(conversations.value).filter((c) => !isSelfConversation(c))
-  return [...list].sort((a, b) => {
-    const pin = Number(!!b.pinned) - Number(!!a.pinned)
-    if (pin !== 0) return pin
-    const pa = inbox.patches[a.id]?.at || 0
-    const pb = inbox.patches[b.id]?.at || 0
-    if (pa || pb) return pb - pa
-    return 0
-  })
+  return list.map(item => {
+    const pending = pendingPinChanges.value.get(item.id)
+    return pending ? { ...item, ...pending } : item
+  }).sort(compareConversationOrder)
 })
 
 async function loadConversations(showLoading = false) {
@@ -429,18 +431,14 @@ async function loadConversations(showLoading = false) {
     all.forEach((c) => map.set(c.id, c))
     const baseList = dedupeConversationItems([...map.values()])
     const ownerId = String(userStore.userId || '')
-    baseList.forEach((item) => {
-      if (!ownerId || !item.avatar) return
-      setCachedAvatar(
-        ownerId,
-        item.type === 'group' ? item.id : String(item.peerUserId || ''),
-        item.avatar,
-        item.type === 'group' ? 'group' : 'user',
-      )
-    })
-    conversations.value = baseList.sort(
+    setCachedAvatarBatch(ownerId, baseList.map(item => ({
+      targetId: item.type === 'group' ? item.id : String(item.peerUserId || ''),
+      avatar: item.avatar,
+      kind: item.type === 'group' ? 'group' : 'user',
+    })))
+    conversations.value = reconcileRows(conversations.value, baseList.sort(
       (a, b) => Number(!!b.pinned) - Number(!!a.pinned),
-    )
+    ))
     loading.value = false
     inbox.hydrateUnreadSources(conversations.value)
     // 主动同步底部消息角标，避免 WebSocket 重连或账号切换后残留旧计数。
@@ -451,10 +449,12 @@ async function loadConversations(showLoading = false) {
         ),
       ),
     )
+    const loadedRows = conversations.value
     void repairPeerAvatars(baseList).then((repaired) => {
-      conversations.value = dedupeConversationItems(repaired).sort(
+      if (conversations.value !== loadedRows) return
+      conversations.value = reconcileRows(conversations.value, dedupeConversationItems(repaired).sort(
         (a, b) => Number(!!b.pinned) - Number(!!a.pinned),
-      )
+      ))
     })
     // 服务端刷新后清理过期本地预览补丁
     Object.keys(inbox.patches).forEach((id) => {
@@ -495,22 +495,18 @@ async function onPullRefresh() {
   }
 }
 
-function scheduleReload() {
-  if (reloadTimer) clearTimeout(reloadTimer)
-  reloadTimer = setTimeout(() => {
-    void loadConversations(false)
-  }, 400)
-}
+const privateConversationsByPeer = computed(() => new Map(conversations.value
+  .filter(item => item.type === 'personal' && item.peerUserId)
+  .map(item => [item.peerUserId, item] as const)))
 
 function onPresence(e: Event) {
   const d = (e as CustomEvent<{ userId?: string | number; online?: boolean; onlineHidden?: boolean }>).detail
   if (!d || d.userId === undefined) return
-  const userId = String(d.userId)
-  conversations.value = conversations.value.map((c) =>
-    c.peerUserId === userId
-      ? { ...c, online: !!d.online, onlineHidden: !!d.onlineHidden }
-      : c,
-  )
+  const item = privateConversationsByPeer.value.get(String(d.userId))
+  if (item) {
+    item.online = !!d.online
+    item.onlineHidden = !!d.onlineHidden
+  }
 }
 
 function onConversationRead(e: Event) {
@@ -537,9 +533,8 @@ function startPoll() {
   stopPoll()
   pollTimer = setInterval(() => {
     if (document.hidden) return
-    void loadConversations(false)
     void loadDesktopSessions()
-  }, 5_000)
+  }, 30_000)
 }
 
 function stopPoll() {
@@ -549,16 +544,9 @@ function stopPoll() {
   }
 }
 
-watch(
-  () => inbox.revision,
-  () => {
-    scheduleReload()
-  },
-)
-
 onMounted(() => {
   restoreSelectAllPos()
-  hasMounted = true
+  window.addEventListener('pulse:local-messages-changed', syncOfflineConversations)
   window.addEventListener('pulse:offline-sync', syncOfflineConversations)
   window.addEventListener('pulse:conversation-settings-updated', syncConversationSettings)
   window.addEventListener('pulse:presence', onPresence)
@@ -594,10 +582,9 @@ onMounted(() => {
 })
 
 onActivated(() => {
-  if (hasMounted && !editMode.value) {
-    void loadConversations(false)
-  }
-  void loadDesktopSessions()
+  // Navigation alone does not invalidate the kept-alive list. Paint it first,
+  // then apply any local changes accumulated while the page was hidden.
+  pageRefresh.activate()
   startPoll()
   nextTick(() => {
     syncPullMinHeight()
@@ -605,10 +592,13 @@ onActivated(() => {
 })
 
 onDeactivated(() => {
+  pageRefresh.deactivate()
   stopPoll()
 })
 
 onUnmounted(() => {
+  pageRefresh.deactivate()
+  window.removeEventListener('pulse:local-messages-changed', syncOfflineConversations)
   window.removeEventListener('pulse:offline-sync', syncOfflineConversations)
   window.removeEventListener('pulse:conversation-settings-updated', syncConversationSettings)
   window.removeEventListener('pulse:presence', onPresence)
@@ -618,7 +608,6 @@ onUnmounted(() => {
   clearLongPressTimer()
   pullResizeObserver?.disconnect()
   pullResizeObserver = null
-  if (reloadTimer) clearTimeout(reloadTimer)
 })
 
 function openChat(item: ConversationItem) {
@@ -688,10 +677,7 @@ function clearLongPressTimer() {
 
 function onItemPressStart(item: ConversationItem) {
   if (editMode.value) return
-  // Start both code and data loading at pointer-down, overlapping the request
-  // with the tap and route transition instead of waiting for ChatView to mount.
   void import('@/views/ChatView.vue')
-  void warmChatMessages(item.id, userStore.userId || 'me').catch(() => {})
   longPressTriggered = false
   longPressItem = item
   clearLongPressTimer()
@@ -877,15 +863,14 @@ async function swipeTogglePin(item: ConversationItem) {
   if (swipeBusyIds.has(item.id)) return
   swipeBusyIds.add(item.id)
   const next = !item.pinned
-  const snapshot = findConversationSnapshot(item.id) ?? { ...item }
-  patchConversationLocal(item.id, { pinned: next })
-  showToast(next ? '已置顶' : '已取消置顶')
+  pendingPinChanges.value.set(item.id, { pinned: next, unpinnedAt: next ? 0 : Date.now() })
   try {
     await updateConversationSettings(item.id, { pinned: next })
+    showToast(next ? '已置顶' : '已取消置顶')
   } catch (e) {
-    restoreConversation(snapshot)
     showToast(e instanceof Error ? e.message : '操作失败')
   } finally {
+    pendingPinChanges.value.delete(item.id)
     swipeBusyIds.delete(item.id)
   }
 }
@@ -894,9 +879,9 @@ const showMoreMenu = ref(false)
 
 const moreActions = [
   { key: 'add', label: '添加好友', icon: 'person_add', path: '/contacts/add' },
-  { key: 'group', label: '加入群聊', icon: 'group', path: '/group/add' },
   { key: 'create-group', label: '创建群聊', icon: 'group_add', path: '/group/create' },
   { key: 'scan', label: '扫一扫', icon: 'qr_code_scanner', path: '/scan' },
+  { key: 'receive-code', label: '收款码', icon: 'qr_code', path: '/wallet/receive' },
 ] as const
 
 function onMore() {
@@ -931,7 +916,7 @@ function goSearch() {
             aria-label="查看电脑端登录状态"
             @click.stop="openDesktopSessions"
           >
-            <span class="material-symbols-outlined">computer</span>
+            <AppIcon class="material-symbols-outlined" name="computer" />
           </button>
 
         <div class="more-wrap" @click.stop>
@@ -946,7 +931,8 @@ function goSearch() {
               class="more-item"
               @click="onMoreAction(item.path)"
             >
-              <AppIcon :name="item.icon" class="more-icon" />
+              <WalletIcon v-if="item.key === 'receive-code'" name="qr_code" class="more-icon" />
+              <AppIcon v-else :name="item.icon" class="more-icon" />
               <span>{{ item.label }}</span>
             </button>
           </div>
@@ -993,17 +979,19 @@ function goSearch() {
           class="pull-inner"
           :style="pullMinHeight ? { minHeight: `${pullMinHeight}px` } : undefined"
         >
+          <button v-if="localMessageSyncState.status === 'error'" class="local-sync-retry" type="button" @click="requestLocalSync">消息同步暂时失败，点击重试</button>
           <div class="conversation-list">
             <div v-if="loading" class="loading-state">加载中...</div>
-            <template v-for="(item, index) in filteredList" :key="item.id">
+            <VirtualRows :items="filteredList" :item-key="item => item.id" :estimate-height="80" v-slot="{ item, index }">
               <van-swipe-cell
                 :ref="(el) => bindSwipeCell(item.id, el)"
                 :name="item.id"
                 :disabled="editMode"
+                :class="{ 'last-conversation': index === filteredList.length - 1 }"
               >
                 <div
                   class="conversation-item"
-                  :class="{ selected: selectedIds.has(item.id) }"
+                  :class="{ selected: selectedIds.has(item.id), pinned: item.pinned }"
                   @click="onConversationClick(item)"
                   @touchstart.passive="onItemPressStart(item)"
                   @touchend="onItemPressEnd"
@@ -1013,7 +1001,7 @@ function goSearch() {
                 >
                   <div v-if="editMode" class="check-wrap" @click.stop="toggleSelect(item.id)">
                     <span class="check" :class="{ on: selectedIds.has(item.id) }">
-                      <span v-if="selectedIds.has(item.id)" class="material-symbols-outlined">check</span>
+                      <AppIcon v-if="selectedIds.has(item.id)" class="material-symbols-outlined" name="check" />
                     </span>
                   </div>
                   <div class="avatar-wrap">
@@ -1038,16 +1026,14 @@ function goSearch() {
                   <div class="conv-content">
                     <div class="conv-top">
                       <span class="conv-name">
-                        <span v-if="item.pinned" class="pin-ico material-symbols-outlined">keep</span>
                         <span class="conv-name-text">{{ item.name }}</span>
                         <span
                           v-if="item.tag && !item.fileTransferAssistant && item.name !== '文件传输助手'"
                           class="conv-friend-tag"
                           :style="friendTagStyle(item.peerUserId || item.id)"
                         >{{ item.tag }}</span>
-                        <span v-if="item.mute" class="mute-ico material-symbols-outlined">notifications_off</span>
                       </span>
-                      <span class="conv-time" :class="{ unread: item.unread > 0 }">{{ item.time }}</span>
+                      <span class="conv-time" :class="{ unread: item.unread > 0 }">{{ formatMessageTime(item.lastMsgTimeMs, today, 'list') }}</span>
                     </div>
                     <div class="conv-bottom">
                       <p class="conv-preview">
@@ -1055,10 +1041,14 @@ function goSearch() {
                         <span v-if="conversationDraft(item.id)" class="draft-tag">草稿</span>
                         {{ conversationDraft(item.id) || item.preview || '暂无消息' }}
                       </p>
-                      <span v-if="item.unread > 0 && !item.mute" class="unread-badge">
+                      <span v-if="item.unread > 0 && !item.mute" class="pulse-unread-badge">
                         {{ item.unread > 99 ? '99+' : item.unread }}
                       </span>
-                      <span v-else-if="item.unread > 0 && item.mute" class="mute-dot" />
+                      <span v-else-if="item.mute" class="mute-indicator" role="img"
+                        :aria-label="item.unread > 0 ? '消息免打扰，有未读消息' : '消息免打扰'">
+                        <AppIcon class="mute-ico" name="notifications_off" />
+                        <i v-if="item.unread > 0" class="mute-unread-dot" aria-hidden="true" />
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1074,9 +1064,9 @@ function goSearch() {
                   </button>
                 </template>
               </van-swipe-cell>
-            </template>
+            </VirtualRows>
             <div v-if="!loading && filteredList.length === 0" class="empty-state">
-              {{ listLoadFailed ? '暂时无法同步；本机没有可显示的会话记录' : '暂无会话' }}
+              {{ listLoadFailed ? '本地记录暂时无法读取，请重试' : '暂无新消息，收到消息后会显示在这里' }}
             </div>
           </div>
           <!-- 占满剩余高度，保证空白处也落在刷新触控区内 -->
@@ -1096,7 +1086,7 @@ function goSearch() {
         <span>删除</span>
       </button>
       <button type="button" class="edit-action" @click="batchRead">
-        <span class="material-symbols-outlined">done_all</span>
+        <AppIcon class="material-symbols-outlined" name="done_all" />
         <span>{{ selectedCount > 0 ? '标为已读' : '全部已读' }}</span>
       </button>
     </div>
@@ -1112,7 +1102,7 @@ function goSearch() {
       <section class="desktop-sessions-sheet">
         <header class="desktop-sessions-head">
           <div class="desktop-sessions-heading">
-            <span class="material-symbols-outlined desktop-sessions-icon">computer</span>
+            <AppIcon class="material-symbols-outlined desktop-sessions-icon" name="computer" />
             <div>
               <h2>电脑端登录</h2>
               <p>管理已登录的电脑设备</p>
@@ -1124,17 +1114,17 @@ function goSearch() {
           <van-loading size="24px" vertical>正在查询登录状态…</van-loading>
         </div>
         <div v-else-if="desktopSessionsError && desktopSessions.length === 0" class="desktop-sessions-state">
-          <span class="material-symbols-outlined">error</span>
+          <AppIcon class="material-symbols-outlined" name="error" />
           <p>{{ desktopSessionsError }}</p>
           <button type="button" class="desktop-session-retry" @click="loadDesktopSessions({ showLoading: true })">重新查询</button>
         </div>
         <div v-else-if="desktopSessions.length === 0" class="desktop-sessions-state">
-          <span class="material-symbols-outlined">computer</span>
+          <AppIcon class="material-symbols-outlined" name="computer" />
           <p>当前没有电脑端登录</p>
         </div>
         <div v-else class="desktop-session-list">
           <article v-for="session in desktopSessions" :key="session.deviceId" class="desktop-session-row">
-            <span class="material-symbols-outlined desktop-session-device-icon">computer</span>
+            <AppIcon class="material-symbols-outlined desktop-session-device-icon" name="computer" />
             <div class="desktop-session-copy">
               <strong>{{ desktopSessionLabel(session) }}</strong>
               <span>{{ formatDesktopLoginTime(session.loginAt) }}</span>
@@ -1156,6 +1146,7 @@ function goSearch() {
 </template>
 
 <style scoped>
+.local-sync-retry { margin: 8px 16px; padding: 10px; border: 0; border-radius: 8px; background: var(--pulse-surface-low); color: var(--pulse-primary); }
 .messages-page {
   display: flex;
   flex-direction: column;
@@ -1524,7 +1515,7 @@ function goSearch() {
   flex-direction: column;
   min-height: 100%;
   padding-top: 4px;
-  padding-bottom: 96px;
+  padding-bottom: 8px;
   background: var(--pulse-page-bg, var(--pulse-bg));
   box-sizing: border-box;
 }
@@ -1595,7 +1586,7 @@ function goSearch() {
   pointer-events: none;
 }
 
-.conversation-list :deep(.van-swipe-cell:last-child .conversation-item::after) {
+.conversation-list :deep(.last-conversation .conversation-item::after) {
   display: none;
 }
 
@@ -1660,11 +1651,11 @@ function goSearch() {
   border-radius: 50%;
   z-index: 1;
   border: 2px solid var(--pulse-bg);
-  background: var(--pulse-outline);
+  background: var(--pulse-presence-offline);
 }
 
 .online-dot.online {
-  background: #42e355;
+  background: var(--pulse-presence-online);
 }
 
 .conv-content {
@@ -1743,24 +1734,39 @@ function goSearch() {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
 
-.pin-ico,
-.mute-ico {
+.pin-ico {
   flex-shrink: 0;
   font-size: var(--pulse-font-body);
   color: var(--pulse-primary);
   font-variation-settings: 'FILL' 1;
 }
 
-.mute-ico {
+.mute-indicator {
+  position: relative;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: var(--pulse-unread-badge-size);
+  height: var(--pulse-unread-badge-size);
   color: var(--pulse-outline);
 }
 
-.mute-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
+.mute-ico {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-size: var(--pulse-unread-badge-size);
+}
+
+.mute-unread-dot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: var(--pulse-primary);
+  background: #ff6b6b;
 }
 
 .conv-time {
@@ -1805,21 +1811,6 @@ function goSearch() {
   color: #ee0a24;
   margin-right: 4px;
   font-weight: 600;
-}
-
-.unread-badge {
-  flex-shrink: 0;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--pulse-primary);
-  color: var(--pulse-on-primary);
-  font-size: var(--pulse-font-caption);
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .swipe-btn {
@@ -1931,6 +1922,8 @@ function goSearch() {
   /* 浅色半透明白底上用深色文字，保证可读 */
   color: #14243a;
 }
+
+
 
 :root[data-theme='light'] .top-bar .more-btn {
   background: rgba(255, 255, 255, 0.24);

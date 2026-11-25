@@ -1,17 +1,15 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, watch } from 'vue'
+import { computed, ref, onMounted, onUnmounted, onActivated, onDeactivated, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   showToast,
-  showLoadingToast,
-  closeToast,
   showConfirmDialog,
-  showImagePreview,
   showDialog,
   type ActionSheetAction,
 } from 'vant'
 import {
   fetchMoments,
+  fetchUserMoments,
   markMomentsSeen,
   isVideoUrl,
   toggleMomentLike,
@@ -20,18 +18,31 @@ import {
   updateMomentVisibility,
   type MomentItem,
 } from '@/api/moments'
-import { fetchUserProfile, updateUserProfile, fetchContacts } from '@/api/contact'
-import { fileDownloadUrl, normalizeUploadContentType, uploadChatFile, resolveFileUrl, extractChatFileId } from '@/api/file'
+import { fetchContacts, fetchUserProfile, type UserProfile } from '@/api/contact'
+import { showImagePreview } from '@/utils/imagePreview'
+import MomentsCoverProfile from '@/components/MomentsCoverProfile.vue'
+import { fileDownloadUrl, resolveFileUrl, extractChatFileId } from '@/api/file'
+import { openMomentImagePreview } from '@/utils/momentImagePreview'
 import { useUserStore } from '@/stores/user'
 import { useDiscoverStore } from '@/stores/discover'
 import { openMediaVideoPreview } from '@/composables/useMediaVideoPreview'
-import { openMediaActions } from '@/composables/useMediaActions'
 import MomentComments from '@/components/MomentComments.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import { smartBack } from '@/utils/navBack'
-import { createMomentMediaCacheGuard, getStableMomentMedia, loadMomentMedia, loadMomentMediaWithRetry } from '@/utils/momentMedia'
-import { getCachedChatFile } from '@/utils/fileCache'
+import { createMomentMediaCacheGuard, getStableMomentMedia, loadMomentMediaWithRetry } from '@/utils/momentMedia'
+import defaultMomentsCover from '@/assets/moments-cover.jpg'
+import OwnMomentsCover from '@/components/OwnMomentsCover.vue'
 import { storeToRefs } from 'pinia'
+
+const props = defineProps<{ ownOnly?: boolean; profileUserId?: string }>()
+
+const friendProfile = ref<UserProfile | null>(null)
+const friendCoverUrl = ref('')
+let friendCoverSequence = 0
+const friendMode = computed(() => Boolean(props.profileUserId))
+const pageTitle = computed(() => friendMode.value
+  ? `${friendProfile.value?.nickname || '好友'}的朋友圈`
+  : props.ownOnly ? '我的朋友圈' : '朋友圈')
 
 const router = useRouter()
 const route = useRoute()
@@ -42,134 +53,9 @@ const moments = ref<MomentItem[]>([])
 const localMediaUrls = ref<Record<string, string>>({})
 const loading = ref(true)
 const refreshing = ref(false)
-const coverSignature = ref('')
-const coverInputRef = ref<HTMLInputElement | null>(null)
-const updatingCover = ref(false)
+const coverRef = ref<InstanceType<typeof OwnMomentsCover> | null>(null)
 const highlightPostId = ref('')
-let coverLoadToken = 0
-
-function persistedProfileUserId(): string {
-  try {
-    const raw = localStorage.getItem('pulse_user_profile')
-    return raw ? String(JSON.parse(raw)?.userId || '').trim() : ''
-  } catch {
-    return ''
-  }
-}
-
-function coverOwnerKey(): string {
-  return String(userStore.userId || persistedProfileUserId() || 'anonymous').trim() || 'anonymous'
-}
-
-function coverStorageKey(): string {
-  return `pulse_moments_cover_source:${coverOwnerKey()}`
-}
-
-function readRememberedCoverSource(): string {
-  try { return String(localStorage.getItem(coverStorageKey()) || '').trim() } catch { return '' }
-}
-
-function rememberCoverSource(source: string): void {
-  try {
-    if (source) localStorage.setItem(coverStorageKey(), source)
-    else localStorage.removeItem(coverStorageKey())
-  } catch {
-    // Best effort. The authenticated file cache remains the source of truth.
-  }
-}
-
-const rememberedCoverSource = readRememberedCoverSource()
-const rememberedCoverId = extractChatFileId(resolveFileUrl(rememberedCoverSource))
-const rememberedStableCover = rememberedCoverId
-  ? getStableMomentMedia(rememberedCoverId, 'image', 'preview')
-  : null
-// Keep the last decoded Blob URL during route remounts. This removes the
-// background flash before the profile request returns again.
-const coverUrl = ref(rememberedStableCover?.url || '')
-let coverSourceUrl = rememberedCoverSource
 const mediaCacheGuard = createMomentMediaCacheGuard()
-const coverHydrating = ref(!!rememberedCoverId && !rememberedStableCover)
-
-if (rememberedStableCover) {
-  mediaCacheGuard.onLoaded(rememberedCoverId, rememberedStableCover.variant)
-} else if (rememberedCoverId) {
-  // CacheStorage survives a WebView restart, while the Blob URL does not.
-  // Hydrate the remembered cover immediately instead of waiting for the
-  // profile request, which previously exposed the default gradient first.
-  void getCachedChatFile('image', rememberedCoverId, 'preview').then((cached) => {
-    if (!cached || coverSourceUrl !== rememberedCoverSource) return
-    coverHydrating.value = false
-    coverUrl.value = cached
-    mediaCacheGuard.onLoaded(rememberedCoverId, 'preview')
-  }).catch(() => undefined)
-}
-
-async function paintCoverWhenReady(url: string, token: number) {
-  if (!url || token !== coverLoadToken || coverUrl.value === url) return
-  const image = new Image()
-  image.decoding = 'async'
-  const loaded = await new Promise<boolean>((resolve) => {
-    let settled = false
-    const finish = (value: boolean) => {
-      if (settled) return
-      settled = true
-      resolve(value)
-    }
-    image.onload = () => finish(true)
-    image.onerror = () => finish(false)
-    image.src = url
-    if (image.complete) finish(image.naturalWidth > 0)
-  })
-  if (!loaded || token !== coverLoadToken) return
-  try {
-    await image.decode?.()
-  } catch {
-    // Some Android WebViews do not implement decode for Blob URLs. The load
-    // event is still sufficient to paint the already decoded image.
-  }
-  if (token === coverLoadToken) coverUrl.value = url
-}
-
-function setCoverUrl(rawUrl?: string) {
-  const token = ++coverLoadToken
-  coverSourceUrl = String(rawUrl || '').trim()
-  rememberCoverSource(coverSourceUrl)
-  const resolved = resolveFileUrl(rawUrl || '')
-  if (!resolved) {
-    coverHydrating.value = false
-    coverUrl.value = ''
-    return
-  }
-  const fileId = extractChatFileId(resolved)
-  if (!fileId) {
-    coverHydrating.value = false
-    void paintCoverWhenReady(resolved, token)
-    return
-  }
-  const stable = getStableMomentMedia(fileId, 'image', 'preview')
-  if (stable) {
-    mediaCacheGuard.onLoaded(fileId, stable.variant)
-    coverHydrating.value = false
-    // A stable object URL is already authenticated and decoded/cached by the
-    // WebView. Assign it synchronously so returning to this page does not
-    // briefly show the gradient cover.
-    coverUrl.value = stable.url
-    void paintCoverWhenReady(stable.url, token)
-    return
-  }
-  // CSS background images cannot carry the Axios Authorization header. Read
-  // protected covers through the authenticated cache, then paint the blob URL.
-  // Keep the old cover visible until the replacement has loaded; a transient
-  // refresh/auth failure must not make a saved cover look deleted.
-  coverHydrating.value = !coverUrl.value
-  void loadMomentMediaWithRetry(fileId, 'image', 'preview', undefined, 3,
-    (variant) => mediaCacheGuard.onLoaded(fileId, variant))
-    .then((localUrl) => {
-      if (!localUrl) return
-      void paintCoverWhenReady(localUrl, token)
-    })
-    .catch(() => undefined)
-}
 
 function mediaKey(item: MomentItem, index: number): string { return `${item.id}:${index}` }
 function mediaSrc(item: MomentItem, index: number): string {
@@ -212,6 +98,7 @@ let momentLongPressOpened = false
 
 function openActionSheet(actions: ActionSheetAction[]): Promise<string | null> {
   return new Promise((resolve) => {
+    sheetResolve?.(null)
     sheetResolve = resolve
     sheetActions.value = actions
     sheetVisible.value = true
@@ -226,7 +113,7 @@ function onSheetSelect(action: ActionSheetAction) {
 }
 
 function onSheetCancel() {
-  // 只处理点「取消」；不要绑到 @close，否则选中项后 close 会把结果清成 null
+  // The overlay and cancel button both settle the pending selection.
   sheetVisible.value = false
   const resolve = sheetResolve
   sheetResolve = null
@@ -497,18 +384,30 @@ onMounted(() => {
 
 onActivated(() => {
   mediaCacheGuard.activate()
-  if (coverSourceUrl && !coverUrl.value) setCoverUrl(coverSourceUrl)
   void warmMomentMedia(moments.value)
 })
 
 onDeactivated(() => {
+  onSheetCancel()
+  clearMomentLongPress()
+  momentLongPressOpened = false
   mediaCacheGuard.deactivate()
+})
+
+watch(() => props.profileUserId, () => {
+  friendCoverSequence++
+  friendCoverUrl.value = ''
+  friendProfile.value = null
+  moments.value = []
+  void loadMoments()
 })
 
 watch(moments, (list) => { void warmMomentMedia(list) }, { deep: true })
 
 onUnmounted(() => {
-  coverLoadToken += 1
+  friendCoverSequence++
+  onSheetCancel()
+  clearMomentLongPress()
   mediaCacheGuard.dispose()
 })
 
@@ -535,26 +434,41 @@ async function focusPostFromQuery() {
   if (route.query.postId) {
     const nextQuery = { ...route.query }
     delete nextQuery.postId
-    void router.replace({ path: '/moments', query: nextQuery })
+    void router.replace({ path: route.path, query: nextQuery })
   }
   window.setTimeout(() => {
     if (highlightPostId.value === postId) highlightPostId.value = ''
   }, 2200)
 }
 
+async function fetchPageMoments(): Promise<MomentItem[]> {
+  if (props.profileUserId) {
+    const profile = await fetchUserProfile(props.profileUserId)
+    friendProfile.value = profile
+    if (profile.blocked || profile.friendStatus === 'blocked') throw new Error('已拉黑对方，无法查看朋友圈')
+    if (profile.blockedByPeer || profile.friendStatus === 'blocked_by_peer') throw new Error('您已被对方拉入黑名单')
+    const sequence = ++friendCoverSequence
+    const source = resolveFileUrl(profile.momentsCoverUrl || '')
+    friendCoverUrl.value = source
+    const fileId = extractChatFileId(source)
+    if (fileId) {
+      friendCoverUrl.value = getStableMomentMedia(fileId, 'image', 'preview')?.url || ''
+      void loadMomentMediaWithRetry(fileId, 'image', 'preview', undefined, 3,
+        variant => mediaCacheGuard.onLoaded(fileId, variant)).then(url => {
+          if (sequence === friendCoverSequence && url) friendCoverUrl.value = url
+        })
+    }
+    return fetchUserMoments(props.profileUserId)
+  }
+  return props.ownOnly ? fetchUserMoments(String(userStore.userId)) : fetchMoments()
+}
+
 async function loadMoments() {
   loading.value = true
   try {
-    const [list, profile] = await Promise.all([
-      fetchMoments(),
-      fetchUserProfile().catch(() => null),
-    ])
+    const [list] = await Promise.all([fetchPageMoments(), coverRef.value?.refresh()])
     moments.value = Array.isArray(list) ? list.filter((m) => m.id && m.id !== 'undefined') : []
-    if (profile) {
-      setCoverUrl(profile.momentsCoverUrl)
-      coverSignature.value = String(profile.signature || '').trim()
-    }
-    void markMomentsSeen()
+    if (!props.ownOnly && !friendMode.value) void markMomentsSeen()
       .then(() => {
         discover.clearMomentsBadge()
       })
@@ -564,7 +478,7 @@ async function loadMoments() {
   } catch (e) {
     console.error('[moments] load failed', e)
     moments.value = []
-    showToast('朋友圈加载失败，请稍后重试')
+    showToast(e instanceof Error ? e.message : '朋友圈加载失败，请稍后重试')
   } finally {
     loading.value = false
     await focusPostFromQuery()
@@ -574,15 +488,8 @@ async function loadMoments() {
 async function onPullRefresh() {
   refreshing.value = true
   try {
-    const [list, profile] = await Promise.all([
-      fetchMoments(),
-      fetchUserProfile().catch(() => null),
-    ])
+    const [list] = await Promise.all([fetchPageMoments(), coverRef.value?.refresh()])
     moments.value = Array.isArray(list) ? list.filter((m) => m.id && m.id !== 'undefined') : []
-    if (profile) {
-      setCoverUrl(profile.momentsCoverUrl)
-      coverSignature.value = String(profile.signature || '').trim()
-    }
   } catch (e) {
     showToast(e instanceof Error ? e.message : '刷新失败')
   } finally {
@@ -591,7 +498,7 @@ async function onPullRefresh() {
 }
 
 function goBack() {
-  smartBack(router, '/app/discover')
+  smartBack(router, props.ownOnly ? '/app/me' : friendMode.value ? '/moments' : '/app/discover')
 }
 
 function goCompose() {
@@ -600,49 +507,6 @@ function goCompose() {
 
 function goNotifications() {
   router.push('/moments/notifications')
-}
-
-async function onCoverClick() {
-  try {
-    await showConfirmDialog({
-      title: '更换封面',
-      message: '从相册选择一张图片作为朋友圈背景',
-      confirmButtonText: '选择图片',
-    })
-    coverInputRef.value?.click()
-  } catch {
-    // cancelled
-  }
-}
-
-async function onCoverSelected(e: Event) {
-  const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  if (!normalizeUploadContentType(file).startsWith('image/')) {
-    showToast('请选择图片')
-    return
-  }
-  if (file.size > 100 * 1024 * 1024) {
-    showToast('图片不能超过 100MB')
-    return
-  }
-  if (updatingCover.value) return
-  updatingCover.value = true
-  showLoadingToast({ message: '上传封面...', forbidClick: true })
-  try {
-    const uploaded = await uploadChatFile(file)
-    await updateUserProfile({ momentsCoverUrl: uploaded.url })
-    setCoverUrl(uploaded.originalUrl || uploaded.url)
-    closeToast()
-    showToast('封面已更新')
-  } catch (err) {
-    closeToast()
-    showToast(err instanceof Error ? err.message : '更新失败')
-  } finally {
-    updatingCover.value = false
-  }
 }
 
 /** 点击动态媒体：图片可左右滑动预览，视频全屏播放 */
@@ -659,46 +523,8 @@ async function openMediaPreview(item: MomentItem, index: number) {
     void openMediaVideoPreview(url, { allowActions: true, fileId: item.mediaFileIds?.[index], variant: 'preview' })
     return
   }
-  const imageIndexes = item.originalImages.map((_, i) => i).filter((i) => item.mediaTypes?.[i] !== 'video')
-  const images = await Promise.all(imageIndexes.map(async (sourceIndex) => {
-    const fileId = item.mediaFileIds?.[sourceIndex]
-    if (!fileId) return item.originalImages[sourceIndex] || item.images[sourceIndex]
-    const key = mediaKey(item, sourceIndex)
-    if (localMediaUrls.value[key]) return localMediaUrls.value[key]
-    const stableOriginal = getStableMomentMedia(fileId, 'image', 'original')
-    if (stableOriginal) {
-      mediaCacheGuard.onLoaded(fileId, stableOriginal.variant)
-      return stableOriginal.url
-    }
-    try {
-      // Open with the cached/compact preview first. Waiting for every
-      // original image made the first tap on a multi-image post feel stuck.
-      const preview = await loadMomentMedia(fileId, 'image', 'preview', item.images[sourceIndex] || item.originalImages[sourceIndex],
-        (variant) => mediaCacheGuard.onLoaded(fileId, variant))
-      if (preview) localMediaUrls.value = { ...localMediaUrls.value, [key]: preview }
-      return preview
-    } catch {
-      return ''
-    }
-  }))
-  if (!images.some(Boolean)) return
-  // `images` contains cached object URLs, while `url` is the clicked source
-  // URL. Use the original media index instead of comparing those values.
-  const start = Math.max(0, imageIndexes.indexOf(index))
-  showImagePreview({
-    images,
-    startPosition: start >= 0 ? start : 0,
-    closeable: true,
-    closeIconPosition: 'top-right',
-    onLongPress: ({ index: mediaIndex }: { index: number }) => {
-      const target = images[mediaIndex]
-      if (!target) return
-      const sourceIndex = imageIndexes[mediaIndex]
-      void openMediaActions({ url: target, kind: 'image', fileId: item.mediaFileIds?.[sourceIndex] })
-    },
-  } as Parameters<typeof showImagePreview>[0] & {
-    onLongPress?: (e: { index: number }) => void
-  })
+  openMomentImagePreview(item, index, item.images.map((_, i) => mediaSrc(item, i)),
+    (fileId, variant) => mediaCacheGuard.onLoaded(fileId, variant))
 }
 
 </script>
@@ -711,11 +537,11 @@ async function openMediaPreview(item: MomentItem, index: number) {
           <IconBack />
         </button>
       </div>
-      <h1 class="header-title">朋友圈</h1>
-      <div class="header-right">
+      <h1 class="header-title">{{ pageTitle }}</h1>
+      <div v-if="!friendMode" class="header-right">
         <button type="button" class="icon-btn notif-btn" aria-label="朋友圈消息通知" @click="goNotifications">
           <AppIcon name="notifications"  />
-          <span v-if="interactionUnread > 0" class="notif-badge">
+          <span v-if="interactionUnread > 0" class="notif-badge pulse-unread-badge">
             {{ interactionUnread > 99 ? '99+' : interactionUnread }}
           </span>
         </button>
@@ -733,44 +559,16 @@ async function openMediaPreview(item: MomentItem, index: number) {
       loading-text="刷新中..."
       @refresh="onPullRefresh"
     >
-    <section class="cover-section" @click="onCoverClick">
-      <div
-        class="cover-bg"
-        :class="{ custom: !!coverUrl, hydrating: coverHydrating && !coverUrl }"
-        :style="coverUrl ? { backgroundImage: `url(${coverUrl})` } : undefined"
-      />
-      <div class="cover-hint">
-        <AppIcon name="photo_camera"  />
-        <span>点击更换封面</span>
-      </div>
-      <div class="cover-profile" @click.stop>
-        <div class="cover-text">
-          <h2 class="cover-name">{{ userStore.nickname || 'Pulse 用户' }}</h2>
-          <p class="cover-sig">{{ coverSignature || '个人简介' }}</p>
-        </div>
-        <UserAvatar
-          :src="userStore.avatar || 'https://api.dicebear.com/7.x/avataaars/svg?seed=me'"
-          :user-id="userStore.userId"
-          :name="userStore.nickname || '用'"
-          :size="48"
-          class="cover-avatar"
-          role="button"
-          tabindex="0"
-          @click="router.push('/me/moments')"
-          @keydown.enter="router.push('/me/moments')"
-        />
-      </div>
-    </section>
-    <input
-      ref="coverInputRef"
-      type="file"
-      accept="image/*"
-      class="hidden-input"
-      @change="onCoverSelected"
-    />
+    <MomentsCoverProfile v-if="friendMode" :cover-url="friendCoverUrl"
+      :nickname="friendProfile?.nickname || '好友'"
+      :avatar="friendProfile?.avatarUrl" :user-id="profileUserId" cover-label="查看朋友圈封面"
+      avatar-label="查看好友资料" @avatar="openProfile(profileUserId)"
+      @cover="showImagePreview({ images: [friendCoverUrl || defaultMomentsCover], showIndex: false })" />
+    <OwnMomentsCover v-else ref="coverRef" :open-album="!ownOnly" />
 
     <div v-if="loading" class="loading-state">加载中...</div>
 
+    <div v-else-if="!moments.length" class="loading-state">暂无朋友圈动态</div>
     <section v-else class="feed-list">
       <template v-for="(item, index) in moments" :key="item.id">
         <article
@@ -799,13 +597,19 @@ async function openMediaPreview(item: MomentItem, index: number) {
               class="feed-avatar"
             />
           </div>
-          <div class="feed-body">
+          <div class="feed-heading">
             <h3 class="feed-name">
               <span>
                 {{ item.nickname }}
               </span>
               <span v-if="visibilityTag(item)" class="private-tag">{{ visibilityTag(item) }}</span>
             </h3>
+            <span class="feed-time">{{ formatTime(item.createdAt) }}</span>
+          </div>
+          <button type="button" class="action-btn feed-more" aria-label="动态操作" @click="onMomentMore(item)">
+            <IconMore />
+          </button>
+          <div v-if="item.content || item.mentionedMe || item.mentionNicknames?.length || item.images?.length" class="feed-body">
             <p v-if="item.content" class="feed-content">{{ item.content }}</p>
             <p v-if="item.mentionedMe" class="feed-mention me">提醒了你</p>
             <p
@@ -829,54 +633,46 @@ async function openMediaPreview(item: MomentItem, index: number) {
                 <img v-if="item.mediaTypes?.[idx] === 'video'" :src="mediaSrc(item, idx)" alt="视频封面" class="grid-img" />
                 <img v-else :src="mediaSrc(item, idx)" alt="" class="grid-img" />
                 <span v-if="item.mediaTypes?.[idx] === 'video' || isVideoUrl(media)" class="video-play">
-                  <span class="material-symbols-outlined">play_circle</span>
+                  <AppIcon class="material-symbols-outlined" name="play_circle" />
                 </span>
               </button>
             </div>
           </div>
           <div class="feed-footer">
             <div class="feed-actions">
-              <div class="feed-meta">
-                <span class="feed-time">{{ formatTime(item.createdAt) }}</span>
+              <div v-if="item.locationName" class="feed-meta">
                 <button
                   v-if="item.locationName"
                   type="button"
                   class="feed-location"
                   @click="openMomentLocation(item)"
                 >
-                  <span class="material-symbols-outlined">place</span>
+                  <AppIcon class="material-symbols-outlined" name="place" />
                   <span>{{ item.locationName }}</span>
                   <AppIcon name="chevron_right" class="location-chevron" />
                 </button>
               </div>
               <div class="action-btns">
-                <button
-                  v-if="isMine(item)"
-                  type="button"
-                  class="action-btn"
-                  aria-label="动态操作"
-                  @click="onMomentMore(item)"
-                >
-                  <IconMore />
+                <button type="button" class="action-btn" :aria-label="`评论 ${item.commentCount}`" @click="toggleCommentBox(item)">
+                  <AppIcon name="chat_bubble" :size="20" />
+                  <span class="action-count">{{ item.commentCount }}</span>
                 </button>
                 <button
                   type="button"
-                  class="action-btn"
+                  class="action-btn like-action"
+                  :aria-label="`点赞 ${item.likeCount}`"
+                  :aria-pressed="Boolean(item.likedByMe)"
                   :class="{ liked: item.likedByMe }"
                   @click="onLike(item)"
                 >
-                  <span class="material-symbols-outlined" :class="{ filled: item.likedByMe }">favorite</span>
+                  <AppIcon name="thumbUp" :size="20" />
                   <span class="action-count">{{ item.likeCount }}</span>
-                </button>
-                <button type="button" class="action-btn" @click="toggleCommentBox(item)">
-                  <span class="material-symbols-outlined">chat_bubble</span>
-                  <span class="action-count">{{ item.commentCount }}</span>
                 </button>
               </div>
             </div>
 
             <div v-if="item.likeNicknames?.length" class="like-row">
-              <span class="material-symbols-outlined filled like-ico">favorite</span>
+              <AppIcon class="material-symbols-outlined filled like-ico" name="favorite" />
               <span class="like-users">
                 <template v-for="(name, likeIndex) in item.likeNicknames" :key="`${item.id}-${likeIndex}`">
                   <button
@@ -909,6 +705,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
       close-on-click-action
       @select="onSheetSelect"
       @cancel="onSheetCancel"
+      @click-overlay="onSheetCancel"
     />
   </div>
 </template>
@@ -976,22 +773,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
   font-size: 22px;
 }
 
-.notif-badge {
-  position: absolute;
-  top: 4px;
-  right: 2px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: #ee0a24;
-  color: #fff;
-  font-size: var(--pulse-font-caption);
-  font-weight: 600;
-  line-height: calc(16px * var(--pulse-font-scale, 1));
-  text-align: center;
-  box-sizing: border-box;
-}
+.notif-badge { position: absolute; top: 4px; right: 2px; }
 
 .header-title {
   margin: 0;
@@ -1001,122 +783,8 @@ async function openMediaPreview(item: MomentItem, index: number) {
   color: var(--pulse-text);
 }
 
-.cover-section {
-  position: relative;
-  width: 100%;
-  height: 380px;
-  cursor: pointer;
-}
-
-.cover-bg {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(to bottom, transparent, transparent, var(--pulse-bg)),
-    linear-gradient(135deg, #1a1f3a 0%, #2d1b4e 40%, var(--pulse-bg) 100%);
-  background-size: cover;
-  background-position: center;
-}
-
-.cover-bg.custom {
-  background-color: var(--pulse-bg);
-  background-repeat: no-repeat;
-  background-size: cover;
-  background-position: center;
-}
-
-.cover-bg.hydrating {
-  /* Do not show the default gradient while a saved cover is being restored. */
-  background: var(--pulse-bg);
-}
-
-.cover-bg.custom::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  /* 只做轻微的底部渐变，不再用整块主题色盖住封面。 */
-  background: linear-gradient(
-    to bottom,
-    transparent 64%,
-    color-mix(in srgb, var(--pulse-bg) 16%, transparent) 88%,
-    color-mix(in srgb, var(--pulse-bg) 48%, transparent) 100%
-  );
-  pointer-events: none;
-}
-
-.cover-hint {
-  position: absolute;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.35);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: var(--pulse-font-caption);
-  pointer-events: none;
-  opacity: 0.75;
-}
-
-.cover-hint .material-symbols-outlined {
-  font-size: 16px;
-}
-
-.cover-profile {
-  position: absolute;
-  bottom: -24px;
-  right: 16px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  z-index: 2;
-}
-
-.cover-text {
-  text-align: right;
-  padding-bottom: 0;
-}
-
-.cover-name {
-  margin: 0;
-  font-size: var(--pulse-font-heading);
-  font-weight: 600;
-  line-height: calc(25px * var(--pulse-font-scale, 1));
-  color: #fff;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-}
-
-.cover-sig {
-  margin: 4px 0 0;
-  font-size: var(--pulse-font-small);
-  font-weight: 500;
-  color: rgba(193, 198, 215, 0.8);
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cover-avatar {
-  width: 96px;
-  height: 96px;
-  border-radius: 12px;
-  object-fit: cover;
-  border: 4px solid var(--pulse-bg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  background: var(--pulse-surface-container);
-}
-
-.hidden-input {
-  display: none;
-}
-
 .feed-list {
-  margin-top: 64px;
+  margin-top: 0;
   padding: 0 16px;
   max-width: 672px;
   margin-left: auto;
@@ -1132,43 +800,19 @@ async function openMediaPreview(item: MomentItem, index: number) {
 
 .feed-item {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  column-gap: 12px;
-  row-gap: 8px;
+  grid-template-columns: 44px minmax(0, 1fr) 36px;
+  gap: 6px 12px;
   padding: 16px 0;
-  border-radius: 8px;
   transition: background 0.35s ease;
 }
 
-.feed-item.mine {
-  grid-template-columns: minmax(0, 1fr) 44px;
-}
-
-.feed-avatar-wrap { grid-row: 1; grid-column: 1; }
-.feed-body { grid-row: 1; grid-column: 2; }
-.feed-item.mine .feed-avatar-wrap { grid-column: 2; }
-.feed-item.mine .feed-body { grid-column: 1; }
-.feed-footer { grid-column: 1 / -1; min-width: 0; width: 100%; }
-
-.feed-item.mine .feed-body {
-  width: 100%;
-  max-width: 100%;
-  margin-left: auto;
-  margin-right: 0;
-  text-align: right;
-  align-items: flex-end;
-}
-
-.feed-item.mine .feed-name {
-  justify-content: flex-end;
-}
-
-.feed-item.mine .image-grid {
-  margin-left: auto;
-}
-
-.feed-item.mine .feed-mention {
-  text-align: right;
+.feed-avatar-wrap { grid-area: 1 / 1; }
+.feed-heading { grid-area: 1 / 2; min-width: 0; align-self: center; }
+.feed-more { grid-area: 1 / 3; justify-self: end; align-self: start; }
+.feed-body, .feed-footer {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-left: 18px;
 }
 
 .feed-item.highlight {
@@ -1365,27 +1009,8 @@ async function openMediaPreview(item: MomentItem, index: number) {
 
 .feed-actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  margin-top: 4px;
-  gap: 10px;
-}
-
-.feed-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.feed-item.mine .feed-actions {
-  flex-direction: row;
-  align-self: flex-end;
-}
-
-.feed-item.mine .feed-time {
-  margin-left: 4px;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .feed-time {
@@ -1398,11 +1023,8 @@ async function openMediaPreview(item: MomentItem, index: number) {
 
 .action-btns {
   display: flex;
+  justify-content: space-between;
   gap: 12px;
-}
-
-.feed-item:not(.mine) .action-btns {
-  margin-right: 0;
 }
 
 .action-btn {
@@ -1416,8 +1038,18 @@ async function openMediaPreview(item: MomentItem, index: number) {
   padding: 0;
 }
 
-.action-btn.liked {
-  color: #ff6b8a;
+.action-btn.feed-more {
+  width: 36px;
+  min-height: 36px;
+  justify-content: flex-end;
+}
+
+.action-btns .action-btn {
+  min-height: 40px;
+}
+
+.like-action svg, .action-btn.liked {
+  color: var(--pulse-primary);
 }
 
 .action-btn .material-symbols-outlined {

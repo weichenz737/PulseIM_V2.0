@@ -201,6 +201,15 @@ public class AdminAccessInterceptor implements HandlerInterceptor {
         if (path.startsWith("/api/admin/wallet/transactions")) {
             return AdminPermissionCodes.USER_BALANCE_RECORDS;
         }
+        if (path.startsWith("/api/admin/wallet/recharge-methods")) {
+            return AdminPermissionCodes.WALLET_RECHARGE_METHODS;
+        }
+        if (path.startsWith("/api/admin/wallet/recharges")) {
+            return AdminPermissionCodes.WALLET_RECHARGE_REVIEW;
+        }
+        if (path.startsWith("/api/admin/wallet/withdrawals")) {
+            return AdminPermissionCodes.USER_BALANCE_RECORDS;
+        }
         if (path.startsWith("/api/admin/users")) {
             return AdminPermissionCodes.USERS;
         }

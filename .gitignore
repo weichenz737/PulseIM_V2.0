@@ -16,6 +16,7 @@
 .vscode/
 *.iml
 .DS_Store
+._*
 Thumbs.db
 
 # Env / logs
@@ -24,6 +25,10 @@ Thumbs.db
 
 # Local runtimes, data and credentials
 .local/
+.local-dev/
+frontend/mobile/android/app-device-build*/
+frontend/mobile/android/native/
+frontend/mobile/android/notifications/
 tools/stress-test/.jwt-secret.txt
 **/*.jks
 **/*.keystore

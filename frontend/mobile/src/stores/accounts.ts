@@ -107,6 +107,7 @@ export function updateSavedAccountUnreadCount(userId: string, unreadCount: numbe
   const accounts = listSavedAccounts()
   const index = accounts.findIndex((item) => item.userId === cleanUserId)
   if (index < 0) return
+  if (accounts[index]?.unreadCount === Math.max(0, Math.floor(Number(unreadCount) || 0))) return
   accounts[index] = {
     ...accounts[index],
     unreadCount: Math.max(0, Math.floor(Number(unreadCount) || 0)),
@@ -121,6 +122,7 @@ export function updateSavedAccountBadgeCount(userId: string, badgeCount: number)
   const accounts = listSavedAccounts()
   const index = accounts.findIndex((item) => item.userId === cleanUserId)
   if (index < 0) return
+  if (accounts[index]?.badgeCount === Math.max(0, Math.floor(Number(badgeCount) || 0))) return
   accounts[index] = {
     ...accounts[index],
     badgeCount: Math.max(0, Math.floor(Number(badgeCount) || 0)),
@@ -136,6 +138,7 @@ export function updateSavedAccountToken(userId: string, token: string): void {
   const accounts = listSavedAccounts()
   const index = accounts.findIndex((item) => item.userId === cleanUserId)
   if (index < 0) return
+  if (accounts[index]?.token === cleanToken) return
   accounts[index] = { ...accounts[index], token: cleanToken }
   writeSavedAccounts(accounts)
 }

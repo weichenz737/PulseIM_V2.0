@@ -62,3 +62,7 @@ export const onNotificationAction = (
 
 export const registerActionTypes = (types: ActionType[]) =>
   LocalNotifications.registerActionTypes({ types })
+
+export async function getDeliveredNotifications() {
+  return (await LocalNotifications.getDeliveredNotifications()).notifications
+}
