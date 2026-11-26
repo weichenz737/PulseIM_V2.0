@@ -89,7 +89,7 @@ import { useVoiceCallStore } from '@/stores/voiceCall'
 import { useGroupCallStore } from '@/stores/groupCall'
 import { prefetchPeerRingtone, unlockCallRingtoneAudio, prepareCallRingtoneForMic, stopCallRingtone } from '@/utils/callRingtone'
 import { discardWarmedCallMedia } from '@/im/voiceCallSession'
-import type { LocalCallSystemTip } from '@/utils/callSystemTip'
+import { appendLocalCallSystemTip, type LocalCallSystemTip } from '@/utils/callSystemTip'
 import MediaSendPicker from '@/components/MediaSendPicker.vue'
 import {
   getCachedChatMessages,
@@ -2342,31 +2342,7 @@ function onGroupProfileUpdated(event: Event) {
 function onLocalCallSystemTip(event: Event) {
   const tip = (event as CustomEvent<LocalCallSystemTip>).detail
   if (!tip || String(tip.conversationId || '') !== conversationId.value) return
-  const clientMsgId = String(tip.clientMsgId || '')
-  if (!clientMsgId) return
-  const existingIdx = messages.value.findIndex(
-    (m) => m.clientMsgId === clientMsgId || m.id === clientMsgId,
-  )
-  const next: ChatMessage = {
-    id: clientMsgId,
-    conversationId: conversationId.value,
-    fromUserId: myUserId.value || '',
-    toUserId: peerUserId.value || '',
-    content: tip.content,
-    msgType: 9,
-    clientMsgId,
-    createdAt: new Date().toISOString(),
-    mine: false,
-  }
-  if (existingIdx >= 0) {
-    messages.value[existingIdx] = {
-      ...messages.value[existingIdx],
-      ...next,
-      id: messages.value[existingIdx].id || clientMsgId,
-    }
-  } else {
-    messages.value.push(next)
-  }
+  if (!appendLocalCallSystemTip(messages.value, tip, myUserId.value || '')) return
   scrollToBottom()
   if (tip.preview) {
     inbox.notifyLocalMessage(conversationId.value, tip.preview, 9)

@@ -438,6 +438,9 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
     const identity = accountIdentity()
     const { callId: cid, reason, role, wasConnected, durationSec, peerInfo, media } = opts
     if (!cid || recordedCallIds.has(cid)) return
+    if (role !== 'caller' && role !== 'callee') return
+    const fromUserId = role === 'caller' ? identity.userId : peerInfo.userId
+    const toUserId = role === 'caller' ? peerInfo.userId : identity.userId
 
     const text = callRecordText(reason, wasConnected, durationSec)
     if (!text) return
@@ -464,6 +467,8 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       publishLocalCallSystemTip({
         conversationId: peerInfo.conversationId,
         clientMsgId,
+        fromUserId,
+        toUserId,
         content: payload,
         preview,
       })
@@ -489,6 +494,8 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
       publishLocalCallSystemTip({
         conversationId,
         clientMsgId,
+        fromUserId,
+        toUserId,
         content: payload,
         preview,
       })

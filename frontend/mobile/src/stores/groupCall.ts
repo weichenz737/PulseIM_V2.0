@@ -533,6 +533,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     mediaType: CallMediaType
     durationSec: number
     participantCount: number
+    fromUserId: string
     /** 仅主持/落库方发 HTTP；其他成员只本地展示 */
     persist?: boolean
   }) {
@@ -542,9 +543,10 @@ export const useGroupCallStore = defineStore('groupCall', () => {
       mediaType: media,
       durationSec,
       participantCount,
+      fromUserId,
       persist = true,
     } = opts
-    if (!cid || !convId || recordedCallIds.has(cid)) return
+    if (!cid || !convId || !fromUserId || recordedCallIds.has(cid)) return
     recordedCallIds.add(cid)
 
     const wasConnected = participantCount > 1 || durationSec > 0
@@ -569,6 +571,8 @@ export const useGroupCallStore = defineStore('groupCall', () => {
     publishLocalCallSystemTip({
       conversationId: convId,
       clientMsgId,
+      fromUserId,
+      toUserId: '',
       content,
       preview,
     })
@@ -611,6 +615,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
       mediaType: media,
       durationSec,
       participantCount,
+      fromUserId: uid(raw.fromUserId),
       persist: false,
     })
   }
@@ -666,6 +671,7 @@ export const useGroupCallStore = defineStore('groupCall', () => {
         mediaType: media,
         durationSec,
         participantCount,
+        fromUserId: me(),
       })
     }
 
