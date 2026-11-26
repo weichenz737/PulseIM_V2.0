@@ -6,7 +6,7 @@ import RegistrationLayout from '@/components/RegistrationLayout.vue'
 import { useRegisterStore } from '@/stores/register'
 import { sendSmsCode } from '@/api/auth'
 import { compressAvatarFile } from '@/utils/media'
-import { registrationAvatars, registrationAvatarFile, defaultRegistrationAvatar, registrationAvatarStyle } from '@/utils/registrationAvatars'
+import { registrationAvatars, defaultRegistrationAvatar, registrationAvatarStyle } from '@/utils/registrationAvatars'
 
 const router = useRouter()
 const route = useRoute()
@@ -18,19 +18,11 @@ const sending = ref(false)
 const preparingAvatar = ref(false)
 let avatarSelection = 0
 
-async function selectDefaultAvatar(avatar: typeof registrationAvatars[number]) {
-  const selection = ++avatarSelection
-  preparingAvatar.value = true
-  try {
-    const file = await registrationAvatarFile(avatar)
-    if (selection !== avatarSelection) return
-    avatarPreview.value = avatar.src
-    registerStore.setAvatar(avatar.src, file)
-  } catch (error) {
-    if (selection === avatarSelection) showToast((error as Error).message)
-  } finally {
-    if (selection === avatarSelection) preparingAvatar.value = false
-  }
+function selectDefaultAvatar(avatar: typeof registrationAvatars[number]) {
+  ++avatarSelection
+  preparingAvatar.value = false
+  avatarPreview.value = avatar.src
+  registerStore.setAvatar(avatar.src, null)
 }
 
 async function onAvatarChange(event: Event) {

@@ -89,3 +89,11 @@ export function defaultAvatarUrl(userId?: string): Promise<string> {
   }
   return task
 }
+
+
+/** Built-in artwork already exists on the API; registration must not depend on object storage. */
+export function registrationAvatarServerUrl(selection?: string): string | undefined {
+  if (!selection || selection === defaultRegistrationAvatar.src) return '/api/v1/auth/avatars/default'
+  const preset = registrationAvatars.find(avatar => avatar.src === selection)
+  return preset ? `/api/v1/auth/avatars/preset-${preset.id}` : undefined
+}

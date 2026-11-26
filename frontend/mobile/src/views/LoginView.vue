@@ -303,7 +303,7 @@ function safeLocalPath(value: unknown) {
               <span class="field-icon"><IconLock /></span>
               <input
                 v-model="code"
-                type="text"
+                type="text" autocomplete="one-time-code" inputmode="numeric"
                 maxlength="6"
                 placeholder="输入4位验证码"
                 class="field-input code-input"

@@ -22,6 +22,7 @@ import App from './App.vue'
 import router from './router'
 import { usePreferenceStore } from '@/stores/preference'
 import { initializeNativeShell, isAndroid, isIOS, isNativeApp } from '@/native'
+import { installCredentialAutofillPolicy } from '@/native/formInput'
 import { initializeNativeBinaryFetch } from '@/native/binaryFetch'
 import { hideSplashScreen } from '@/native/splashScreen'
 import { applyNativeStatusBar, getNativeSafeAreaInsets } from '@/native/statusBar'
@@ -57,6 +58,7 @@ document.documentElement.classList.toggle('capacitor-native', isNativeApp)
 // Install the explicit arraybuffer adapter before any avatar or moment media
 // request can start.
 initializeNativeBinaryFetch()
+installCredentialAutofillPolicy()
 
 /** 禁止页面缩放（含 iOS 双指捏合） */
 function disablePageZoom() {

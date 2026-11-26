@@ -4,7 +4,7 @@ import vm from 'node:vm'
 import test from 'node:test'
 import ts from 'typescript'
 function setup(native = true) {
-  const listeners = new Map(); let contexts = 0, played = 0, sine = 0
+  const listeners = new Map(); let contexts = 0, played = 0, sine = 0, nativeStops = 0
   const math = Object.create(Math); math.sin = value => { sine++; return Math.sin(value) }
   class AudioContext {
     state = 'suspended'; sampleRate = 44100
@@ -26,13 +26,14 @@ function setup(native = true) {
   vm.runInNewContext(ts.transpile(fs.readFileSync(new URL('../src/utils/callRingtone.ts', import.meta.url), 'utf8'), { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }), {
     exports, require: name => {
       if (name.includes('native/platform')) return { isNativeApp: native }
+      if (name.includes('native/callAudio')) return { callAudio: { stopRingback: async () => nativeStops++ } }
       if (name.includes('native/incomingRingtone')) return { writeWavHeader() {} }
       return { currentLocalUser: () => 'test', fetchMyRingtone: async () => ({}), fetchPeerRingtone: async () => ({}) }
     },
     window, document, navigator: { userAgent: 'iPhone', vibrate() {} }, localStorage: { getItem: () => null }, Audio, Blob, URL: { createObjectURL: () => 'blob:local-ring' }, Math: math,
     setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}, console,
   })
-  return { api: exports, listeners, counts: () => ({ contexts, played, sine }) }
+  return { api: exports, listeners, counts: () => ({ contexts, played, sine, nativeStops }) }
 }
 test('native idle navigation never opens audio hardware or starts silent playback', () => {
   const s = setup()
@@ -54,4 +55,10 @@ test('explicit ringtone playback can still activate audio', async () => {
   const s = setup(); s.api.warmLocalCallRingtone()
   await s.api.startCallRingtone('__pulse_local_ringback_v5__', { vibrate: false })
   assert.ok(s.counts().contexts > 0)
+})
+
+
+test('ending a native call always stops its player even when the JS ringback flag was cleared',()=>{
+  const s=setup();s.api.stopCallRingtone();s.api.stopCallRingtone()
+  assert.equal(s.counts().nativeStops,2);assert.equal(s.counts().contexts,0);assert.equal(s.api.isCallRingtonePlaying(),false)
 })

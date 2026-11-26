@@ -840,7 +840,7 @@ export function startPeerCallRingtone(peerUserId: string | number): boolean {
 }
 
 export function stopCallRingtone() {
-  if (nativeRingback) {
+  if (isNativeApp) {
     nativeRingback = false
     void callAudio.stopRingback().catch(() => {})
   }

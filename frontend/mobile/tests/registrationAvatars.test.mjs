@@ -60,3 +60,14 @@ test('reopening a default avatar reuses prepared bytes and the same preview URL'
   const a = await env.defaultAvatarUrl('user-one')
   assert.equal(a, await env.defaultAvatarUrl('user-one'))
 })
+
+
+test('every built-in registration choice is saved by its stable API URL without uploading a file',()=>{
+  const s=environment()
+  assert.equal(s.registrationAvatarServerUrl(),'/api/v1/auth/avatars/default')
+  assert.equal(s.registrationAvatarServerUrl(s.defaultRegistrationAvatar.src),'/api/v1/auth/avatars/default')
+  for (const avatar of s.registrationAvatars) assert.equal(s.registrationAvatarServerUrl(avatar.src),`/api/v1/auth/avatars/preset-${avatar.id}`)
+  assert.equal(s.draws.length,0)
+  assert.equal(s.registrationAvatarServerUrl('data:image/png;base64,custom'),undefined)
+  assert.equal(s.registrationAvatarServerUrl('/unrelated-image.png'),undefined)
+})

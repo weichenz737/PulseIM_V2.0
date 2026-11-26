@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCallBridges } from '@/composables/useCallBridges'
 import { startCallRecovery } from '@/im/callRecovery'
 import { accountIdentity, sameAccount, type AccountIdentity } from '@/im/accountIdentity'
 import { clearCallNotification, onNativeCallAlertEnded } from '@/native/callNotification'
@@ -68,6 +69,7 @@ const discover = useDiscoverStore()
 const voiceCall = useVoiceCallStore()
 const groupCall = useGroupCallStore()
 useCallAudioRoute()
+useCallBridges()
 const router = useRouter()
 watch(() => [userStore.userId, userStore.token], () => {
   void configureBackgroundMessaging(userStore.isLoggedIn ? userStore.userId : '')
@@ -124,6 +126,7 @@ function handleForcedLogout(reason = '') {
 }
 
 function onAuthRevoked(event: Event) {
+  if (!userStore.isLoggedIn) return
   pendingCallAction = null
   voiceCall.stopBridge()
   groupCall.stopBridge()
@@ -383,8 +386,7 @@ function onAccountSwitched() {
   else pendingCallAction = null
   voiceCall.stopBridge()
   groupCall.stopBridge()
-  voiceCall.startBridge()
-  groupCall.startBridge()
+  if (userStore.isLoggedIn) { voiceCall.startBridge(); groupCall.startBridge() }
   window.dispatchEvent(new Event('pulse:call-recover'))
   void onLocalMessagesChanged()
   friendRequest.bump(0)
@@ -443,8 +445,6 @@ onMounted(() => {
   inbox.startWsBridge()
   friendRequest.startWsBridge()
   discover.startPolling()
-  voiceCall.startBridge()
-  groupCall.startBridge()
   stopRecovery = startCallRecovery(raw => { voiceCall.handleSignal(raw); void groupCall.handleSignal(raw) })
   window.addEventListener('pulse:call-recovery-ready', applyPendingCallAction)
   bindCallRingtoneUnlock()
@@ -555,6 +555,7 @@ watch(
   () => userStore.isLoggedIn,
   (ok, prev) => {
     if (ok && !prev) {
+      handlingSessionEvent = false
       warmCommonRouteChunks()
       reportSystemEntry()
       void refreshMyProfile()

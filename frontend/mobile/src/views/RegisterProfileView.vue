@@ -10,7 +10,7 @@ import { register } from '@/api/auth'
 import { fetchNicknameConfig } from '@/api/nicknameConfig'
 import { uploadChatFile, resolveFileUrl } from '@/api/file'
 import { updateUserProfile } from '@/api/contact'
-import { defaultRegistrationAvatar, registrationAvatarFile } from '@/utils/registrationAvatars'
+import { registrationAvatarServerUrl } from '@/utils/registrationAvatars'
 import type { SystemTextKey } from '@/api/systemText'
 
 const router = useRouter()
@@ -61,11 +61,14 @@ async function handleComplete() {
   showLoadingToast({ message: '注册中...', forbidClick: true })
 
   try {
+    const builtInAvatar = registrationAvatarServerUrl(registerStore.avatar)
+    let avatarUploadFailed = false
     const result = await register({
       phone: registerStore.phone,
       code: registerStore.code,
       nickname: nickname.value.trim(),
       password: password.value,
+      avatarUrl: builtInAvatar,
     })
     // 先落登录态，才能上传头像（上传接口需鉴权）
     // 注册接口未设置头像时可能省略字段或返回 null；显式传空值，
@@ -75,20 +78,21 @@ async function handleComplete() {
       avatar: result.avatar || '',
     })
 
-    try {
-      const avatarFile = registerStore.avatarFile || await registrationAvatarFile(defaultRegistrationAvatar)
+    if (!builtInAvatar) try {
+      const avatarFile = registerStore.avatarFile
+      if (!avatarFile) throw new Error('所选头像已失效，请在个人资料中重试')
       showLoadingToast({ message: '上传头像...', forbidClick: true })
       const uploaded = await uploadChatFile(avatarFile)
       await updateUserProfile({ avatarUrl: uploaded.url })
       userStore.setUserInfo({ avatar: resolveFileUrl(uploaded.url) })
     } catch {
       // Account creation has already succeeded, so keep the authenticated session.
-      showToast('注册成功，头像上传失败可稍后重试')
+      avatarUploadFailed = true
     }
 
     closeToast()
     registerStore.reset()
-    showToast('注册成功')
+    showToast(avatarUploadFailed ? '注册成功，所选头像未保存，请在个人资料中重试' : '注册成功')
     ;(document.activeElement as HTMLElement | null)?.blur?.()
     const returnTo =
       typeof route.query.returnTo === 'string' &&

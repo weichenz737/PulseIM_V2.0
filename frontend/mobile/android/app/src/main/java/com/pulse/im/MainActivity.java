@@ -1,6 +1,9 @@
 package com.pulse.im;
 
 import android.graphics.Color;
+import android.view.View;
+import android.view.ActionMode;
+import android.view.autofill.AutofillManager;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.util.Log;
@@ -17,10 +20,12 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private static final String DEFAULT_BACKGROUND_COLOR = "#edf5ff";
+    private boolean credentialAutofill;
     private ViewTreeObserver.OnGlobalLayoutListener keyboardViewportListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(FormInputPlugin.class);
         registerPlugin(MediaGalleryPlugin.class);
         registerPlugin(CallAudioPlugin.class);
         registerPlugin(StorageInfoPlugin.class);
@@ -45,6 +50,7 @@ public class MainActivity extends BridgeActivity {
         int backgroundColor = parseColorOrDefault(DEFAULT_BACKGROUND_COLOR);
         webView.setBackgroundColor(backgroundColor);
         getWindow().getDecorView().setBackgroundColor(backgroundColor);
+        setCredentialAutofill(false);
         WebSettings webSettings = webView.getSettings();
         // Debug connects to the local HTTP/WS services from bundled HTTPS pages.
         // Keep the default mixed-content restriction in release builds.
@@ -80,6 +86,26 @@ public class MainActivity extends BridgeActivity {
                 );
             }
         });
+    }
+
+    void setCredentialAutofill(boolean enabled) {
+        credentialAutofill = enabled;
+        if (getBridge() != null) applyCredentialAutofill(getBridge().getWebView(), enabled);
+    }
+
+    static void applyCredentialAutofill(WebView webView, boolean enabled) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setImportantForAutofill(enabled ? View.IMPORTANT_FOR_AUTOFILL_AUTO : View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+            if (!enabled) {
+                AutofillManager manager = webView.getContext().getSystemService(AutofillManager.class);
+                if (manager != null) manager.cancel();
+            }
+        }
+    }
+
+    @Override public void onActionModeStarted(ActionMode mode) {
+        super.onActionModeStarted(mode);
+        if (!credentialAutofill && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) mode.getMenu().removeItem(android.R.id.autofill);
     }
 
     @Override public void onResume() {
