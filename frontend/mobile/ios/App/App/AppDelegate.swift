@@ -19,6 +19,13 @@ class PulseBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(PulseNotificationsPlugin())
         bridge?.registerPluginInstance(PulseCallAudioPlugin())
     }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Native keyboard resizing shrinks the root WKWebView. The rounded
+        // keyboard exposes its window, which otherwise falls back to black.
+        view.window?.backgroundColor = webView?.backgroundColor ?? .systemBackground
+    }
 }
 
 @objc(PulseNotificationsPlugin)
@@ -105,6 +112,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         willConnectTo session: UISceneSession,
         options connectionOptions: UIScene.ConnectionOptions
     ) {
+        // Supply a backdrop before the bridge's first appearance as well.
+        window?.backgroundColor = .systemBackground
         self.scene(scene, openURLContexts: connectionOptions.urlContexts)
         for activity in connectionOptions.userActivities {
             self.scene(scene, continue: activity)
