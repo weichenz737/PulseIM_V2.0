@@ -236,6 +236,7 @@ test('websocket bursts save to disk before reconciliation and reconnect catches 
       if (name === '@/utils/messageTime') return messageTime
       if (name === './repository') return s.api
       if (name === '@/api/http') return { default: { async get(url, options) {
+        if (url === '/v1/local-sync/onboarding') return { data: { data: { conversations: [], messages: [], readThrough: {} } } }
         assert.equal(url, '/v1/local-sync')
         if (!pulls) { assert.equal(options.params.cursor, '0'); assert.equal(options.params.since, 'baseline') }
         pulls++
@@ -387,3 +388,45 @@ for (const web of [false, true]) {
     s.setNow(now + 1001); assert.equal((await s.reload().localMessages('c')).length, 0)
   })
 }
+
+test('onboarding imports the greeting before activation and creates an empty assistant exactly once', async () => {
+  for (const web of [false, true]) {
+    const s = setup(false, web), ctx = await s.api.localContext()
+    const greeting = message('welcome', { clientMsgId: 'default_friend_greeting_friend_a' })
+    const metadata = [conversation('c'), { ...conversation('assistant'), name: '文件传输助手', fileTransferAssistant: true }]
+    await s.api.applyLocalChanges(ctx, [{ kind: 'message', conversationId: 'c', message: greeting }], metadata, { onboarding: true })
+    let rows = await s.api.localConversations()
+    assert.equal(rows.length, 2)
+    assert.equal(rows.find(x => x.id === 'c').preview, 'welcome')
+    assert.equal(rows.find(x => x.id === 'c').unread, 1)
+    assert.equal(rows.find(x => x.id === 'assistant').unread, 0)
+    assert.equal(await s.api.readLocalMeta(ctx, 'onboarding-v1'), true)
+    await s.api.applyLocalChanges(ctx, [{ kind: 'message', conversationId: 'c', message: greeting }], metadata, { onboarding: true })
+    assert.equal((await s.api.localMessages('c')).length, 1)
+    const reopened = s.reload()
+    rows = await reopened.localConversations()
+    assert.equal(rows.length, 2)
+    assert.equal(rows.find(x => x.id === 'c').unread, 1)
+  }
+})
+
+test('onboarding respects read watermarks, locally hidden chats and cleared or deleted greetings', async () => {
+  for (const web of [false, true]) {
+    const s = setup(false, web), ctx = await s.api.localContext()
+    const welcome = message('welcome')
+    const apply = () => s.api.applyLocalChanges(ctx, [{ kind: 'message', conversationId: 'c', message: welcome }], [conversation('c')],
+      { onboarding: true, readThrough: { c: welcome.createdAt } })
+    await apply()
+    assert.equal((await s.api.localConversations())[0].unread, 0)
+    await s.api.hideLocalConversation('c')
+    await apply()
+    assert.equal((await s.api.localConversations()).length, 0)
+    await s.api.rememberLocalConversation(conversation('c'))
+    await s.api.deleteLocalMessages(['welcome'])
+    await apply()
+    assert.equal((await s.api.localMessages('c')).length, 0)
+    await s.api.clearLocalConversation('c')
+    await apply()
+    assert.equal((await s.api.localMessages('c')).length, 0)
+  }
+})

@@ -18,6 +18,7 @@ public class LocalMessageSyncService {
     private final TransactionTemplate transactions;
     private final SocialService social;
     private final ConversationService conversations;
+    private final FileTransferAssistantService fileTransferAssistant;
     public record Start(String cursor, String since) {}
     public record Change(String seq, String kind, String conversationId, String msgId, MessageVO message, boolean historical) {}
     public record Batch(String cursor, boolean hasMore, List<Change> changes, List<ConversationVO> conversations,
@@ -49,6 +50,52 @@ public class LocalMessageSyncService {
         publishPending();
         return jdbc.queryForObject("SELECT COALESCE(MAX(id),0) cursor, clock_timestamp() since FROM im_local_sync_event",
                 (rs, row) -> new Start(rs.getString("cursor"), rs.getObject("since", OffsetDateTime.class).toString()));
+    }
+
+    public record Onboarding(List<ConversationVO> conversations, List<MessageVO> messages,
+                             Map<String, String> readThrough) {}
+
+    /** Only built-in onboarding content predates device activation automatically.
+     * Ordinary history still requires an explicit restore. */
+    public Onboarding onboarding(Long userId) {
+        fileTransferAssistant.ensureForUser(userId);
+        List<Map<String, Object>> greetings = jdbc.queryForList("""
+            SELECT x.conversation_id, x.msg_id
+            FROM im_conversation_member m JOIN im_message x ON x.conversation_id=m.conversation_id
+            WHERE m.user_id=? AND NOT COALESCE(m.hidden,false)
+              AND x.client_msg_id='default_friend_greeting_' || x.from_user_id || '_' || m.user_id
+            """, userId);
+        Set<Long> ids = new LinkedHashSet<>(jdbc.query("""
+            SELECT m.conversation_id FROM im_conversation_member m
+            JOIN sys_user peer ON peer.id=m.peer_user_id AND peer.file_transfer_assistant=TRUE
+            WHERE m.user_id=? AND NOT COALESCE(m.hidden,false)
+            """, (rs, n) -> rs.getLong(1), userId));
+        Map<Long, List<String>> byConversation = new LinkedHashMap<>();
+        greetings.forEach(row -> byConversation.computeIfAbsent(((Number) row.get("conversation_id")).longValue(),
+                ignored -> new ArrayList<>()).add(String.valueOf(row.get("msg_id"))));
+        List<MessageVO> messages = new ArrayList<>();
+        byConversation.forEach((cid, mids) -> {
+            try {
+                var visible = social.getMessages(userId, cid, mids).values();
+                if (!visible.isEmpty()) { ids.add(cid); messages.addAll(visible); }
+            } catch (BizException unavailable) { /* removed memberships cannot restore content */ }
+        });
+        List<ConversationVO> metadata = conversations.listLocalSync(userId, new ArrayList<>(ids));
+        Set<Long> visibleIds = new HashSet<>();
+        metadata.forEach(item -> visibleIds.add(item.getId()));
+        messages.removeIf(message -> !visibleIds.contains(message.getConversationId()));
+        Map<String, String> readThrough = new HashMap<>();
+        if (!ids.isEmpty()) {
+            String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+            List<Object> params = new ArrayList<>(); params.add(userId); params.addAll(ids);
+            jdbc.query("SELECT m.conversation_id,GREATEST(m.last_read_at,r.send_time) FROM im_conversation_member m "
+                    + "LEFT JOIN im_message r ON r.conversation_id=m.conversation_id AND r.msg_id=m.last_read_msg_id "
+                    + "WHERE m.user_id=? AND m.conversation_id IN (" + placeholders + ")", rs -> {
+                var at = rs.getObject(2, OffsetDateTime.class);
+                if (at != null) readThrough.put(rs.getString(1), at.toString());
+            }, params.toArray());
+        }
+        return new Onboarding(metadata, messages, readThrough);
     }
 
     private record Row(long id, String kind, long cid, String mid) {}

@@ -39,6 +39,14 @@ async function ensureBaseline(s: Session): Promise<LocalContext> {
       await ctx.db.write([{ table: 'meta', put: documentRow('cursor', '0') },
         { table: 'meta', put: documentRow('burn-retention-replayed-v1', true) }])
     }
+    if (!await readLocalMeta<boolean>(ctx, 'onboarding-v1')) {
+      const { data } = await http.get<ApiResult<{ conversations: BackendConversationVO[]; messages: BackendMessageVO[]; readThrough: Record<string, string> }>>('/v1/local-sync/onboarding', { signal: s.abort.signal })
+      if (!current(s)) throw new Error('账号已切换')
+      await applyLocalChanges(ctx, data.data.messages.map(raw => {
+        const message = mapMessage(raw, s.userId)
+        return { kind: 'message', conversationId: message.conversationId, message }
+      }), data.data.conversations.map(mapItem), { onboarding: true, readThrough: data.data.readThrough })
+    }
     return ctx
   })()
   baselineTasks.set(ctx, task)

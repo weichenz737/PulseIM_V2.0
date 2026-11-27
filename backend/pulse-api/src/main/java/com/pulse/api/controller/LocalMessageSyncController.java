@@ -14,6 +14,9 @@ import org.springframework.format.annotation.DateTimeFormat;
 public class LocalMessageSyncController {
     private final LocalMessageSyncService sync;
     @PostMapping("/start") public R<LocalMessageSyncService.Start> start() { return R.ok(sync.start()); }
+    @GetMapping("/onboarding") public R<LocalMessageSyncService.Onboarding> onboarding() {
+        return R.ok(sync.onboarding(AuthContext.currentUserId()));
+    }
     @GetMapping public R<LocalMessageSyncService.Batch> batch(@RequestParam(defaultValue="0") long cursor,
         @RequestParam @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) OffsetDateTime since,
         @RequestParam(defaultValue="100") int limit) {

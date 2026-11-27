@@ -89,8 +89,7 @@ public class FileTransferAssistantService {
                     peer_user_id, role, joined_at)
                 VALUES (?, ?, 0, FALSE, FALSE, FALSE, FALSE, ?, 'member', NOW())
                 ON CONFLICT (conversation_id, user_id) DO UPDATE SET
-                    peer_user_id = EXCLUDED.peer_user_id,
-                    hidden = FALSE
+                    peer_user_id = EXCLUDED.peer_user_id
                 """, conversationId, userId, peerUserId);
     }
 

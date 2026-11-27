@@ -91,7 +91,7 @@ function messageRow(message: ChatMessage, unread: number): Row {
     client: message.clientMsgId || '', sender: message.fromUserId }
 }
 export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[], metadata: ConversationItem[] = [],
-  options: { onlyNewMessages?: boolean; cursor?: string; readThrough?: Record<string, string>; removed?: string[]; restored?: boolean; restoreState?: { cid: string; cursor: string; hasMore: boolean } } = {}) {
+  options: { onboarding?: boolean; onlyNewMessages?: boolean; cursor?: string; readThrough?: Record<string, string>; removed?: string[]; restored?: boolean; restoreState?: { cid: string; cursor: string; hasMore: boolean } } = {}) {
   return serial(ctx, async () => {
     const messageIds = changes.map(x => x.message?.id || x.msgId || '').filter(Boolean)
     const existing = new Map((await ctx.db.getMany('message', [...new Set(messageIds)])).map(row => [row.key, row]))
@@ -106,6 +106,7 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
     const activate = new Set<string>()
     const messageChanges = new Set<string>()
     for (const change of changes) {
+      if (options.onboarding && conversations.get(change.conversationId)?.visible === false) continue
       if (change.kind === 'purge') {
         attachmentInvalidation(ctx, { conversationId: change.conversationId })
         messageChanges.add(change.conversationId)
@@ -179,8 +180,8 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
     }
     for (const item of metadata) {
       const previous = conversations.get(item.id)
-      if (!previous && !activate.has(item.id)) continue
-      const value = conversationMetadata(item, previous, !options.removed?.includes(item.id))
+      if (!previous && !activate.has(item.id) && !options.onboarding) continue
+      const value = conversationMetadata(item, previous, options.onboarding && previous?.visible === false ? false : !options.removed?.includes(item.id))
       if (JSON.stringify(previous) !== JSON.stringify(value)) operations.push({ table: 'conversation', put: documentRow(item.id, value, item.id) })
       conversations.set(item.id, value)
     }
@@ -197,6 +198,7 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
       changedIds.add(id)
     }
     if (options.cursor != null) operations.push({ table: 'meta', put: documentRow('cursor', options.cursor) })
+    if (options.onboarding) operations.push({ table: 'meta', put: documentRow('onboarding-v1', true) })
     if (options.restoreState) operations.push({ table: 'meta', put: documentRow(`restore:${options.restoreState.cid}`, options.restoreState) })
     await ctx.db.write(operations)
     if (changedIds.size) localChanged(ctx, [...changedIds], [...messageChanges])
