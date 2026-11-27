@@ -39,3 +39,7 @@
 
 # Suppress optional Google Play service references when those SDKs are absent.
 -dontwarn com.google.android.gms.**
+
+# Tink's compile-time nullability/thread-safety annotations are not runtime dependencies.
+-dontwarn javax.annotation.Nullable
+-dontwarn javax.annotation.concurrent.GuardedBy
