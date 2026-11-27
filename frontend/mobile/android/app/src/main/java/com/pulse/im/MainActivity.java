@@ -114,8 +114,14 @@ public class MainActivity extends BridgeActivity {
         PulseKeepAliveService.configure(this, true);
     }
 
+    @Override protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+    }
+
     @Override public void onPause() {
         PulseKeepAliveService.activityResumed = false;
+        BackgroundMessagePoller.wakeForCalls();
         super.onPause();
     }
 

@@ -1,24 +1,29 @@
 <script setup lang="ts">
 defineOptions({ name: 'NotificationSettingsView' })
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { smartBack } from '@/utils/navBack'
 import { useNotificationSettingsStore } from '@/stores/notificationSettings'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { isNativeApp, isAndroid } from '@/native/platform'
 import { onAppStateChange } from '@/native/app'
-import { systemNotificationStatus, openSystemNotificationSettings, openBackgroundSettings } from '@/native/backgroundMessaging'
+import { systemNotificationStatus, openSystemNotificationSettings, openBackgroundSettings, autoStartManuallyConfirmed, confirmAutoStartManually } from '@/native/backgroundMessaging'
 
 const router = useRouter()
+const route = useRoute()
 const notif = useNotificationSettingsStore()
 const systemEnabled = ref<boolean | null>(null)
 const batteryStatus = ref('')
+const needsAutoStart = ref(false)
+const autoStartConfirmed = ref(autoStartManuallyConfirmed())
+function confirmAutoStart() { confirmAutoStartManually(); autoStartConfirmed.value = true }
 let appListener: { remove(): Promise<void> } | undefined
 async function refreshSystemStatus() {
   if (!isNativeApp) return
   try {
     const status = await systemNotificationStatus()
     systemEnabled.value = status.enabled
-    batteryStatus.value = status.backgroundRestricted ? '后台运行受限' : status.batteryExempt ? '已豁免电池优化' : '系统管理'
+    batteryStatus.value = status.backgroundRestricted ? '后台运行受限' : status.batteryExempt ? '已豁免电池优化' : '未豁免电池优化'
+    needsAutoStart.value = status.autoStartState === 'unknown'
   } catch { systemEnabled.value = null }
 }
 onMounted(() => {
@@ -43,6 +48,7 @@ function goBack() {
     </header>
 
     <main class="main">
+      <p v-if="isAndroid && route.query.setup === 'background'" class="group-title">请开启后台运行能力，以便离开聊天页后接收来电。设置返回后会重新检测。</p>
       <section v-if="systemEnabled !== null" class="group">
         <button type="button" class="item system-notification-setting" @click="openSystemNotificationSettings">
           <div class="item-text">
@@ -51,13 +57,21 @@ function goBack() {
           </div>
           <span>{{ systemEnabled ? '管理' : '去开启' }} ›</span>
         </button>
-        <button v-if="isAndroid" type="button" class="item system-notification-setting" @click="openBackgroundSettings">
+        <button v-if="isAndroid" type="button" class="item system-notification-setting" @click="openBackgroundSettings('battery')">
           <div class="item-text">
-            <span class="item-label">后台运行与电池</span>
-            <span class="item-sub">锁屏收消息有延迟时，可在系统应用详情中调整后台耗电设置。</span>
+            <span class="item-label">电池管理与后台运行</span>
+            <span class="item-sub">允许后台运行，并在厂商电池设置中选择无限制。</span>
           </div>
           <span class="battery-status">{{ batteryStatus }} ›</span>
         </button>
+        <button v-if="isAndroid && needsAutoStart" type="button" class="item system-notification-setting" @click="openBackgroundSettings('autostart')">
+          <div class="item-text">
+            <span class="item-label">自启动：{{ autoStartConfirmed ? '已手动确认' : '待确认' }}</span>
+            <span class="item-sub">请在手机系统设置中开启本应用的自启动，返回后手动确认。</span>
+          </div>
+          <span>去设置 ›</span>
+        </button>
+        <button v-if="isAndroid && needsAutoStart && !autoStartConfirmed" type="button" class="item" @click="confirmAutoStart">我已在系统设置中开启自启动</button>
       </section>
       <p class="group-title">消息通知</p>
       <section class="group">

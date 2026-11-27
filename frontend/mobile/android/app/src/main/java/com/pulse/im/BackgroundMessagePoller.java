@@ -12,7 +12,7 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 
-/** REST fallback independent of WebView timers. Unread delivery is background-only; call cleanup also runs while visible. */
+/** REST fallback independent of WebView timers. Finds background invitations before any chat result exists. */
 final class BackgroundMessagePoller {
     private static final AtomicBoolean polling = new AtomicBoolean();
     private static volatile BackgroundMessagePoller servicePoller;
@@ -20,13 +20,21 @@ final class BackgroundMessagePoller {
     private ScheduledFuture<?> nextPoll;
     private long nextUnreadAt;
     private final Context context;
+    private final SharedPreferences prefs;
+    interface CallPublisher { void post(JSONObject data) throws Exception; }
+    private final CallPublisher callPublisher;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
-    BackgroundMessagePoller(Context context) { this.context = context; }
+    BackgroundMessagePoller(Context context) {
+        this(context,context.getSharedPreferences("pulse_messaging",Context.MODE_PRIVATE),data->NativeCallNotifications.post(context,data,false));
+    }
+    BackgroundMessagePoller(Context context, SharedPreferences prefs, CallPublisher callPublisher) {
+        this.context=context;this.prefs=prefs;this.callPublisher=callPublisher;
+    }
     void start() { servicePoller=this;scheduleNext(2); }
     private synchronized void scheduleNext(int seconds) {
         if(stopped) return;
         if(nextPoll!=null) nextPoll.cancel(false);
-        nextPoll=worker.schedule(()->{try { poll(); } finally { scheduleNext(hasCallAlerts()?1:8); }},seconds,TimeUnit.SECONDS);
+        nextPoll=worker.schedule(()->{try { poll(); } finally { scheduleNext(hasCallAlerts()?1:3); }},seconds,TimeUnit.SECONDS);
     }
     static void wakeForCalls() {
         BackgroundMessagePoller current=servicePoller;
@@ -73,8 +81,7 @@ final class BackgroundMessagePoller {
         try { checkUnread(); }
         finally { polling.set(false); }
     }
-    private void checkUnread() {
-        var prefs = context.getSharedPreferences("pulse_messaging", Context.MODE_PRIVATE);
+    void checkUnread() {
         String token = prefs.getString("token", ""), user = prefs.getString("userId", ""), origin = prefs.getString("origin", "");
         if (token.isEmpty() || user.isEmpty() || origin.isEmpty()) return;
         try {
@@ -87,7 +94,7 @@ final class BackgroundMessagePoller {
                     token = refreshed;
                 }
             }
-            if(hasCallAlerts()) {
+            if((shouldPoll() && prefs.getBoolean("callNotify",true)) || hasCallAlerts()) {
                 try { reconcileCallAlerts(origin,user,token,prefs); }
                 catch(Exception ignored) { /* Native expiry still bounds the alert; unread delivery remains independent. */ }
             }
@@ -105,13 +112,17 @@ final class BackgroundMessagePoller {
         } catch (Exception ignored) { /* Retry on the next check; keep the previous unread state. */ }
     }
 
-    /** Cancel an existing alert without relying on a running WebView. Never creates a new call notification. */
+    /** An invitation is independent of unread message counts; cancellation is authoritative as well. */
     private void reconcileCallAlerts(String origin,String user,String token,SharedPreferences prefs) throws Exception {
+        long started=android.os.SystemClock.elapsedRealtime();
         JSONObject data=request(origin,"/api/v1/calls/pending",token,false).optJSONObject("data");
         if(data==null || !data.has("invitations"))return; // Older servers are bounded by the native alert timeout.
         JSONArray invitations=data.getJSONArray("invitations");
         java.util.Set<String> pendingCalls=new java.util.HashSet<>();
-        for(int i=0;i<invitations.length();i++)pendingCalls.add(invitations.getJSONObject(i).optString("callId"));
+        for(int i=0;i<invitations.length();i++) {
+            JSONObject invite=invitations.getJSONObject(i);
+            if(invitationRemaining(invite,data.optString("serverNow"),android.os.SystemClock.elapsedRealtime()-started)>0)pendingCalls.add(invite.optString("callId"));
+        }
         synchronized(prefs) {
             if(stopped || !sameSession(prefs,origin,user,token))return;
             NotificationManager manager=context.getSystemService(NotificationManager.class);
@@ -122,12 +133,48 @@ final class BackgroundMessagePoller {
                 if(call.isEmpty())continue;
                 boolean owner=user.equals(notification.extras.getString("pulseCallUser",""))
                     && origin.equals(notification.extras.getString("pulseCallServer",""));
-                if(!owner || !pendingCalls.contains(call)) {
-                    manager.cancel(alert.getTag(),alert.getId());
+                if(!owner || !pendingCalls.contains(call) || !prefs.getBoolean("callNotify",true)) {
+                    NativeCallNotifications.cancel(context,alert.getId());
                     PulseNotificationsPlugin.callAlertEnded(call);
                 }
             }
+            if(!shouldPoll() || !prefs.getBoolean("callNotify",true))return;
+            for(int i=0;i<invitations.length();i++) {
+                JSONObject invite=invitations.getJSONObject(i);String call=invite.optString("callId");
+                if(call.isEmpty() || !pendingCalls.contains(call) || user.equals(invite.optString("fromUserId")))continue;
+                boolean group=invite.optBoolean("group") || "CALL_GROUP_INVITE".equals(invite.optString("cmd"));
+                JSONObject extra=new JSONObject().put("userId",user).put("server",origin).put("callId",call)
+                    .put("mediaType",invite.optString("mediaType","audio")).put("group",group);
+                if(NativeCallNotifications.wasAlerted(context,extra))continue;
+                int notificationId=NativeCallNotifications.id(call,group);
+                // A response captured before a WebView/native cancellation must not resurrect its alert.
+                if(NativeCallNotifications.cancelledSince(notificationId,started))continue;
+                long remaining=invitationRemaining(invite,data.optString("serverNow"),android.os.SystemClock.elapsedRealtime()-started);
+                if(remaining<=0)continue;
+                String kind=(group?"群":"")+("video".equals(invite.optString("mediaType"))?"视频":"语音");
+                String nickname=invite.optString("fromNickname","用户");
+                JSONObject notice=new JSONObject().put("id",notificationId).put("incoming",true).put("checkedAt",started)
+                    .put("title",group?invite.optString("groupTitle","群通话"):nickname)
+                    .put("body",group?nickname+"邀请你加入"+kind:"邀请你"+kind+"通话")
+                    .put("timeoutMs",remaining).put("extra",extra).put("ringtoneKey",prefs.getString("ringtoneKey",""));
+                if(prefs.getBoolean("callQuick",true))notice.put("actionTypeId","pulse_call_actions");
+                callPublisher.post(notice);
+            }
         }
+    }
+
+    static long invitationRemaining(JSONObject invite,String serverNow,long elapsed) {
+        try {
+            String now=invite.optString("serverNow",serverNow),end=invite.getString("expiresAt");
+            return Math.max(0,Math.min(45000,parseTime(end)-parseTime(now))-elapsed);
+        } catch(Exception invalid){return 0;}
+    }
+    private static long parseTime(String value) throws Exception {
+        var fraction=java.util.regex.Pattern.compile("\\.(\\d+)(?=Z|[+-]\\d\\d:\\d\\d$)").matcher(value);
+        boolean hasFraction=fraction.find();
+        if(hasFraction)value=fraction.replaceFirst("."+(fraction.group(1)+"000").substring(0,3));
+        var format=new java.text.SimpleDateFormat(hasFraction?"yyyy-MM-dd'T'HH:mm:ss.SSSXXX":"yyyy-MM-dd'T'HH:mm:ssXXX",java.util.Locale.US);
+        format.setLenient(false);return format.parse(value).getTime();
     }
 
     private boolean sameSession(SharedPreferences prefs, String origin, String user, String token) {

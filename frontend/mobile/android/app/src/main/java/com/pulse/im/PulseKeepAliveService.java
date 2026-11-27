@@ -14,7 +14,7 @@ import android.os.Build;
 import android.os.IBinder;
 import androidx.core.app.NotificationCompat;
 
-/** A user-visible service that checks unread messages independently of WebView timers. */
+/** A user-visible service that checks calls and unread messages independently of WebView timers. */
 public class PulseKeepAliveService extends Service {
 
     private static final String CHANNEL_ID = "pulse_keepalive";
@@ -104,7 +104,7 @@ public class PulseKeepAliveService extends Service {
     private Notification buildNotification() {
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle("Pulse 后台消息接收")
-                .setContentText("已开启后台消息检查，点按打开 Pulse")
+                .setContentText("已开启后台消息与来电检查，点按打开 Pulse")
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class)
                     .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE))
                 .setOnlyAlertOnce(true).setSilent(true).setShowWhen(false)

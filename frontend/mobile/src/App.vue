@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useCallBridges } from '@/composables/useCallBridges'
+import { useBackgroundAccessGuard } from '@/composables/useBackgroundAccessGuard'
 import { startCallRecovery } from '@/im/callRecovery'
 import { accountIdentity, sameAccount, type AccountIdentity } from '@/im/accountIdentity'
 import { clearCallNotification, onNativeCallAlertEnded } from '@/native/callNotification'
@@ -71,6 +72,7 @@ const groupCall = useGroupCallStore()
 useCallAudioRoute()
 useCallBridges()
 const router = useRouter()
+useBackgroundAccessGuard(router, () => voiceCall.uiState === 'idle' && groupCall.state === 'idle')
 watch(() => [userStore.userId, userStore.token], () => {
   void configureBackgroundMessaging(userStore.isLoggedIn ? userStore.userId : '')
   void syncIosPush(userStore.isLoggedIn ? userStore.userId : '')
