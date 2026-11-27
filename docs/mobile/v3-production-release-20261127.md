@@ -27,3 +27,14 @@
 - `previous-release`、`previous-images` 保存旧目录和精确镜像 ID；另保留 `pulseim-v3-rollback-{api,im,mobile,admin,desktop-web}:20261127` 镜像标签。生产环境变量仅在服务器内复制，未进入仓库或输出日志。
 - 应用回退使用旧发布目录的 Compose 配置，仅重建上述五个应用容器，并将 `current` 链接改回旧目录后检查、重载 Nginx。原应用镜像标签未覆盖，首轮自动回滚已实际验证旧服务可在新增的 v97 字段／表下恢复健康。
 - 应用回退不自动恢复全库备份，以免覆盖发布后产生的合法消息与交易。
+
+## iOS 3.0.0 重新打包
+
+同日按用户要求重新构建真机 Release 归档并导出 Ad Hoc IPA，版本 `3.0.0`、构建 `30012`、包名 `com.pulse.im`，默认连接 `https://117.72.220.127`。沿用现有 Apple Distribution 身份和两台设备的 `Pulse-AdHoc-Test_new` 描述文件，未更改已登记设备范围。
+
+- IPA：15,948,696 字节；SHA256 `a4a05070849f58f46674e127c55fb30fd8950860eeda865d9f88091f25cc9ae8`。
+- Xcode archive／export 成功；导出 IPA 重新解包后通过 `codesign --verify --deep --strict`。核对 arm64 真机架构、独立框架标识、主包版本、两台设备的描述文件、生产 APNs 权限与不可调试签名。内置页面无实时开发服务器配置，线上服务地址正确。
+- 打包时仅临时修改 App target 的 Release 版本和签名设置，结束后已恢复项目文件；没有对依赖框架全局覆盖 Bundle ID。
+- [Safari 安装页](https://117.72.220.127/pulseim/ios-test/v3-30012-8ac27770eb69bb43/)；[IPA 文件](https://117.72.220.127/pulseim/ios-test/v3-30012-8ac27770eb69bb43/PulseIM-3.0.0-30012-AdHoc.ipa)。仅适用于描述文件已登记的两台测试设备。
+- 本轮未连接实体 iPhone，尚未进行真机安装和功能复测；没有变更线上应用服务或 Android 强制更新策略。
+- 服务器 IPA 与本地产物 SHA256 一致；HTTPS 安装页、OTA 清单、IPA HEAD 大小和 Range 下载四项校验通过。
