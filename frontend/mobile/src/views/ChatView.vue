@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { accountIdentity } from '@/im/accountIdentity'
-import { localMessageMap, deleteLocalMessages, markLocalRead, setReadingConversation, localContext, readLocalMeta, type LocalMessageChangeDetail } from '@/localMessages/repository'
+import { localMessageMap, deleteLocalMessages, markLocalRead, beginReadingConversation, localContext, readLocalMeta, type LocalMessageChangeDetail } from '@/localMessages/repository'
 import { rememberConversationFromServer, restoreOlderServerMessages } from '@/localMessages/sync'
 import { chatTimeLabels, messageTimeMs } from '@/utils/messageTime'
 import { useLocalDay } from '@/composables/useLocalDay'
@@ -1124,7 +1124,9 @@ function onNativeOrientationChange() {
   }, 180)
 }
 
+const chatPageRoot = ref<HTMLElement | null>(null)
 function onNativeBack(event: Event) {
+  if (event.defaultPrevented || chatPageRoot.value?.closest('.route-frame[inert]')) return
   if (showImageEditor.value) {
     if (showImageEditorExitPrompt.value) showImageEditorExitPrompt.value = false
     else requestCloseImageEditor()
@@ -2470,9 +2472,14 @@ function flushPendingRealtimeMessages() {
   pending.forEach((msg) => appendIncoming(msg))
 }
 
+let stopReadingConversation = () => {}
+let removeReadingRouteHook: (() => void) | undefined
 onMounted(async () => {
   chatViewMounted = true
-  setReadingConversation(conversationId.value)
+  stopReadingConversation = beginReadingConversation(conversationId.value)
+  removeReadingRouteHook = router.afterEach((to, from, failure) => {
+    if (!failure && from.path === route.path && to.path !== route.path) stopReadingConversation()
+  })
   void rememberConversationFromServer(conversationId.value, true).catch(() => {})
   void localContext().then(ctx => readLocalMeta<{ hasMore: boolean }>(ctx, `restore:${conversationId.value}`)).then(state => { canRestoreHistory.value = state?.hasMore !== false }).catch(() => {})
   window.addEventListener('pulse:group-profile-updated', onGroupProfileUpdated)
@@ -2748,7 +2755,8 @@ onUnmounted(() => {
   window.removeEventListener('pulse:message-sent', onReliableMessageSent)
   window.removeEventListener('pulse:attachment-sent', onReliableMessageSent)
   window.removeEventListener('pulse:message-failed', onReliableMessageFailed)
-  setReadingConversation('')
+  removeReadingRouteHook?.()
+  stopReadingConversation()
   window.removeEventListener('pulse:local-messages-changed', onLocalMessageChange)
   window.removeEventListener('pulse:offline-sync', onOfflineSync)
   window.removeEventListener('pulse:chat-cache-cleared', onChatCacheCleared)
@@ -8207,6 +8215,7 @@ function onDeleteModeSelect(action: { name?: string }) {
        resize this page on edge-to-edge devices. The computed height is
        already de-duplicated against adjustResize/visualViewport. -->
   <div
+    ref="chatPageRoot"
     class="chat-page"
     :class="{ 'multi-mode': multiMode, 'keyboard-open': keyboardOpen }"
     :style="
@@ -12457,8 +12466,12 @@ function onDeleteModeSelect(action: { name?: string }) {
 .composer-handoff-space { flex-shrink: 0; overflow: hidden; pointer-events: none; }
 /* The IME and an outgoing panel must never reserve space simultaneously. */
 .chat-page.keyboard-open .composer-dock { display: none; }
-.composer-dock-enter-active, .composer-dock-leave-active { transition: height 200ms cubic-bezier(.2,.7,.2,1), opacity 160ms ease; }
+.composer-dock-enter-active { transition: height 280ms var(--pulse-motion-easing), opacity 200ms ease; }
+.composer-dock-leave-active { transition: height 220ms var(--pulse-motion-easing), opacity 160ms ease; }
 .composer-dock-enter-from, .composer-dock-leave-to { height: 0; opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .composer-dock-enter-active, .composer-dock-leave-active { transition-duration: 1ms; }
+}
 .emoji-pages { display: flex; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x; }
 .emoji-pages::-webkit-scrollbar { display: none; }
 .emoji-page { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); grid-template-rows: repeat(4,minmax(0,1fr)); scroll-snap-align: start; scroll-snap-stop: always; }

@@ -55,6 +55,17 @@ function setup(ios = false, web = false) {
 }
 const conversation = id => ({ id, name: 'Friend', type: 'personal', avatar: '', preview: 'OLD SERVER PREVIEW', time: '15:48', unread: 500, online: false })
 const message = (id, overrides = {}) => ({ id, conversationId: 'c', fromUserId: 'friend', toUserId: 'a', content: id, msgType: 0, createdAt: '2026-11-21T13:00:00.000Z', ...overrides })
+test('unmounting an outgoing chat cannot clear the new reader, including the same conversation', async () => {
+  const s = setup()
+  const oldReader = s.api.beginReadingConversation('c')
+  const currentReader = s.api.beginReadingConversation('c')
+  oldReader()
+  await s.api.saveLocalMessage(message('read-by-new-chat'))
+  assert.equal(await s.api.localUnreadTotal(), 0)
+  currentReader()
+  await s.api.saveLocalMessage(message('after-leaving'))
+  assert.equal(await s.api.localUnreadTotal(), 1)
+})
 test('unpin goes below remaining pins, survives reopening and yields to a new message', async () => {
   const s = setup(), ctx = await s.api.localContext()
   const at = (n) => new Date(1700000000000 + n).toISOString()

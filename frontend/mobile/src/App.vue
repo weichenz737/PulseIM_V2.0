@@ -7,7 +7,7 @@ import { clearCallNotification, onNativeCallAlertEnded } from '@/native/callNoti
 import { showToast } from 'vant'
 import { localUnreadTotal } from '@/localMessages/repository'
 import { startLocalMessageSync } from '@/localMessages/sync'
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { useConversationInboxStore } from '@/stores/conversationInbox'
 import { useFriendRequestStore } from '@/stores/friendRequest'
@@ -40,6 +40,7 @@ import {
 } from '@/utils/callRingtone'
 import { prefetchIceServers } from '@/api/call'
 import { routeTransitionDirection } from '@/router/transition'
+import { routeFrameFor, routeFrameName, enableRouteInput, blockRouteInput } from '@/router/frames'
 import { fetchLatestAppVersion, type AppVersionInfo } from '@/api/appVersion'
 import { getAppInfo, onAppStateChange } from '@/native/app'
 import {
@@ -135,13 +136,6 @@ function onAuthRevoked(event: Event) {
   const detail = (event as CustomEvent<{ reason?: string }>).detail
   handleForcedLogout(String(detail?.reason || 'auth_revoked'))
 }
-// A zero-duration CSS transition still spans multiple Vue render frames.
-// Android WebView may clear its compositor between those frames, exposing a
-// white surface. Disable Transition's CSS lifecycle entirely on native
-// Android so route replacement is committed atomically.
-const disableRouteTransitions = isNativeApp && /Android/i.test(navigator.userAgent)
-const nativeRouteAnimation = ref<'' | 'forward' | 'back'>('')
-let nativeRouteAnimationTimer: number | null = null
 // Keep frequently revisited, lightweight pages alive so returning restores the
 // rendered page and scroll/form state immediately. Resource-heavy realtime
 // pages (chat, camera, payment, live location) intentionally stay uncached.
@@ -157,7 +151,7 @@ const cachedRootPages = [
   'FriendPermissionView',
   'FavoritesView',
   'WalletView',
-]
+].map(routeFrameName)
 const routeLoading = ref(false)
 let routeLoadingTimer: number | null = null
 let loadingRoute: RouteLocationNormalized | null = null
@@ -199,7 +193,7 @@ function beginRouteLoading(to: RouteLocationNormalized) {
   routeLoadingTimer = window.setTimeout(() => {
     routeLoading.value = true
     routeLoadingTimer = null
-  }, disableRouteTransitions ? 180 : 90)
+  }, 180)
 }
 
 function finishRouteLoading(to?: RouteLocationNormalized) {
@@ -210,27 +204,6 @@ function finishRouteLoading(to?: RouteLocationNormalized) {
     routeLoadingTimer = null
   }
   routeLoading.value = false
-}
-
-function playNativeRouteAnimation() {
-  if (!disableRouteTransitions) return
-  nativeRouteAnimation.value = ''
-  if (nativeRouteAnimationTimer !== null) {
-    window.clearTimeout(nativeRouteAnimationTimer)
-    nativeRouteAnimationTimer = null
-  }
-  // The cached page is already rendered; avoid an extra full-page compositor
-  // animation on top of the system back transition.
-  if (routeTransitionDirection.value === 'back') return
-  void nextTick(() => {
-    window.requestAnimationFrame(() => {
-      nativeRouteAnimation.value = routeTransitionDirection.value
-      nativeRouteAnimationTimer = window.setTimeout(() => {
-        nativeRouteAnimation.value = ''
-        nativeRouteAnimationTimer = null
-      }, 160)
-    })
-  })
 }
 
 router.beforeEach(beginRouteLoading)
@@ -539,7 +512,6 @@ onUnmounted(() => {
   window.removeEventListener('pulse:call-recovery-ready', applyPendingCallAction)
   if (commonRouteWarmTimer !== null) window.clearTimeout(commonRouteWarmTimer)
   if (updateCheckTimer !== null) window.clearInterval(updateCheckTimer)
-  if (nativeRouteAnimationTimer !== null) window.clearTimeout(nativeRouteAnimationTimer)
   finishRouteLoading()
   document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('pulse:local-messages-changed', onLocalMessagesChanged)
@@ -572,22 +544,20 @@ router.afterEach((to) => {
   closeMediaVideoPreview()
   closeMediaActions()
   closeFilePreview()
-  playNativeRouteAnimation()
 })
 </script>
 
 <template>
-  <div
-    class="app-root"
-    :class="nativeRouteAnimation ? `native-route-${nativeRouteAnimation}` : ''"
-  >
+  <div class="app-root">
     <router-view v-slot="{ Component, route }">
       <transition
         :name="`page-${routeTransitionDirection}`"
-        :css="!disableRouteTransitions"
+        @before-enter="enableRouteInput"
+        @before-leave="blockRouteInput"
+        @leave-cancelled="enableRouteInput"
       >
         <keep-alive :include="cachedRootPages" :max="14">
-          <component :is="Component" :key="routeComponentKey(route)" class="route-page" />
+          <component v-if="Component" :is="routeFrameFor(Component)" :view="Component" :route="route" :key="routeComponentKey(route)" class="route-page" />
         </keep-alive>
       </transition>
     </router-view>
@@ -647,7 +617,7 @@ router.afterEach((to) => {
   height: 100dvh;
   max-height: 100dvh;
   overflow-x: hidden;
-  overflow-y: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   background: var(--pulse-page-bg, var(--pulse-bg));
@@ -658,24 +628,15 @@ router.afterEach((to) => {
 }
 
 .route-page {
+  position: relative;
   width: 100%;
-  min-height: 100%;
+  height: 100dvh;
   min-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   background-color: var(--pulse-page-bg, var(--pulse-bg));
-}
-
-/* Keep Android navigation feedback, but avoid transform/3D route layers.
-   The stable shell background remains visible for the whole short fade. */
-.native-route-forward > .route-page,
-.native-route-forward > :deep(.route-page),
-.native-route-back > .route-page,
-.native-route-back > :deep(.route-page) {
-  animation: native-route-fade-in 160ms ease-out;
-}
-
-@keyframes native-route-fade-in {
-  from { opacity: 0.94; }
-  to { opacity: 1; }
 }
 
 .route-loading-indicator {
@@ -714,53 +675,40 @@ router.afterEach((to) => {
   position: absolute;
   inset: 0;
   width: 100%;
-  transition:
-    transform 220ms cubic-bezier(0.2, 0.72, 0.2, 1);
-  will-change: transform;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+  height: 100%;
+  overflow: hidden;
+  transition: transform var(--pulse-route-duration) var(--pulse-motion-easing);
 }
 
-/* Android WebView can briefly clear a hardware-composited 3D route layer to
-   white while swapping lazy-loaded pages. Keep navigation atomic there; the
-   native shell already provides immediate touch feedback. */
-:global(:root.capacitor-native[data-platform='android']) .page-forward-enter-active,
-:global(:root.capacitor-native[data-platform='android']) .page-forward-leave-active,
-:global(:root.capacitor-native[data-platform='android']) .page-back-enter-active,
-:global(:root.capacitor-native[data-platform='android']) .page-back-leave-active {
-  transition: none;
-  will-change: auto;
+.page-forward-enter-active,
+.page-back-leave-active {
+  z-index: 2;
+  box-shadow: -10px 0 30px color-mix(in srgb, var(--pulse-text) 12%, transparent);
 }
+.page-forward-leave-active,
+.page-back-enter-active { z-index: 1; }
+.page-forward-leave-active,
+.page-back-leave-active { pointer-events: none; }
 
-:global(:root.capacitor-native[data-platform='android']) .page-forward-enter-from,
-:global(:root.capacitor-native[data-platform='android']) .page-forward-leave-to,
-:global(:root.capacitor-native[data-platform='android']) .page-back-enter-from,
-:global(:root.capacitor-native[data-platform='android']) .page-back-leave-to {
-  transform: none;
-}
-
-.page-forward-enter-from {
-  transform: translate3d(18%, 0, 0);
-}
-
-.page-forward-leave-to {
-  transform: translate3d(-5%, 0, 0);
-}
-
-.page-back-enter-from {
-  transform: translate3d(-5%, 0, 0);
-}
-
-.page-back-leave-to {
-  transform: translate3d(100%, 0, 0);
-}
+/* Two opaque, overlapping 2D surfaces cover the viewport throughout. Avoid
+   forcing separate 3D compositor layers on older Android WebViews. */
+.page-forward-enter-from { transform: translateX(100%); }
+.page-forward-leave-to { transform: translateX(var(--pulse-route-parallax)); }
+.page-back-enter-from { transform: translateX(var(--pulse-route-parallax)); }
+.page-back-leave-to { transform: translateX(100%); }
+.page-forward-enter-to,
+.page-forward-leave-from,
+.page-back-enter-to,
+.page-back-leave-from { transform: translateX(0); }
 
 @media (prefers-reduced-motion: reduce) {
   .page-forward-enter-active,
   .page-forward-leave-active,
   .page-back-enter-active,
-  .page-back-leave-active {
-    transition-duration: 1ms;
-  }
+  .page-back-leave-active { transition-duration: 1ms; box-shadow: none; }
+  .page-forward-enter-from,
+  .page-forward-leave-to,
+  .page-back-enter-from,
+  .page-back-leave-to { transform: none; }
 }
 </style>

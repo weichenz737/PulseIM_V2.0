@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed, onMounted, onActivated, onDeactivated } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useFriendRequestStore } from '@/stores/friendRequest'
@@ -7,6 +7,7 @@ import { useConversationInboxStore } from '@/stores/conversationInbox'
 import { useDiscoverStore } from '@/stores/discover'
 import { useUserStore } from '@/stores/user'
 import { updateSavedAccountBadgeCount } from '@/stores/accounts'
+import { routeFrameFor, enableRouteInput, blockRouteInput } from '@/router/frames'
 
 defineOptions({ name: 'MainLayout' })
 
@@ -19,16 +20,6 @@ const userStore = useUserStore()
 const { pendingCount } = storeToRefs(friendRequest)
 const { unreadTotal } = storeToRefs(inbox)
 const { interactionUnread } = storeToRefs(discover)
-const tabbarActive = ref(true)
-
-// MainLayout is cached by App.vue. A teleported node is outside that cached
-// subtree visually, so explicitly hide it whenever the layout is deactivated.
-onActivated(() => {
-  tabbarActive.value = true
-})
-onDeactivated(() => {
-  tabbarActive.value = false
-})
 
 const tabs = [
   { path: '/app/messages', label: '消息', key: 'chat' },
@@ -98,16 +89,16 @@ onMounted(() => {
   <div class="main-layout">
     <div class="page-slot">
       <router-view v-slot="{ Component, route: r }">
-        <keep-alive>
-          <component :is="Component" v-if="r.meta.keepAlive" :key="`${String(r.name)}:${userStore.userId}`" />
-        </keep-alive>
-        <component :is="Component" v-if="!r.meta.keepAlive" :key="r.fullPath" />
+        <transition name="tab-page" @before-enter="enableRouteInput" @before-leave="blockRouteInput" @leave-cancelled="enableRouteInput">
+          <keep-alive>
+            <component v-if="Component" :is="routeFrameFor(Component)" :view="Component" :route="r" :key="`${String(r.name)}:${userStore.userId}`" class="tab-page" />
+          </keep-alive>
+        </transition>
       </router-view>
     </div>
 
     <div class="tabbar-space" aria-hidden="true" />
-    <Teleport to="body">
-      <nav v-if="tabbarActive" class="pulse-tabbar">
+      <nav class="pulse-tabbar">
         <div class="tabbar-row">
         <button
           v-for="(tab, index) in tabs"
@@ -188,7 +179,6 @@ onMounted(() => {
         </div>
         <div class="tabbar-safe" :style="{ height: safeBottom }" />
       </nav>
-    </Teleport>
   </div>
 </template>
 
@@ -204,16 +194,27 @@ onMounted(() => {
 }
 
 .page-slot {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
-  overflow-y: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   padding-bottom: 0;
 }
 
-.page-slot:has(> .messages-page) { overflow: hidden; }
+.tab-page { width: 100%; min-height: 100%; height: 100%; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; background: var(--pulse-page-bg, var(--pulse-bg)); }
+.tab-page-enter-active,
+.tab-page-leave-active { position: absolute; inset: 0; overflow: hidden; transition: opacity var(--pulse-tab-duration) ease-out; }
+.tab-page-enter-active { z-index: 1; }
+.tab-page-leave-active { z-index: 0; pointer-events: none; }
+.tab-page-enter-from,
+.tab-page-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .tab-page-enter-active,
+  .tab-page-leave-active { transition-duration: 1ms; }
+}
 .tabbar-space {
   flex: 0 0 calc(var(--pulse-tabbar-row-height) + min(24px, var(--pulse-safe-bottom, 0px)) + 8px);
 }
@@ -223,11 +224,8 @@ onMounted(() => {
 }
 
 .pulse-tabbar {
-  /*
-   * Keep the tab bar outside the routed page's transform/transition layer.
-   * Android WebView can otherwise briefly resolve an absolute descendant
-   * against the entering page at y=0 while restoring a kept-alive layout.
-   */
+  /* The full-height route frame owns the bar, so it leaves with its page.
+     Tab-only fades are confined to page-slot and never move this bar. */
   position: fixed;
   right: max(14px, var(--pulse-safe-right, 0px));
   bottom: 6px;

@@ -11,6 +11,7 @@ export interface LocalContext { userId: string; server: string; db: MessageDatab
 export interface LocalChange { kind: string; conversationId: string; msgId?: string; message?: ChatMessage; historical?: boolean; burnReadAt?: string; burnExpiresAt?: string }
 const contexts = new Map<string, Promise<LocalContext>>()
 let readingConversation = ''
+let readingOwner: object | undefined
 export function currentLocalUser(): string {
   try { return String(JSON.parse(localStorage.getItem('pulse_user_profile') || 'null')?.userId || '') } catch { return '' }
 }
@@ -56,7 +57,16 @@ function localChanged(ctx: LocalContext, ids: string[], messageConversationIds?:
     detail: { userId: ctx.userId, conversationIds: ids, messageConversationIds },
   }))
 }
-export function setReadingConversation(cid: string) { readingConversation = cid }
+export function setReadingConversation(cid: string) { readingConversation = cid; readingOwner = undefined }
+/** Outgoing animated views can unmount after a new chat has started reading. */
+export function beginReadingConversation(cid: string): () => void {
+  const owner = {}
+  readingConversation = cid; readingOwner = owner
+  return () => {
+    if (readingOwner !== owner) return
+    readingConversation = ''; readingOwner = undefined
+  }
+}
 
 function conversationMetadata(item: ConversationItem, previous: ConversationItem | undefined, visible: boolean) {
   const unpinnedAt = item.pinned ? 0 : previous?.pinned ? Date.now() : previous?.unpinnedAt || 0

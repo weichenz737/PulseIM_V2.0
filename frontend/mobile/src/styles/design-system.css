@@ -34,6 +34,10 @@
   --pulse-sheet-header-height: 56px;
   --pulse-motion-fast: 160ms;
   --pulse-motion-normal: 220ms;
+  --pulse-motion-easing: cubic-bezier(.22, .72, .15, 1);
+  --pulse-route-duration: 320ms;
+  --pulse-route-parallax: -27%;
+  --pulse-tab-duration: 140ms;
   --pulse-button-background: #4b8eff;
   --pulse-button-text: #ffffff;
   --pulse-overlay-background: rgba(0, 0, 0, .46);

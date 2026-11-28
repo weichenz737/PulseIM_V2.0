@@ -10,7 +10,11 @@ const overlayProps = useOverlayTap(useAttrs())
 
 <template>
   <!-- Keep business height, close guards, events and safe-area ownership intact. -->
-  <Popup v-model:show="show" position="bottom" round teleport="body" :duration="0.22" v-bind="$attrs" :overlay-props="overlayProps" class="pulse-bottom-sheet">
+  <Popup v-model:show="show" position="bottom" round teleport="body" :duration="show ? 0.28 : 0.22" v-bind="$attrs" :overlay-props="overlayProps" class="pulse-bottom-sheet">
     <slot />
   </Popup>
 </template>
+
+<style>
+.pulse-bottom-sheet { --van-ease-out: var(--pulse-motion-easing); --van-ease-in: var(--pulse-motion-easing); }
+</style>

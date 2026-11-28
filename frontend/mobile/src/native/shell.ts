@@ -5,6 +5,7 @@ import { closeMediaVideoPreview, mediaVideoPreviewState } from '@/composables/us
 import { closeFilePreview, filePreviewState } from '@/composables/useFilePreview'
 import { closeImagePreview as closeSharedImagePreview } from '@/utils/imagePreview'
 import { smartBack } from '@/utils/navBack'
+import { activeRouteRoot } from '@/utils/activeRoute'
 import { exitApp, setBackButtonHandlerEnabled } from './app'
 import {
   onKeyboardDidHide,
@@ -123,11 +124,12 @@ function syncOrientation(type: string) {
 async function syncStatusBarTheme() {
   if (!isNativeApp) return
   const lightTheme = document.documentElement.dataset.theme === 'light'
-  const locationOverlay = Boolean(document.querySelector('.location-page'))
+  const page = activeRouteRoot()
+  const locationOverlay = Boolean(page.querySelector('.location-page'))
   // 直接读取当前页面顶部导航栏的背景色，让系统状态栏与其保持同色，
   // 渐变背景取顶部第一个色标；半透明背景回退到页面底色。
   // 地图选择页是全屏覆盖层，状态栏必须透明，才能让地图继续绘制到系统图标下方。
-  const pageTopColor = resolvePageTopColor(lightTheme)
+  const pageTopColor = resolvePageTopColor(lightTheme, page)
   const color = locationOverlay ? '#00000000' : pageTopColor
   // Android 15/16 ignores opaque status-bar colors and shows whatever is
   // behind the transparent bar. Keep that fallback themed as well, otherwise
@@ -164,7 +166,7 @@ function rgbToHex(parts: number[]): string {
     .join('')
 }
 
-function resolvePageTopColor(lightTheme: boolean): string {
+function resolvePageTopColor(lightTheme: boolean, page: HTMLElement | Document): string {
   const candidates = [
     '.login-page',
     '.search-bar-wrap',
@@ -183,7 +185,7 @@ function resolvePageTopColor(lightTheme: boolean): string {
     '.messages-page',
   ]
   for (const selector of candidates) {
-    const header = document.querySelector<HTMLElement>(selector)
+    const header = page.querySelector<HTMLElement>(selector)
     if (!header) continue
     const style = window.getComputedStyle(header)
     const solid = parseSolidColor(style.backgroundColor)
@@ -192,7 +194,7 @@ function resolvePageTopColor(lightTheme: boolean): string {
     if (gradientTop) return gradientTop
   }
   // 头部为半透明/无背景时，回退到路由页面根背景
-  const pageRoot = document.querySelector<HTMLElement>('.route-page')
+  const pageRoot = page.nodeType === 1 ? page as HTMLElement : null
   if (pageRoot) {
     const style = window.getComputedStyle(pageRoot)
     const solid = parseSolidColor(style.backgroundColor)
