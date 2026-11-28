@@ -35,3 +35,13 @@ Android 沿用现有线上包的签名，证书 SHA256 为 `9e4ef814f09a364983e2
 [APK 下载](https://117.72.220.127/pulseim/downloads/PulseIM-3.0.1-30013.apk)；[iOS Safari 安装页](https://117.72.220.127/pulseim/ios-test/v3-30013-fc4a8b588bf44d1b/)。iOS 安装范围仍为描述文件登记的两台设备。
 
 服务器端 APK／IPA 全文件 SHA256 与本地产物一致；安装页与 OTA 清单 GET、两个安装包的 HEAD 长度及 Range 下载均验证通过。本轮仅发布新的静态安装产物；线上 API／IM／H5 服务、数据库与后台强制更新配置未变更。
+
+## 三台设备描述文件重新导出（2026-11-29）
+
+按用户提供的 `Pulse-AdHoc-Test_new_1.mobileprovision` 重新签名导出最新 3.0.1 / 30013 归档。新文件与本机 Apple Distribution 私钥匹配，保留原两台设备并新增一台，共三台；Bundle ID、版本、线上服务地址和应用代码保持同一发布基线。
+
+- 新 IPA：15,949,699 字节；SHA256 `e477f9f7f17f0365c63470599eab3f2fa71844e240b9abdee4fa00e9a0653639`。
+- Xcode export 成功，导出包重新解包后严格签名校验通过。包内已嵌入新描述文件，三台设备、arm64、production APNs、不可调试权限均已核对；189 个 Web 资源与最新归档一致。
+- [新版 Safari 安装页](https://117.72.220.127/pulseim/ios-test/v3-30013-3194a94137dc728a/)；[新版 IPA](https://117.72.220.127/pulseim/ios-test/v3-30013-3194a94137dc728a/PulseIM-3.0.1-30013-AdHoc.ipa)。原两台设备版的交付记录保留。
+- 最新 Android 仍为本页的 [3.0.1 / 30013 APK](https://117.72.220.127/pulseim/downloads/PulseIM-3.0.1-30013.apk)，签名及 SHA256 复核通过。
+- 新 IPA 与服务器文件 SHA256 一致，安装页及 OTA 清单 GET、IPA／APK HEAD 大小和 Range 下载均通过 HTTPS 校验。未在实体 iPhone 安装复测。
