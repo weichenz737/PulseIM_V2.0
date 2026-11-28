@@ -1,0 +1,4 @@
+﻿platform,device,startRows,finalRows,received,baselineScrollRafHz,loadedScrollRafHz,baselineScrollGapP95Ms,loadedScrollGapP95Ms,baselineOver50Pct,loadedOver50Pct,loadedScrollMaxGapMs,loadedEnterFirstMeanMs,loadedEnterDoneMeanMs,loadedBackFirstMeanMs,loadedBackDoneMeanMs,serverToSavedMeanMs,serverToSavedP95Ms,savedToVisibleMeanMs,serverToVisibleMeanMs,serverToVisibleP95Ms,visibleSamples,maxVirtualRows
+xiaomi,小米 13 真机,100,220,120,120.77,120.32,8.4,8.4,0.0,0.0,24.7,50.35,363.33,18.9,354.55,74.62,148,94.01,168.65,236,60,20
+vivo,vivo X21UD 真机,100,220,120,57.39,50.84,17,33.5,0.232,4.268,133.5,260.81,566.87,140.06,516.66,207.97,340,196.89,412,501,60,18
+ios-sim,iPhone 13 模拟器,100,220,120,60.0,60.0,17,17,0.0,0.0,24,74.18,390.91,22.36,386.82,50.87,131.5,93.82,132.32,187.5,60,19
