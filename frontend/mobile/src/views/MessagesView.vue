@@ -993,7 +993,7 @@ function goSearch() {
     </button>
 
     <div ref="scrollBodyRef" class="scroll-body">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="page-pull"
         pulling-text="下拉刷新"
@@ -1099,7 +1099,7 @@ function goSearch() {
           <!-- 占满剩余高度，保证空白处也落在刷新触控区内 -->
           <div class="pull-filler" aria-hidden="true" />
         </div>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </div>
 
     <!-- 编辑模式底部操作栏 -->

@@ -538,7 +538,7 @@ onMounted(() => {
       <span class="header-spacer" />
     </header>
 
-    <van-pull-refresh
+    <AppPullRefresh
       v-model="refreshing"
       class="manage-pull"
       :disabled="activeTab === 'settings' || saving"
@@ -679,7 +679,7 @@ onMounted(() => {
         <section v-if="isOwner" class="danger-zone"><h3>圈主操作</h3><button type="button" @click="transferOwner"><AppIcon class="material-symbols-outlined" name="swap_horiz" /><span><strong>转让圈主</strong><small>将圈主身份转给一名当前成员</small></span><i class="material-symbols-outlined">chevron_right</i></button><button type="button" class="dissolve-button" @click="dissolve"><AppIcon class="material-symbols-outlined" name="delete_forever" /><span><strong>解散圈子</strong><small>所有成员退出，操作不可撤销</small></span><i class="material-symbols-outlined">chevron_right</i></button></section>
       </main>
       </template>
-    </van-pull-refresh>
+    </AppPullRefresh>
 
     <van-action-sheet v-model:show="actionSheetVisible" :actions="actionSheetActions" cancel-text="取消" close-on-click-action @select="onActionSheetSelect" @cancel="onActionSheetCancel" />
     <van-calendar v-model:show="datePickerVisible" teleport="body" :default-date="datePickerDefaultDate" :min-date="datePickerMinDate" :max-date="datePickerMaxDate" :title="datePickerField === 'start' ? '选择开始时间' : '选择结束时间'" color="var(--pulse-primary)" :show-confirm="false" @confirm="onDateConfirm" />

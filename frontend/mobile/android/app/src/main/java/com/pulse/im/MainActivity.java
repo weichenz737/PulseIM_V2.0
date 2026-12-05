@@ -9,6 +9,7 @@ import android.os.SystemClock;
 import android.util.Log;
 import androidx.activity.OnBackPressedCallback;
 import android.view.ViewTreeObserver;
+import android.view.inputmethod.InputMethodManager;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import android.os.Bundle;
@@ -22,6 +23,9 @@ public class MainActivity extends BridgeActivity {
     private static final String DEFAULT_BACKGROUND_COLOR = "#edf5ff";
     private boolean credentialAutofill;
     private ViewTreeObserver.OnGlobalLayoutListener keyboardViewportListener;
+    private final int[] lastKeyboardViewport = { -1, -1 };
+    private boolean keyboardWindowActive;
+    private int keyboardRecoveryGeneration;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -110,6 +114,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override public void onResume() {
         super.onResume();
+        keyboardWindowActive = true;
+        recoverKeyboardViewport();
         PulseKeepAliveService.activityResumed = true;
         PulseKeepAliveService.configure(this, true);
     }
@@ -120,16 +126,48 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override public void onPause() {
+        keyboardWindowActive = false;
+        keyboardRecoveryGeneration++;
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        if (webView != null) {
+            // Do not leave a detached IME/input connection to be restored as
+            // an empty window when the launcher brings this Activity back.
+            InputMethodManager keyboard = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(webView.getWindowToken(), 0);
+            webView.clearFocus();
+        }
         PulseKeepAliveService.activityResumed = false;
         BackgroundMessagePoller.wakeForMessages();
         BackgroundMessagePoller.wakeForCalls();
         super.onPause();
     }
 
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && keyboardWindowActive) recoverKeyboardViewport();
+    }
+
+    private void recoverKeyboardViewport() {
+        WebView webView = getBridge() == null ? null : getBridge().getWebView();
+        if (webView == null) return;
+        final int generation = ++keyboardRecoveryGeneration;
+        // Insets and the visible frame can settle after onResume on vivo and
+        // Xiaomi. Force publication even when the last cached frame matches.
+        for (int delay : new int[] { 0, 120, 360, 700 }) {
+            webView.postDelayed(() -> {
+                if (!keyboardWindowActive || generation != keyboardRecoveryGeneration) return;
+                lastKeyboardViewport[0] = -1;
+                lastKeyboardViewport[1] = -1;
+                ViewCompat.requestApplyInsets(webView);
+                webView.requestLayout();
+                if (keyboardViewportListener != null) keyboardViewportListener.onGlobalLayout();
+            }, delay);
+        }
+    }
+
     // IME toolbars can change the occluded area without another keyboard
     // animation callback. Measure the real visible frame on every layout.
     private void observeKeyboardViewport(WebView webView) {
-        final int[] previous = { -1, -1 };
         keyboardViewportListener = () -> {
             Rect frame = new Rect();
             webView.getWindowVisibleDisplayFrame(frame);
@@ -137,11 +175,12 @@ public class MainActivity extends BridgeActivity {
             webView.getLocationOnScreen(location);
             int height = Math.max(0, Math.min(webView.getHeight(), frame.bottom - location[1]));
             WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(webView);
-            boolean open = insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+            boolean open = keyboardWindowActive && hasWindowFocus()
+                && insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
             int visible = open ? height : 0;
-            if (visible == previous[0] && webView.getHeight() == previous[1]) return;
-            previous[0] = visible;
-            previous[1] = webView.getHeight();
+            if (visible == lastKeyboardViewport[0] && webView.getHeight() == lastKeyboardViewport[1]) return;
+            lastKeyboardViewport[0] = visible;
+            lastKeyboardViewport[1] = webView.getHeight();
             webView.evaluateJavascript("(()=>{const r=document.documentElement;const h=" + visible
                 + "/window.devicePixelRatio;if(h>0)r.style.setProperty('--pulse-native-visible-height',h+'px');"
                 + "else r.style.removeProperty('--pulse-native-visible-height');"
@@ -152,6 +191,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        keyboardWindowActive = false;
+        keyboardRecoveryGeneration++;
         if (keyboardViewportListener != null && getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().getViewTreeObserver().removeOnGlobalLayoutListener(keyboardViewportListener);
         }

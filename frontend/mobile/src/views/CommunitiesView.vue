@@ -144,7 +144,7 @@ function reviewStatusTitle(status: string): string {
         <button type="button" class="icon-btn" aria-label="创建圈子" @click="router.push('/communities/create')"><AppIcon name="add"  /></button>
       </div>
     </header>
-    <van-pull-refresh v-model="refreshing" class="community-pull" success-text="刷新成功" @refresh="onPullRefresh">
+    <AppPullRefresh v-model="refreshing" class="community-pull" success-text="刷新成功" @refresh="onPullRefresh">
       <nav class="community-tabs">
         <button :class="{ on: activeTab === 'discover' }" @click="selectTab('discover')">发现圈子</button>
         <button :class="{ on: activeTab === 'joined' }" @click="selectTab('joined')">我加入的</button>
@@ -165,7 +165,7 @@ function reviewStatusTitle(status: string): string {
         </button>
         <div v-if="loading || !items.length" class="empty">{{ loading ? '加载中…' : emptyText() }}</div>
       </main>
-    </van-pull-refresh>
+    </AppPullRefresh>
     <AppBottomSheet :show="!!reviewCommunity" position="bottom" round closeable @update:show="reviewCommunity = undefined">
       <section v-if="reviewCommunity" class="review-popup">
         <AppIcon :name="reviewCommunity.status === 'PENDING' ? 'hourglass_top' : reviewCommunity.status === 'REJECTED' ? 'error' : 'lock'" class="review-icon" />

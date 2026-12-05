@@ -67,7 +67,7 @@ function openGroup(item: CommonGroupItem) {
 
     <p class="page-sub">与 {{ peerName }} 共同加入的群</p>
 
-    <van-pull-refresh
+    <AppPullRefresh
       v-model="refreshing"
       class="list-pull"
       pulling-text="下拉刷新"
@@ -98,7 +98,7 @@ function openGroup(item: CommonGroupItem) {
           <AppIcon name="chevron_right" class="chevron" />
         </li>
       </ul>
-    </van-pull-refresh>
+    </AppPullRefresh>
   </div>
 </template>
 

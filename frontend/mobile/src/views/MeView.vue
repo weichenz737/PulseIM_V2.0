@@ -326,7 +326,7 @@ async function handleLogout() {
     </header>
 
     <main class="main-content">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="list-pull"
         pulling-text="下拉刷新"
@@ -427,7 +427,7 @@ async function handleLogout() {
       </section>
 
       <p class="brand-footer">Pulse Communications</p>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </main>
 
     <QrPreviewModal

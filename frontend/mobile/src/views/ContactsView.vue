@@ -162,7 +162,7 @@ function scrollToLetter(letter: string) {
       </button>
     </div>
 
-    <van-pull-refresh
+    <AppPullRefresh
       v-model="refreshing"
       class="contacts-pull list-pull"
       pulling-text="下拉刷新"
@@ -225,7 +225,7 @@ function scrollToLetter(letter: string) {
         </VirtualRows>
       </div>
     </div>
-    </van-pull-refresh>
+    </AppPullRefresh>
 
     <aside v-if="indexLetters.length" class="index-bar">
       <button

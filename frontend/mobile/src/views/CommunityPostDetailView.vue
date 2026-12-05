@@ -416,7 +416,7 @@ onBeforeUnmount(() => {
       <span v-else class="header-spacer" />
     </header>
 
-    <van-pull-refresh v-model="refreshing" class="post-pull" success-text="刷新成功" @refresh="onPullRefresh">
+    <AppPullRefresh v-model="refreshing" class="post-pull" success-text="刷新成功" @refresh="onPullRefresh">
       <main>
         <div v-if="loading" class="page-state">
           <van-loading vertical>正在加载动态…</van-loading>
@@ -530,7 +530,7 @@ onBeforeUnmount(() => {
         </button>
         </article>
       </main>
-    </van-pull-refresh>
+    </AppPullRefresh>
 
     <CommunityReportDialog
       v-model:show="reportVisible"

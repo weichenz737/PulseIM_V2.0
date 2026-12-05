@@ -563,7 +563,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <van-pull-refresh v-model="refreshing" class="detail-pull" success-text="刷新成功" @refresh="onPullRefresh">
+    <AppPullRefresh v-model="refreshing" class="detail-pull" success-text="刷新成功" @refresh="onPullRefresh">
       <div v-if="loading" class="page-state">
         <van-loading vertical>正在加载圈子…</van-loading>
       </div>
@@ -767,7 +767,7 @@ onBeforeUnmount(() => {
         <p>圈子不存在或已停止开放</p>
         <button type="button" @click="goBack">返回圈子广场</button>
       </div>
-    </van-pull-refresh>
+    </AppPullRefresh>
 
     <CommunityReportDialog
       v-model:show="reportVisible"

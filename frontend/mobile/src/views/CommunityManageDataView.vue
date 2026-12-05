@@ -54,7 +54,7 @@ function openRow(row: CommunityDashboardDetail) {
 <template>
   <div class="data-page">
     <header class="pulse-page-nav page-header"><button type="button" class="icon-btn" aria-label="返回" @click="goBack"><IconBack /></button><h1>{{ title }}</h1><span class="header-spacer" /></header>
-    <van-pull-refresh v-model="refreshing" class="data-pull" success-text="刷新成功" @refresh="onPullRefresh">
+    <AppPullRefresh v-model="refreshing" class="data-pull" success-text="刷新成功" @refresh="onPullRefresh">
       <div v-if="loading" class="state">加载中…</div>
       <main v-else class="data-list">
         <article v-for="row in rows" :key="`${row.item_type}-${row.id}`" class="data-card" :class="{ clickable: row.item_type === 'POST' }" @click="openRow(row)">
@@ -71,7 +71,7 @@ function openRow(row: CommunityDashboardDetail) {
         </article>
         <div v-if="!rows.length" class="state">暂无相关记录</div>
       </main>
-    </van-pull-refresh>
+    </AppPullRefresh>
   </div>
 </template>
 

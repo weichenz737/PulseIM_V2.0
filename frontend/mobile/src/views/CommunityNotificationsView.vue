@@ -283,7 +283,7 @@ function goBack(): void {
         </button>
       </nav>
 
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="notifications-refresh"
         pulling-text="下拉刷新"
@@ -368,7 +368,7 @@ function goBack(): void {
             </template>
           </van-swipe-cell>
         </section>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </main>
   </div>
 </template>

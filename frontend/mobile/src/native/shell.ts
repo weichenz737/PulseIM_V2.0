@@ -6,13 +6,15 @@ import { closeFilePreview, filePreviewState } from '@/composables/useFilePreview
 import { closeImagePreview as closeSharedImagePreview } from '@/utils/imagePreview'
 import { smartBack } from '@/utils/navBack'
 import { activeRouteRoot } from '@/utils/activeRoute'
-import { exitApp, setBackButtonHandlerEnabled } from './app'
+import { exitApp, onAppStateChange, setBackButtonHandlerEnabled } from './app'
 import {
+  hideKeyboard,
   onKeyboardDidHide,
   onKeyboardDidShow,
   onKeyboardWillHide,
   onKeyboardWillShow,
 } from './keyboard'
+import { clearKeyboardViewport } from '@/utils/keyboardViewport'
 import { isAndroid, isIOS, isNativeApp } from './platform'
 import { getOrientation, onOrientationChange, unlockOrientation } from './orientation'
 import {
@@ -32,6 +34,7 @@ let removeAndroidBack: (() => void) | null = null
 let lastStatusBarKey = ''
 let desiredStatusBarKey = ''
 let statusBarUpdate = Promise.resolve()
+let keyboardAppActive = true
 
 function isVisibleModalLayer(element: HTMLElement): boolean {
   const style = window.getComputedStyle(element)
@@ -244,12 +247,25 @@ async function bindStatusBar() {
 
 async function bindKeyboard() {
   handles.push(
+    await onAppStateChange(({ isActive }) => {
+      keyboardAppActive = isActive
+      // Backgrounding can detach the IME without its hide callback. End the
+      // input session on both sides of the lifecycle boundary, without
+      // changing the draft, so every route can reclaim the full viewport.
+      const input = document.activeElement as HTMLElement | null
+      if (input && (input.tagName === 'INPUT' || input.tagName === 'TEXTAREA' || input.isContentEditable)) input.blur()
+      clearKeyboardViewport(document.documentElement)
+      emit('pulse:native-keyboard-settled', { visible: false, keyboardHeight: 0 })
+      if (!isActive) void hideKeyboard().catch(() => {})
+    }),
     await onKeyboardWillShow(({ keyboardHeight }) => {
+      if (!keyboardAppActive || document.hidden) return
       document.documentElement.classList.add('native-keyboard-open')
       document.documentElement.style.setProperty('--pulse-keyboard-height', `${keyboardHeight}px`)
       emit('pulse:native-keyboard', { visible: true, keyboardHeight })
     }),
     await onKeyboardDidShow(({ keyboardHeight }) => {
+      if (!keyboardAppActive || document.hidden) return
       document.documentElement.classList.add('native-keyboard-open')
       document.documentElement.style.setProperty('--pulse-keyboard-height', `${keyboardHeight}px`)
       emit('pulse:native-keyboard-settled', { visible: true, keyboardHeight })

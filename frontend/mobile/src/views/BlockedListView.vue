@@ -89,7 +89,7 @@ async function onUnblock(item: ContactItem) {
 
     <p class="page-tip">拉黑后双方无法互看朋友圈；会话从你的消息列表隐藏，聊天记录不会清空。备注与朋友圈权限仍可设置，取消拉黑后记录仍在。</p>
 
-    <van-pull-refresh
+    <AppPullRefresh
       v-model="refreshing"
       class="list-pull"
       pulling-text="下拉刷新"
@@ -119,7 +119,7 @@ async function onUnblock(item: ContactItem) {
         <button type="button" class="unblock-btn" @click="onUnblock(item)">移出</button>
       </li>
     </ul>
-    </van-pull-refresh>
+    </AppPullRefresh>
   </div>
 </template>
 

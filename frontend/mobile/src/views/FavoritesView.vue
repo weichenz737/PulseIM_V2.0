@@ -401,7 +401,7 @@ async function removeSelected() {
     </header>
 
     <div ref="scrollBodyRef" class="scroll-body">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="list-pull"
         pulling-text="下拉刷新"
@@ -487,7 +487,7 @@ async function removeSelected() {
           </van-swipe-cell>
           <div class="pull-filler" aria-hidden="true" />
         </div>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </div>
     <div v-if="managing" class="manage-toolbar">
       <span class="manage-count">已选 {{ selectedCount }} 项</span>

@@ -687,7 +687,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
       </div>
     </header>
 
-    <van-pull-refresh
+    <AppPullRefresh
       v-model="refreshing"
       :disabled="!atTop || loading || loadingMore"
       class="list-pull"
@@ -849,7 +849,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
       </button>
       <span v-else>没有更多动态了</span>
     </div>
-    </van-pull-refresh>
+    </AppPullRefresh>
 
     <van-action-sheet
       v-model:show="sheetVisible"
