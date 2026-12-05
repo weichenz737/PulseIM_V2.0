@@ -71,11 +71,11 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: process.env.PULSE_LOCAL_API_TARGET || 'http://127.0.0.1:28080',
         changeOrigin: true,
       },
       '/ws': {
-        target: 'ws://localhost:9001',
+        target: process.env.PULSE_LOCAL_IM_TARGET || 'ws://127.0.0.1:29001',
         ws: true,
       },
     },

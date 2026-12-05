@@ -29,12 +29,12 @@ function load({ native = true, env = {}, origin = 'https://localhost', blockedSt
 
 test('packaged native apps use online HTTP, files and WebSocket even with old saved settings', async () => {
   const api = load()
-  assert.equal(api.SERVER_ORIGIN, 'https://117.72.220.127')
-  assert.equal(api.API_BASE_URL, 'https://117.72.220.127/api')
-  assert.equal(api.absoluteApiUrl('/api/v1/files/1'), 'https://117.72.220.127/api/v1/files/1')
-  assert.equal(api.websocketUrl(), 'wss://117.72.220.127/ws')
-  assert.equal(await api.initializeServerOrigin(), 'https://117.72.220.127')
-  assert.equal(await api.initializeServerOrigin(true), 'https://117.72.220.127')
+  assert.equal(api.SERVER_ORIGIN, 'http://127.0.0.1:28082')
+  assert.equal(api.API_BASE_URL, 'http://127.0.0.1:28082/api')
+  assert.equal(api.absoluteApiUrl('/api/v1/files/1'), 'http://127.0.0.1:28082/api/v1/files/1')
+  assert.equal(api.websocketUrl(), 'ws://127.0.0.1:28082/ws')
+  assert.equal(await api.initializeServerOrigin(), 'http://127.0.0.1:28082')
+  assert.equal(await api.initializeServerOrigin(true), 'http://127.0.0.1:28082')
   assert.equal(api.stored.has('pulse_custom_server_origin'), false)
   assert.equal(api.stored.has('pulse_server_origin'), false)
   assert.equal(api.stored.get('pulse_remember_login'), 'preserve-login-data')
@@ -43,14 +43,14 @@ test('packaged native apps use online HTTP, files and WebSocket even with old sa
 
 test('packaged native apps ignore development build overrides and a nonlocal page origin', () => {
   const api = load({ origin: 'http://192.168.1.97:5173', env: { VITE_SERVER_ORIGIN: 'http://127.0.0.1:5173', VITE_DEPLOY_PREFIX: '/test' } })
-  assert.equal(api.SERVER_ORIGIN, 'https://117.72.220.127')
-  assert.equal(api.websocketUrl(), 'wss://117.72.220.127/ws')
+  assert.equal(api.SERVER_ORIGIN, 'http://127.0.0.1:28082')
+  assert.equal(api.websocketUrl(), 'ws://127.0.0.1:28082/ws')
 })
 
 test('unavailable local storage cannot prevent native startup or override the online server', async () => {
   const api = load({ blockedStorage: true })
-  assert.equal(await api.initializeServerOrigin(), 'https://117.72.220.127')
-  assert.equal(api.API_BASE_URL, 'https://117.72.220.127/api')
+  assert.equal(await api.initializeServerOrigin(), 'http://127.0.0.1:28082')
+  assert.equal(api.API_BASE_URL, 'http://127.0.0.1:28082/api')
 })
 
 test('explicit live development sessions can still follow their development server', () => {

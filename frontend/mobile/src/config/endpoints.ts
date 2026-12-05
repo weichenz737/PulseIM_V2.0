@@ -4,7 +4,8 @@ function normalizeOrigin(value: string): string {
   return value.trim().replace(/\/+$/, '')
 }
 
-const ONLINE_ORIGIN = 'https://117.72.220.127'
+// EchoIM fork: packaged builds stay on the independent environment by default.
+const ONLINE_ORIGIN = normalizeOrigin(import.meta.env.VITE_ECHOIM_SERVER_ORIGIN || 'http://127.0.0.1:28082')
 // Only a live development session may follow a local server. Packaged native
 // builds always use the online API, regardless of old settings or build overrides.
 const liveReloadOrigin = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)
