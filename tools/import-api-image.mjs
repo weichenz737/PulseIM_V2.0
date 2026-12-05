@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises'
 
 const [archive, configPath] = process.argv.slice(2)
 const config = JSON.parse(readFileSync(configPath, 'utf8'))
-const args = ['import']
+const args = ['import', '--platform', 'linux/amd64']
 const change = value => args.push('--change', value)
 for (const value of config.Env || []) change('ENV ' + value)
 if (config.Entrypoint) change('ENTRYPOINT ' + JSON.stringify(config.Entrypoint))
