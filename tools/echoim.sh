@@ -123,7 +123,9 @@ case "${1:-help}" in
     tools
     dependencies
     cd "$root/frontend/$frontend"
-    exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$port" --strictPort
+    vite="$root/frontend/$frontend/node_modules/vite/bin/vite.js"
+    if [ "$frontend" = desktop ]; then vite="$root/frontend/mobile/node_modules/vite/bin/vite.js"; fi
+    exec node "$vite" --host 127.0.0.1 --port "$port" --strictPort
     ;;
   *)
     echo 'bash tools/echoim.sh {setup|prepare|start|stop|status|logs [service]|build-backend|restart-backend|dev-mobile|dev-admin|dev-desktop}'
