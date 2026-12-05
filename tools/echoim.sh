@@ -44,11 +44,12 @@ dependencies() {
 load_images() {
   require_docker
   tools
-  if [ ! -f "$root/.local/data/.images-loaded" ]; then
-    node "$root/tools/zstd-stream.mjs" "$snapshot/docker-base-images.tar.zst" | docker load
-    node "$root/tools/import-api-image.mjs" "$snapshot/api-rootfs.tar.zst" "$snapshot/api-image-config.json"
-    touch "$root/.local/data/.images-loaded"
-  fi
+  local images=() image
+  while IFS= read -r image; do images+=("$image"); done < <("${compose[@]}" config --images)
+  if [ -f "$root/.local/data/.images-loaded" ] && docker image inspect "${images[@]}" >/dev/null 2>&1; then return; fi
+  node "$root/tools/zstd-stream.mjs" "$snapshot/docker-base-images.tar.zst" | docker load
+  node "$root/tools/import-api-image.mjs" "$snapshot/api-rootfs.tar.zst" "$snapshot/api-image-config.json"
+  touch "$root/.local/data/.images-loaded"
 }
 
 media() {
@@ -72,10 +73,10 @@ restore_database() {
     sleep 1
   done
   "$ready"
-  if [ -f "$root/.local/data/.postgres-restored" ]; then return; fi
   local count
   count=$("${compose[@]}" exec -T postgres psql -U echoim -d echoim -Atc "select count(*) from pg_tables where schemaname='public'")
   if [ "$count" != 0 ]; then
+    if [ -f "$root/.local/data/.postgres-restored" ]; then return; fi
     echo 'EchoIM 数据库已有数据，未覆盖。请检查后手动处理。' >&2
     exit 1
   fi
