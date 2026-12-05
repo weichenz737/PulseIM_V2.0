@@ -320,7 +320,7 @@ const router = createRouter({
       path: '/moments',
       name: 'Moments',
       component: () => import('@/views/MomentsView.vue'),
-      meta: { requiresAuth: true, backFallback: '/app/discover' },
+      meta: { requiresAuth: true, backFallback: '/app/discover', keepAlive: true },
     },
     {
       path: '/moments/notifications',

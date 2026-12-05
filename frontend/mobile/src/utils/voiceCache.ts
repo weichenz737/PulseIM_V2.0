@@ -37,7 +37,7 @@ async function fetchVoiceResponse(url: string): Promise<Response> {
 }
 
 function getCtx(): AudioContext {
-  if (!audioCtx) {
+  if (!audioCtx || audioCtx.state === 'closed') {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     audioCtx = new Ctx()
   }
@@ -273,7 +273,16 @@ function ensurePlaybackBoost(): void {
     boostCtx = ctx
     if (ctx.state === 'suspended') void ctx.resume()
   } catch {
-    // 挂载失败时退化为普通音量播放
+    // A partially attached media element cannot fall back to its native output.
+    // Drop that element as well as the graph before playing at normal volume.
+    try { boostSource?.disconnect(); boostGain?.disconnect() } catch { /* disposed graph */ }
+    boostSource = null
+    boostGain = null
+    boostCtx = null
+    htmlAudio = new Audio()
+    htmlAudio.preload = 'auto'
+    htmlAudio.setAttribute('playsinline', 'true')
+    htmlAudio.setAttribute('webkit-playsinline', 'true')
   }
 }
 
@@ -517,16 +526,21 @@ export function getVoiceCacheSize(): number {
  */
 export async function resetVoiceAudioSession(): Promise<void> {
   stopCachedVoice()
+  const previous = audioCtx
+  // An HTMLMediaElement remains bound to its first MediaElementSource even
+  // after disconnect/close. Reusing it would silently route into a dead graph.
+  htmlAudio = null
+  try { boostSource?.disconnect(); boostGain?.disconnect() } catch { /* disposed graph */ }
   boostSource = null
   boostGain = null
   boostCtx = null
-  if (!audioCtx) return
+  audioCtx = null
+  if (!previous) return
   try {
-    await audioCtx.close()
+    await previous.close()
   } catch {
     /* ignore */
   }
-  audioCtx = null
 }
 
 /** 在用户手势里提前 resume，避免首播卡顿 */

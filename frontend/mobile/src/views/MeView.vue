@@ -15,7 +15,6 @@ const userStore = useUserStore()
 const previewVisible = ref(false)
 const refreshing = ref(false)
 const mePageRef = ref<HTMLElement | null>(null)
-let mePageSlot: HTMLElement | null = null
 let lastMeScrollTop: number | null = null
 
 const region = computed(() => userStore.region)
@@ -28,32 +27,30 @@ function meScrollStorageKey() {
   return `${ME_SCROLL_TOP_KEY}:${userStore.userId || 'anonymous'}`
 }
 
-function pageSlotElement() {
-  const current = mePageRef.value?.closest<HTMLElement>('.page-slot')
-  if (current) mePageSlot = current
-  return current || mePageSlot
+function meScrollElement() {
+  return mePageRef.value
 }
 
 function onMePageScroll() {
-  const pageSlot = pageSlotElement()
-  if (!pageSlot) return
-  rememberMeScroll(pageSlot.scrollTop)
+  const scroller = meScrollElement()
+  if (!scroller) return
+  rememberMeScroll(scroller.scrollTop)
 }
 
 function bindMePageScroll() {
-  const pageSlot = pageSlotElement()
-  if (!pageSlot) return
-  pageSlot.removeEventListener('scroll', onMePageScroll)
-  pageSlot.addEventListener('scroll', onMePageScroll, { passive: true })
+  const scroller = meScrollElement()
+  if (!scroller) return
+  scroller.removeEventListener('scroll', onMePageScroll)
+  scroller.addEventListener('scroll', onMePageScroll, { passive: true })
 }
 
 function unbindMePageScroll() {
-  mePageSlot?.removeEventListener('scroll', onMePageScroll)
+  meScrollElement()?.removeEventListener('scroll', onMePageScroll)
 }
 
 function rememberMeScroll(top?: number) {
-  const pageSlot = pageSlotElement()
-  const nextTop = top ?? lastMeScrollTop ?? pageSlot?.scrollTop
+  const scroller = meScrollElement()
+  const nextTop = top ?? lastMeScrollTop ?? scroller?.scrollTop
   if (!Number.isFinite(nextTop)) return
   lastMeScrollTop = Math.max(0, Number(nextTop))
   try {
@@ -85,10 +82,10 @@ function restoreMeScroll() {
 
   void nextTick(() => {
     const restore = () => {
-      const pageSlot = pageSlotElement()
-      if (pageSlot) {
-        pageSlot.scrollTop = top
-        lastMeScrollTop = pageSlot.scrollTop === top ? top : lastMeScrollTop
+      const scroller = meScrollElement()
+      if (scroller) {
+        scroller.scrollTop = top
+        lastMeScrollTop = scroller.scrollTop === top ? top : lastMeScrollTop
       }
     }
     restore()
@@ -129,7 +126,12 @@ function restoreMeEntry() {
   void nextTick(() => {
     window.requestAnimationFrame(() => {
       const target = mePageRef.value?.querySelector<HTMLElement>(`[data-me-entry="${entry}"]`)
-      target?.scrollIntoView({ behavior: 'auto', block: 'center' })
+      const scroller = meScrollElement()
+      if (target && scroller) {
+        const headerHeight = scroller.querySelector('header')?.getBoundingClientRect().height || 0
+        scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+          - headerHeight - Math.max(0, (scroller.clientHeight - headerHeight - target.clientHeight) / 2)
+      }
     })
   })
 }
@@ -237,8 +239,8 @@ onBeforeUnmount(() => {
 })
 
 onBeforeRouteLeave(() => {
-  const pageSlot = pageSlotElement()
-  rememberMeScroll(pageSlot?.scrollTop)
+  const scroller = meScrollElement()
+  rememberMeScroll(scroller?.scrollTop)
 })
 
 async function loadProfile() {
@@ -441,7 +443,13 @@ async function handleLogout() {
 
 <style scoped>
 .me-page {
-  min-height: 100%;
+  /* Keep the scroll owner stable while the route frame animates/caches. */
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   background: var(--pulse-page-bg, var(--pulse-bg));
 }
 

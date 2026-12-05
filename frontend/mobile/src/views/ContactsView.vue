@@ -13,6 +13,7 @@ import { useUserStore } from '@/stores/user'
 import { readListSnapshot, writeListSnapshot } from '@/utils/listSnapshot'
 
 const router = useRouter()
+const contactsPageRef = ref<HTMLElement | null>(null)
 const friendRequest = useFriendRequestStore()
 const { pendingCount } = storeToRefs(friendRequest)
 const userStore = useUserStore()
@@ -134,12 +135,19 @@ function openContact(userId: string) {
 }
 
 function scrollToLetter(letter: string) {
-  document.getElementById(`section-${letter}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const scroller = contactsPageRef.value
+  const section = scroller?.querySelector<HTMLElement>(`[id="section-${letter}"]`)
+  if (!scroller || !section) return
+  const headerHeight = scroller.querySelector('.contacts-head')?.getBoundingClientRect().height || 0
+  scroller.scrollTo({
+    top: scroller.scrollTop + section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - headerHeight,
+    behavior: 'smooth',
+  })
 }
 </script>
 
 <template>
-  <div class="contacts-page">
+  <div ref="contactsPageRef" class="contacts-page">
     <div class="contacts-head">
       <header class="pulse-page-nav page-header tab-home-header home-tab-header">
         <h1 class="page-title">联系人</h1>
@@ -235,7 +243,14 @@ function scrollToLetter(letter: string) {
 
 <style scoped>
 .contacts-page {
-  min-height: 100%;
+  /* Pull refresh and virtual rows must find this scrollport even when the
+     outer tab transition temporarily sets its route frame to overflow:hidden. */
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   background: var(--pulse-page-bg, var(--pulse-bg));
   position: relative;
 }

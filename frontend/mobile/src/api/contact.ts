@@ -64,6 +64,14 @@ export interface UserOnlineState {
   onlineHidden: boolean
 }
 
+export async function fetchUsersOnline(userIds: string[]): Promise<Record<string, UserOnlineState>> {
+  if (!userIds.length) return {}
+  const { data } = await http.get<ApiResult<Record<string, UserOnlineState>>>('/v1/users/online', {
+    params: { userIds: userIds.join(',') },
+  })
+  return data.data || {}
+}
+
 /** 查询指定用户是否在线（含隐藏状态） */
 export async function fetchUserOnline(userId: string): Promise<UserOnlineState> {
   if (!userId) return { online: false, onlineHidden: false }

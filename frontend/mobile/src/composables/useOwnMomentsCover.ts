@@ -11,6 +11,7 @@ export function useOwnMomentsCover() {
   const coverUrl = ref(''), hydrating = ref(false), updating = ref(false)
   let source = '', paintVersion = 0, profileVersion = 0, uploadVersion = 0
   let refreshTask: Promise<void> | null = null
+  let refreshedOwner = ''
   let guard = createMomentMediaCacheGuard()
   const owner = () => String(user.userId || '').trim()
   const storageKey = () => `pulse_moments_cover_source:${owner() || 'anonymous'}`
@@ -51,6 +52,7 @@ export function useOwnMomentsCover() {
       .then(url => { if (url) void paint(url, version) }).catch(() => {})
   }
   function reset() {
+    refreshedOwner = ''
     paintVersion++; profileVersion++; uploadVersion++; refreshTask = null
     guard.dispose(); guard = createMomentMediaCacheGuard()
     source = ''; coverUrl.value = ''; updating.value = false; hydrating.value = false
@@ -58,14 +60,16 @@ export function useOwnMomentsCover() {
     try { remembered = localStorage.getItem(storageKey()) || '' } catch { /* no storage */ }
     if (remembered) setSource(remembered)
   }
-  function refresh(): Promise<void> {
+  function refresh(force = false): Promise<void> {
     if (refreshTask) return refreshTask
     const account = owner(), version = ++profileVersion
     if (!account) return Promise.resolve()
+    if (!force && refreshedOwner === account) return Promise.resolve()
     const task = (async () => {
       try {
         const profile = await fetchUserProfile()
         if (account !== owner() || version !== profileVersion) return
+        refreshedOwner = account
         user.setUserInfo({ nickname: profile.nickname, avatar: profile.avatarUrl, signature: profile.signature, pulseId: profile.pulseId })
         setSource(profile.momentsCoverUrl || '')
       } catch { /* preserve the remembered/visible cover on transient failure */ }

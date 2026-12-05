@@ -3,6 +3,7 @@ import { accountIdentity } from '@/im/accountIdentity'
 import { localMessageMap, deleteLocalMessages, markLocalRead, beginReadingConversation, localContext, readLocalMeta, type LocalMessageChangeDetail } from '@/localMessages/repository'
 import { rememberConversationFromServer, restoreOlderServerMessages } from '@/localMessages/sync'
 import { chatTimeLabels, messageTimeMs } from '@/utils/messageTime'
+import { captureChatScrollAnchor, createChatBottomScroll } from '@/utils/chatBottomScroll'
 import { useLocalDay } from '@/composables/useLocalDay'
 import PreviewBackBar from '@/components/PreviewBackBar.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
@@ -36,7 +37,6 @@ import { markConversationRead, viewBurnMedia, fetchConversationReadStates, fetch
 import {
   fetchContacts,
   fetchPrivacySettings,
-  fetchUserOnline,
   fetchUserProfile,
 } from '@/api/contact'
 import {
@@ -80,6 +80,7 @@ import { isVideoMedia, saveMediaToDevice, toastForSaveResult } from '@/utils/sav
 import { onWsMessage, sendTypingStatus } from '@/im/ws'
 import { retryQueuedMessage } from '@/im/messageOutbox'
 import { useUserStore, parseUserIdFromToken } from '@/stores/user'
+import { usePresenceStore } from '@/stores/presence'
 import { defaultAvatarUrl } from '@/utils/registrationAvatars'
 import { isAndroid, isIOS, isNativeApp, nativeClipboard, nativeKeyboard, nativeMediaGallery } from '@/native'
 import type { NativeMediaAsset } from '@/native/mediaGallery'
@@ -98,9 +99,11 @@ import {
 import {
   getCachedAvatar,
   getCachedChatAvatar,
+  isProtectedAvatarUrl,
   loadCachedChatAvatar,
   removeCachedAvatar,
   setCachedAvatar,
+  setCachedAvatarBatch,
 } from '@/stores/avatarCache'
 import { getChatDraft, setChatDraft } from '@/stores/chatDraft'
 import { filterLocallyClearedMessages, isMessageLocallyCleared } from '@/utils/localChatHistory'
@@ -124,6 +127,8 @@ const EMOJI_LIST = [
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const presence = usePresenceStore()
+const presenceOwner = String(userStore.userId || '')
 const inbox = useConversationInboxStore()
 const voiceCall = useVoiceCallStore()
 const groupCall = useGroupCallStore()
@@ -204,8 +209,11 @@ function cacheInitialPeerAvatar(): void {
   setCachedAvatar(ownerId, targetId, avatar, isGroup.value ? 'group' : 'user')
 }
 
-const peerOnline = ref(route.query.online === 'true')
-const peerOnlineHidden = ref(route.query.onlineHidden === '1')
+const peerOnline = computed(() => presence.states[peerUserId.value]?.online ?? (route.query.online === 'true'))
+const peerOnlineHidden = computed(() => presence.states[peerUserId.value]?.onlineHidden ?? (route.query.onlineHidden === '1'))
+watch(peerUserId, id => {
+  if (id && !isGroup.value) presence.seed(id, { online: route.query.online === 'true', onlineHidden: route.query.onlineHidden === '1' })
+}, { immediate: true })
 /** 输入状态仅在当前用户开关已加载且开启时发送/展示。 */
 const typingStatusEnabled = ref(false)
 const typingSettingsLoaded = ref(false)
@@ -307,16 +315,14 @@ const peerLastReadSendTime = ref(0)
 const memberReadMap = ref<Record<string, { lastReadMsgId: string; lastReadSendTime: number }>>({})
 
 async function refreshPeerOnline() {
+  if (String(userStore.userId || '') !== presenceOwner) return
   if (isGroup.value || !peerUserId.value || isFileTransferAssistant.value) return
   if (peerBlockedMe.value) {
-    peerOnline.value = false
-    peerOnlineHidden.value = false
+    presence.update(peerUserId.value, { online: false, onlineHidden: false })
     return
   }
   try {
-    const state = await fetchUserOnline(peerUserId.value)
-    peerOnline.value = state.online
-    peerOnlineHidden.value = state.onlineHidden
+    await presence.refresh([peerUserId.value])
   } catch {
     // keep previous
   }
@@ -520,8 +526,8 @@ function startComposerViewportFollow() {
   const follow = () => {
     syncKeyboardInset()
     if (listRef.value && !isLocateScrollActive()) {
-      listRef.value.scrollTop = listRef.value.scrollHeight
       stickToBottom = true
+      bottomScroll.scroll(false)
     }
     if (performance.now() < composerFollowUntil) composerFollowFrame = requestAnimationFrame(follow)
     else composerFollowFrame = 0
@@ -2596,7 +2602,7 @@ onMounted(async () => {
       flushPendingRealtimeMessages()
       const highlightId = String(route.query.highlightMsgId || '')
       if (highlightId && !highlightUnavailable.value) scrollToHighlight()
-      else scrollToBottom()
+      else scrollToBottom(false)
     }
   })()
 
@@ -2639,8 +2645,8 @@ onMounted(async () => {
         peerFileTransferAssistant.value = !!peer.fileTransferAssistant
         peerBlockedByMe.value = !!peer.blocked || peer.friendStatus === 'blocked'
         peerBlockedMe.value = !!peer.blockedByPeer || peer.friendStatus === 'blocked_by_peer'
-        if (peerBlockedMe.value) {
-          peerOnline.value = false
+        if (peerBlockedMe.value && chatViewMounted && String(userStore.userId || '') === presenceOwner) {
+          presence.update(peerUserId.value, { online: false, onlineHidden: peerOnlineHidden.value })
         }
         if (peer.friend || peer.friendStatus === 'friend') {
           friendIds.value.add(String(peerUserId.value))
@@ -2709,7 +2715,7 @@ onMounted(async () => {
   if (listRef.value) {
     observeNearbyChatImages(listRef.value)
     messageMutationObserver = new MutationObserver(() => {
-      if (stickToBottom) scrollToBottom(false)
+      if (stickToBottom) scrollToBottom()
     })
     messageMutationObserver.observe(listRef.value, {
       childList: true,
@@ -2721,6 +2727,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  bottomScrollEpoch += 1
+  bottomScroll.cancel()
   cancelJumpToLatest()
   stopLocatedLayoutFollow?.()
   if (highlightClearTimer) clearTimeout(highlightClearTimer)
@@ -2815,10 +2823,6 @@ onUnmounted(() => {
   window.removeEventListener('resize', scheduleKeyboardInset)
   messageMutationObserver?.disconnect()
   messageMutationObserver = null
-  if (scrollSettleTimer) {
-    clearTimeout(scrollSettleTimer)
-    scrollSettleTimer = null
-  }
   resetDocumentScroll()
 })
 
@@ -3040,9 +3044,19 @@ async function refreshLatest(_full = false) {
       if (wasAtBottom) { historyHasMore.value = latest.length >= 40; newerLocalMessages = false }
       else if (latest.some(message => !merged.has(message.id))) { newerLocalMessages = true; showJumpLatest.value = true }
       if (JSON.stringify(next) !== JSON.stringify(current)) {
+        const list = listRef.value
+        const restoreAnchor = wasAtBottom && list
+          ? captureChatScrollAnchor(list, new Set(next.map(message => message.id))) : undefined
         messages.value = next
         warmAttachments(fresh)
         prefetchVoiceMessages(fresh)
+        // Local sync trims the latest-message window. Compensate before paint
+        // so dropping rows above the viewport cannot finish the animation early.
+        if (restoreAnchor) {
+          await nextTick()
+          if (!chatViewMounted || cid !== conversationId.value || owner !== myUserId.value) return
+          if (list === listRef.value && stickToBottom && !isLocateScrollActive()) restoreAnchor()
+        }
         if (wasAtBottom) scrollToBottom()
       }
       markReadNow()
@@ -3079,8 +3093,8 @@ function followDockBottom() {
   if (jumpLatestFrame) return
   const el = listRef.value
   if (!el) return
-  el.scrollTop = el.scrollHeight
   stickToBottom = true
+  bottomScroll.scroll(false)
   showJumpLatest.value = false
 }
 
@@ -3101,8 +3115,13 @@ function onDockTransitionEnd() {
   void nextTick(followDockBottom)
 }
 let messageMutationObserver: MutationObserver | null = null
-let scrollSettleTimer: number | null = null
 let jumpLatestFrame = 0
+let bottomScrollEpoch = 0
+const bottomScroll = createChatBottomScroll({
+  element: () => listRef.value,
+  enabled: () => chatViewMounted && stickToBottom && !jumpLatestFrame && !isLocateScrollActive(),
+  reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+})
 // A locate jump and the normal "stay at bottom" compensation can be queued
 // in the same frame. Keep the latter from winning while the target is being
 // centered, including delayed image/layout load callbacks.
@@ -3112,31 +3131,20 @@ function isLocateScrollActive(): boolean {
   return Date.now() < locateScrollSuppressedUntil
 }
 
-function scrollToBottom(smoothExtra = true, force = false) {
+function scrollToBottom(smooth = true, force = false) {
   if (jumpLatestFrame) return
   if (!force && isLocateScrollActive()) {
     stickToBottom = false
     return
   }
+  if (force) locateScrollSuppressedUntil = 0
   stickToBottom = true
+  const epoch = bottomScrollEpoch
   nextTick(() => {
     const el = listRef.value
-    if (!el || jumpLatestFrame || (!force && isLocateScrollActive())) return
-    el.scrollTop = el.scrollHeight
+    if (!el || epoch !== bottomScrollEpoch || !stickToBottom || jumpLatestFrame || isLocateScrollActive()) return
     showJumpLatest.value = false
-    if (!smoothExtra) return
-    // 部分机型键盘弹起后布局延迟，再滚一次
-    requestAnimationFrame(() => {
-      // 定位消息可能在同一帧覆盖默认的“滚到底部”；仅在仍然贴底时
-      // 执行这次布局补偿，避免搜索结果定位后又跳回最新消息。
-      if (!jumpLatestFrame && stickToBottom && (force || !isLocateScrollActive())) el.scrollTop = el.scrollHeight
-    })
-    if (scrollSettleTimer) clearTimeout(scrollSettleTimer)
-    scrollSettleTimer = window.setTimeout(() => {
-      const current = listRef.value
-      if (current && !jumpLatestFrame && stickToBottom && (force || !isLocateScrollActive())) current.scrollTop = current.scrollHeight
-      scrollSettleTimer = null
-    }, 180)
+    bottomScroll.scroll(smooth)
   })
 }
 
@@ -3162,7 +3170,7 @@ function onMessageListScroll() {
   if (!el) return
   // An expanding dock changes clientHeight and emits scroll events itself.
   // Do not misclassify those as the user leaving the latest message.
-  if (dockScrollFollowing || jumpLatestFrame) return
+  if (dockScrollFollowing || jumpLatestFrame || bottomScroll.active) return
   const locateActive = isLocateScrollActive()
   if (locateActive) stickToBottom = false
   if (historyReady.value && el.scrollTop < 36 && historyHasMore.value && !historyLoading.value) {
@@ -3204,7 +3212,7 @@ async function loadOlderMessages() {
 }
 
 function onMessageContentLoad() {
-  if (stickToBottom && !isLocateScrollActive()) scrollToBottom(false)
+  if (stickToBottom && !isLocateScrollActive()) scrollToBottom()
 }
 
 function cancelJumpToLatest() {
@@ -3214,13 +3222,18 @@ function cancelJumpToLatest() {
 }
 
 function interruptJumpToLatest() {
-  if (!jumpLatestFrame) return
+  bottomScrollEpoch += 1
+  const wasFollowing = bottomScroll.active || !!jumpLatestFrame
+  bottomScroll.cancel()
   cancelJumpToLatest()
+  if (!wasFollowing) return
   onMessageListScroll()
   drainImageHydrations()
 }
 
 async function jumpToLatest() {
+  bottomScrollEpoch += 1
+  bottomScroll.cancel()
   if (newerLocalMessages || showingLocatedWindow.value || messages.value.length > 200) {
     const owner = myUserId.value, cid = conversationId.value
     const latest = await fetchMessages(cid, owner, { limit: 40 })
@@ -3399,10 +3412,8 @@ async function scrollToMessageWithHistory(id: string) {
   if (!id || !listRef.value) return
   cancelJumpToLatest()
   locateScrollSuppressedUntil = Date.now() + 2200
-  if (scrollSettleTimer) {
-    clearTimeout(scrollSettleTimer)
-    scrollSettleTimer = null
-  }
+  bottomScrollEpoch += 1
+  bottomScroll.cancel()
   stickToBottom = false
   await nextTick()
   let list = listRef.value
@@ -4585,6 +4596,7 @@ async function togglePlayVoice(msg: ChatMessage) {
   if (f.fileId) {
     try { playUrl = await cacheChatFile('audio', f.fileId, 'original', resolveFileUrl(f.url)) } catch { playUrl = f.url }
   }
+  if (playToken !== token) return
   const ok = await playCachedVoice(playUrl, () => {
     if (playToken === token && playingVoiceId.value === msg.id) {
       playingVoiceId.value = ''
@@ -4920,7 +4932,7 @@ function stopVideoCaptureStream() {
   videoCaptureStream?.getTracks().forEach((t) => t.stop())
   videoCaptureStream = null
   const el = videoCapturePreviewRef.value
-  if (el) {
+  if (el && (el.srcObject || el.hasAttribute('src'))) {
     el.pause()
     el.srcObject = null
     el.removeAttribute('src')
@@ -4972,8 +4984,12 @@ async function openHdCapture(mode: 'video' | 'photo') {
   clearCaptureReview()
   stopVideoCaptureStream()
   showVideoCapture.value = true
-  await nextTick()
   const session = videoCaptureSession
+  await nextTick()
+  // nextTick only patches the DOM. Let the capture surface paint before the
+  // WebView starts the camera/permission work, especially on older phones.
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  if (session !== videoCaptureSession || !showVideoCapture.value) return
   try {
     // 相机入口采用“轻触拍照、长按录像”，因此预先申请音频轨道，
     // 长按录像时可以直接把麦克风声音一起写入 MediaRecorder。
@@ -4995,6 +5011,7 @@ async function openHdCapture(mode: 'video' | 'photo') {
       el.muted = true
       el.playsInline = true
       await el.play().catch(() => undefined)
+      if (session !== videoCaptureSession || !showVideoCapture.value) return
       capturePreviewReady.value = el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
     }
   } catch {
@@ -5029,7 +5046,7 @@ function closeVideoCapture() {
 
 function startCaptureGesture(event: PointerEvent) {
   if (captureReviewKind.value || photoCapturing.value || videoCapturing.value) return
-  if (!videoCaptureStream) return
+  if (!capturePreviewReady.value || !videoCaptureStream) return
   event.currentTarget instanceof HTMLElement && event.currentTarget.setPointerCapture?.(event.pointerId)
   capturePressActive = true
   if (capturePressTimer) clearTimeout(capturePressTimer)
@@ -8042,6 +8059,26 @@ async function onReceiveBusiness() {
   }
 }
 
+// Realtime pushes can precede the sender profile in local sync. Reuse known
+// member/history avatars instead of treating missing metadata as no avatar.
+const knownGroupSenderAvatars = computed(() => {
+  const avatars = new Map<string, string>()
+  if (!isGroup.value) return avatars
+  for (const member of groupMembers.value) {
+    if (member.avatarUrl) avatars.set(String(member.userId), resolveAvatarUrl(member.avatarUrl))
+  }
+  for (const message of messages.value) {
+    if (message.fromUserId && message.fromAvatarUrl) {
+      avatars.set(String(message.fromUserId), resolveAvatarUrl(message.fromAvatarUrl))
+    }
+  }
+  return avatars
+})
+
+watch(knownGroupSenderAvatars, (avatars) => {
+  setCachedAvatarBatch(chatAvatarOwnerId(), [...avatars].map(([targetId, avatar]) => ({ targetId, avatar })))
+})
+
 function senderAvatar(msg: ChatMessage): string {
   if (isMine(msg)) {
     return resolveAvatarUrl(userStore.avatar || msg.fromAvatarUrl || '')
@@ -8050,6 +8087,10 @@ function senderAvatar(msg: ChatMessage): string {
     return peerAvatar.value
   }
   if (msg.fromAvatarUrl) return resolveAvatarUrl(msg.fromAvatarUrl)
+  if (isGroup.value) {
+    const target = String(msg.fromUserId || '')
+    return knownGroupSenderAvatars.value.get(target) || getCachedAvatar(chatAvatarOwnerId(), target)
+  }
   if (!isGroup.value && peerAvatar.value) return peerAvatar.value
   return ''
 }
@@ -8100,10 +8141,10 @@ function onAvatarImgError(e: Event) {
   }
   brokenAvatarUrls.value = next
 }
-function displayAvatar(url: string, targetId = '', kind: 'user' | 'group' = 'user'): string {
+function displayAvatar(url: string, targetId = '', kind: 'user' | 'group' = 'user', allowDefault = true): string {
   const u = resolveAvatarUrl(url)
   if (!u) {
-    if (kind !== 'user' || !targetId) return ''
+    if (!allowDefault || kind !== 'user' || !targetId) return ''
     const key = `default:${targetId}`
     if (!cachedAvatarObjectUrls[key] && !avatarWarmInFlight.has(key)) {
       avatarWarmInFlight.add(key)
@@ -8127,6 +8168,9 @@ function displayAvatar(url: string, targetId = '', kind: 'user' | 'group' = 'use
   // broken-url set. A raw <img> can fail with 401 while the same URL is
   // perfectly usable when fetched with the current Bearer token.
   if (target) warmChatAvatar(u, target, kind)
+  // Protected URLs need the authenticated cache fetch; a raw img request
+  // would briefly fail before the cached Blob URL becomes available.
+  if (isProtectedAvatarUrl(u)) return ''
   if (brokenAvatarUrls.value.has(u)) return ''
   try {
     const abs = new URL(u, window.location.origin).href
@@ -8156,7 +8200,9 @@ function msgAvatarSrc(msg: ChatMessage): string {
     : (!isGroup.value && peerUserId.value && String(msg.fromUserId || '') === peerUserId.value)
       ? peerUserId.value
       : String(msg.fromUserId || '')
-  return displayAvatar(senderAvatar(msg), targetId)
+  // Missing sender metadata is temporary. Keep the fixed-size initials
+  // placeholder rather than inventing an animal avatar for this message.
+  return displayAvatar(senderAvatar(msg), targetId, 'user', false)
 }
 
 function senderAvatarName(msg: ChatMessage): string {
@@ -9308,6 +9354,7 @@ function onDeleteModeSelect(action: { name?: string }) {
 
     <van-overlay
       :show="showVideoCapture"
+      :duration="0"
       z-index="4000"
       :lock-scroll="true"
       teleport="body"
@@ -9339,6 +9386,10 @@ function onDeleteModeSelect(action: { name?: string }) {
           :controls="false"
           :loop="captureReviewKind === 'video'"
         />
+        <div v-if="!capturePreviewReady && !captureReviewKind" class="video-capture-starting" role="status" aria-live="polite">
+          <span class="video-capture-spinner" aria-hidden="true" />
+          <span>正在打开相机…</span>
+        </div>
         <div class="video-capture-top">
           <button type="button" class="video-capture-icon-btn" @click.stop="closeVideoCapture">
             <AppIcon name="close"  />
@@ -9357,6 +9408,7 @@ function onDeleteModeSelect(action: { name?: string }) {
             v-if="!captureReviewKind"
             type="button"
             class="video-capture-icon-btn"
+            :disabled="!capturePreviewReady || videoCapturing || photoCapturing"
             @click.stop="flipVideoCaptureCamera"
           >
             <AppIcon class="material-symbols-outlined" name="cameraswitch" />
@@ -9366,7 +9418,8 @@ function onDeleteModeSelect(action: { name?: string }) {
           <p class="video-capture-hint">
             <template v-if="captureReviewKind">拍摄完成，可重拍或发送</template>
             <template v-else-if="videoCapturing">松开停止录像（最长 60 秒）</template>
-            <template v-else>轻触拍照，长按录像</template>
+            <template v-else-if="capturePreviewReady">轻触拍照，长按录像</template>
+            <template v-else>相机准备中，请稍候</template>
           </p>
           <div class="video-capture-actions">
             <template v-if="captureReviewKind">
@@ -9385,7 +9438,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                 type="button"
                 class="video-capture-shutter"
                 :class="{ recording: videoCapturing }"
-                :disabled="photoCapturing"
+                :disabled="photoCapturing || !capturePreviewReady"
                 aria-label="轻触拍照，长按录像"
                 @pointerdown.prevent.stop="startCaptureGesture"
                 @pointerup.prevent.stop="endCaptureGesture"
@@ -9394,6 +9447,7 @@ function onDeleteModeSelect(action: { name?: string }) {
               <button
                 type="button"
                 class="video-capture-cancel ghost"
+                :disabled="!capturePreviewReady || videoCapturing || photoCapturing"
                 @click.stop="flipVideoCaptureCamera"
               >
                 翻转
@@ -10101,6 +10155,8 @@ function onDeleteModeSelect(action: { name?: string }) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* Message following and history prepends manage their own scroll position. */
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   padding: 12px 16px 16px;
@@ -11394,6 +11450,37 @@ function onDeleteModeSelect(action: { name?: string }) {
 
 .video-capture-preview.ready {
   opacity: 1;
+}
+
+.video-capture-starting {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: #fff;
+  font-size: var(--pulse-font-body);
+  pointer-events: none;
+}
+
+.video-capture-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid #ffffff40;
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: capture-starting-spin .8s linear infinite;
+}
+
+@keyframes capture-starting-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .video-capture-spinner { animation: none; }
 }
 
 .video-capture-top {

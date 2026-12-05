@@ -108,6 +108,14 @@ export function createMomentMediaCacheGuard() {
       active = false
       loaded.forEach(({ fileId, variant }) => setInUse(fileId, variant, false))
     },
+    retain(fileIds: Iterable<string>) {
+      const keep = new Set(fileIds)
+      loaded.forEach(({ fileId, variant }, key) => {
+        if (keep.has(fileId)) return
+        setInUse(fileId, variant, false)
+        loaded.delete(key)
+      })
+    },
     reset() {
       loaded.forEach(({ fileId, variant }) => setInUse(fileId, variant, false))
       loaded.clear()

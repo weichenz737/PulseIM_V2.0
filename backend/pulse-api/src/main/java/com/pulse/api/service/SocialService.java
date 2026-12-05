@@ -43,6 +43,8 @@ import com.pulse.api.vo.FileMetadataVO;
 import com.pulse.api.vo.MomentCommentVO;
 import com.pulse.api.vo.MomentInteractionVO;
 import com.pulse.api.vo.MomentVO;
+import com.pulse.api.vo.MomentPageVO;
+import com.pulse.api.support.MomentPagination;
 import com.pulse.api.vo.MomentsUpdateVO;
 import com.pulse.api.vo.PrivacySettingsVO;
 import com.pulse.api.vo.UserProfileVO;
@@ -160,6 +162,32 @@ public class SocialService {
                     .build());
         }
         result.sort((a, b) -> a.getLetter().compareToIgnoreCase(b.getLetter()));
+        return result;
+    }
+
+    public Map<String, Map<String, Boolean>> listUsersOnline(Long viewerId, List<Long> requested) {
+        if (requested == null || requested.size() > 100) throw new BizException("每次最多查询100位用户的在线状态");
+        List<Long> ids = requested.stream().filter(java.util.Objects::nonNull).filter(id -> id > 0).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        java.util.Set<Long> lookup = new java.util.HashSet<>(ids); lookup.add(viewerId);
+        Map<Long, Boolean> hidden = new java.util.HashMap<>();
+        for (SysUser user : userMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                .select(SysUser::getId, SysUser::getHideOnlineStatus).in(SysUser::getId, lookup))) {
+            hidden.put(user.getId(), Boolean.TRUE.equals(user.getHideOnlineStatus()));
+        }
+        java.util.Set<Long> blocked = new java.util.HashSet<>();
+        for (ImUserBlock block : userBlockMapper.selectList(new LambdaQueryWrapper<ImUserBlock>()
+                .select(ImUserBlock::getUserId).eq(ImUserBlock::getBlockedUserId, viewerId).in(ImUserBlock::getUserId, ids))) {
+            blocked.add(block.getUserId());
+        }
+        List<String> values = redis.opsForValue().multiGet(ids.stream().map(RedisKeys::online).toList());
+        Map<String, Map<String, Boolean>> result = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < ids.size(); i++) {
+            Long id = ids.get(i);
+            boolean hide = !id.equals(viewerId) && (hidden.getOrDefault(viewerId, false) || hidden.getOrDefault(id, false));
+            boolean online = !hide && !blocked.contains(id) && values != null && i < values.size() && StringUtils.hasText(values.get(i));
+            result.put(String.valueOf(id), Map.of("online", online, "onlineHidden", hide));
+        }
         return result;
     }
 
@@ -3074,6 +3102,56 @@ public class SocialService {
             return String.valueOf(c);
         }
         return "#";
+    }
+
+    public MomentPageVO listMomentsPage(Long viewerId, Long targetUserId, String cursor, int limit) {
+        MomentPagination.Cursor.parse(cursor);
+        java.util.Set<Long> friends = friendIdsOf(viewerId);
+        java.util.Set<Long> authors = new java.util.HashSet<>(friends);
+        authors.add(viewerId);
+        boolean self = viewerId.equals(targetUserId);
+        boolean friend = friends.contains(targetUserId);
+        SysUser target = targetUserId == null ? null : userMapper.selectById(targetUserId);
+        if (targetUserId != null && target == null) throw new BizException("用户不存在");
+        boolean strangerTen = target != null && Boolean.TRUE.equals(target.getMomentsStrangerTen());
+        boolean stranger = target != null && !self && !friend;
+        if (target != null && !self && (isBlockedEitherWay(viewerId, targetUserId)
+                || isHideHisMoments(viewerId, targetUserId) || (stranger && !strangerTen))) {
+            return new MomentPageVO(List.of(), null, false);
+        }
+        // Stranger access is ten posts in total, not ten additional posts per cursor.
+        if (stranger && cursor != null && !cursor.isBlank()) return new MomentPageVO(List.of(), null, false);
+        java.util.Map<Long, OffsetDateTime> ranges = new java.util.HashMap<>();
+        if (target != null) ranges.put(targetUserId, self ? null : momentsRangeStart(target.getMomentsVisibleRange()));
+        MomentPageVO page = MomentPagination.scan(cursor, stranger ? 10 : limit, position -> {
+            LambdaQueryWrapper<MomentPost> query = new LambdaQueryWrapper<MomentPost>()
+                    .and(w -> w.isNull(MomentPost::getRemoved).or().eq(MomentPost::getRemoved, false))
+                    .isNotNull(MomentPost::getCreatedAt);
+            if (targetUserId == null) query.in(MomentPost::getUserId, authors);
+            else query.eq(MomentPost::getUserId, targetUserId);
+            if (position != null) query.and(w -> w.lt(MomentPost::getCreatedAt, position.createdAt())
+                    .or(t -> t.eq(MomentPost::getCreatedAt, position.createdAt()).lt(MomentPost::getId, position.id())));
+            return momentPostMapper.selectList(query.orderByDesc(MomentPost::getCreatedAt)
+                    .orderByDesc(MomentPost::getId).last("LIMIT " + MomentPagination.BATCH_SIZE));
+        }, post -> {
+            if (!viewerId.equals(post.getUserId())) {
+                if (!ranges.containsKey(post.getUserId())) {
+                    SysUser author = userMapper.selectById(post.getUserId());
+                    ranges.put(post.getUserId(), author == null ? null : momentsRangeStart(author.getMomentsVisibleRange()));
+                }
+                OffsetDateTime start = ranges.get(post.getUserId());
+                if (start != null && post.getCreatedAt().isBefore(start)) return null;
+            }
+            if (!canViewMoment(post, viewerId, friends,
+                    targetUserId == null ? friends.contains(post.getUserId()) : friend, strangerTen)) return null;
+            try {
+                return toMomentVO(post, viewerId);
+            } catch (Exception e) {
+                log.warn("skip broken moment id={}: {}", post.getId(), e.getMessage());
+                return null;
+            }
+        });
+        return stranger ? new MomentPageVO(page.list(), null, false) : page;
     }
 
     public List<MomentVO> listMoments(Long viewerId) {

@@ -68,6 +68,7 @@ public class PulseNotificationsPlugin extends Plugin {
         }
         NativeCallNotifications.clearOtherAccounts(getContext(),user,origin);
         PulseKeepAliveService.configure(getContext(), PulseKeepAliveService.activityResumed);
+        BackgroundMessagePoller.wakeForMessages();
         BackgroundMessagePoller.wakeForCalls();
         call.resolve();
     }

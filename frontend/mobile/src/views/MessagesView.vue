@@ -20,6 +20,7 @@ import {
 } from '@/api/conversation'
 import { useUserStore } from '@/stores/user'
 import { useConversationInboxStore } from '@/stores/conversationInbox'
+import { usePresenceStore } from '@/stores/presence'
 import { fetchUserProfile } from '@/api/contact'
 import { resolveAvatarUrl } from '@/api/file'
 import { fetchDeviceSessions, revokeDevice, type DeviceSession } from '@/api/auth'
@@ -41,6 +42,7 @@ const router = useRouter()
 const today = useLocalDay()
 const userStore = useUserStore()
 const inbox = useConversationInboxStore()
+const presence = usePresenceStore()
 const conversations = ref<ConversationItem[]>([])
 const pendingPinChanges = ref(new Map<string, { pinned: boolean; unpinnedAt: number }>())
 const loading = ref(true)
@@ -158,6 +160,23 @@ const pullMinHeight = ref(0)
 const editMode = ref(false)
 const selectedIds = ref<Set<string>>(new Set())
 let pollTimer: ReturnType<typeof setInterval> | null = null
+let presencePollTimer: ReturnType<typeof setInterval> | null = null
+let presenceRefreshTimer: ReturnType<typeof setTimeout> | null = null
+let presenceActive = true
+function schedulePresenceRefresh() {
+  if (!presenceActive || document.hidden || presenceRefreshTimer) return
+  presenceRefreshTimer = setTimeout(() => {
+    presenceRefreshTimer = null
+    if (!presenceActive || document.hidden) return
+    const root = scrollBodyRef.value
+    if (!root) return
+    const viewport = root.getBoundingClientRect()
+    const ids = Array.from(root.querySelectorAll<HTMLElement>('[data-presence-user-id]'))
+      .filter(node => { const rect = node.getBoundingClientRect(); return rect.bottom > viewport.top && rect.top < viewport.bottom })
+      .map(node => node.dataset.presenceUserId || '').filter(Boolean)
+    void presence.refresh(ids)
+  }, 120)
+}
 let pullResizeObserver: ResizeObserver | null = null
 let desktopSessionsFetchedAt = 0
 const pageRefresh = createPageRefresh(() => loadConversations(false))
@@ -413,7 +432,10 @@ watch(
 const filteredList = computed(() => {
   // 依赖 revision，确保补丁触发重算
   void inbox.revision
-  const list = withPreviewPatches(conversations.value).filter((c) => !isSelfConversation(c))
+  const list = withPreviewPatches(conversations.value).filter((c) => !isSelfConversation(c)).map(item => {
+    const state = item.type === 'personal' && item.peerUserId ? presence.states[item.peerUserId] : null
+    return state ? { ...item, online: state.online, onlineHidden: state.onlineHidden } : item
+  })
   return list.map(item => {
     const pending = pendingPinChanges.value.get(item.id)
     return pending ? { ...item, ...pending } : item
@@ -430,6 +452,11 @@ async function loadConversations(showLoading = false) {
     const map = new Map<string, ConversationItem>()
     all.forEach((c) => map.set(c.id, c))
     const baseList = dedupeConversationItems([...map.values()])
+    baseList.forEach(item => {
+      if (item.type === 'personal' && item.peerUserId) presence.seed(item.peerUserId, {
+        online: item.online, onlineHidden: !!item.onlineHidden,
+      })
+    })
     const ownerId = String(userStore.userId || '')
     setCachedAvatarBatch(ownerId, baseList.map(item => ({
       targetId: item.type === 'group' ? item.id : String(item.peerUserId || ''),
@@ -440,6 +467,7 @@ async function loadConversations(showLoading = false) {
       (a, b) => Number(!!b.pinned) - Number(!!a.pinned),
     ))
     loading.value = false
+    void nextTick(schedulePresenceRefresh)
     inbox.hydrateUnreadSources(conversations.value)
     // 主动同步底部消息角标，避免 WebSocket 重连或账号切换后残留旧计数。
     inbox.setUnreadTotal(
@@ -495,20 +523,6 @@ async function onPullRefresh() {
   }
 }
 
-const privateConversationsByPeer = computed(() => new Map(conversations.value
-  .filter(item => item.type === 'personal' && item.peerUserId)
-  .map(item => [item.peerUserId, item] as const)))
-
-function onPresence(e: Event) {
-  const d = (e as CustomEvent<{ userId?: string | number; online?: boolean; onlineHidden?: boolean }>).detail
-  if (!d || d.userId === undefined) return
-  const item = privateConversationsByPeer.value.get(String(d.userId))
-  if (item) {
-    item.online = !!d.online
-    item.onlineHidden = !!d.onlineHidden
-  }
-}
-
 function onConversationRead(e: Event) {
   const detail = (e as CustomEvent<{
     conversationId?: string | number
@@ -535,9 +549,15 @@ function startPoll() {
     if (document.hidden) return
     void loadDesktopSessions()
   }, 30_000)
+  presencePollTimer = setInterval(schedulePresenceRefresh, 15_000)
+  schedulePresenceRefresh()
 }
 
 function stopPoll() {
+  if (presencePollTimer) clearInterval(presencePollTimer)
+  if (presenceRefreshTimer) clearTimeout(presenceRefreshTimer)
+  presencePollTimer = null
+  presenceRefreshTimer = null
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
@@ -549,7 +569,8 @@ onMounted(() => {
   window.addEventListener('pulse:local-messages-changed', syncOfflineConversations)
   window.addEventListener('pulse:offline-sync', syncOfflineConversations)
   window.addEventListener('pulse:conversation-settings-updated', syncConversationSettings)
-  window.addEventListener('pulse:presence', onPresence)
+  document.addEventListener('visibilitychange', schedulePresenceRefresh)
+  window.addEventListener('pulse:ws-authenticated', schedulePresenceRefresh)
   window.addEventListener('pulse:conversation-read', onConversationRead)
   window.addEventListener('pulse:native-back', onNativeBack)
   inbox.startWsBridge()
@@ -573,6 +594,7 @@ onMounted(() => {
   }
   startPoll()
   nextTick(() => {
+    scrollBodyRef.value?.addEventListener('scroll', schedulePresenceRefresh, { passive: true })
     syncPullMinHeight()
     if (scrollBodyRef.value && typeof ResizeObserver !== 'undefined') {
       pullResizeObserver = new ResizeObserver(() => syncPullMinHeight())
@@ -582,6 +604,7 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  presenceActive = true
   // Navigation alone does not invalidate the kept-alive list. Paint it first,
   // then apply any local changes accumulated while the page was hidden.
   pageRefresh.activate()
@@ -592,6 +615,7 @@ onActivated(() => {
 })
 
 onDeactivated(() => {
+  presenceActive = false
   pageRefresh.deactivate()
   stopPoll()
 })
@@ -601,7 +625,9 @@ onUnmounted(() => {
   window.removeEventListener('pulse:local-messages-changed', syncOfflineConversations)
   window.removeEventListener('pulse:offline-sync', syncOfflineConversations)
   window.removeEventListener('pulse:conversation-settings-updated', syncConversationSettings)
-  window.removeEventListener('pulse:presence', onPresence)
+  document.removeEventListener('visibilitychange', schedulePresenceRefresh)
+  window.removeEventListener('pulse:ws-authenticated', schedulePresenceRefresh)
+  scrollBodyRef.value?.removeEventListener('scroll', schedulePresenceRefresh)
   window.removeEventListener('pulse:conversation-read', onConversationRead)
   window.removeEventListener('pulse:native-back', onNativeBack)
   stopPoll()
@@ -991,6 +1017,7 @@ function goSearch() {
               >
                 <div
                   class="conversation-item"
+                  :data-presence-user-id="item.type === 'personal' && !item.fileTransferAssistant ? item.peerUserId : undefined"
                   :class="{ selected: selectedIds.has(item.id), pinned: item.pinned }"
                   @click="onConversationClick(item)"
                   @touchstart.passive="onItemPressStart(item)"

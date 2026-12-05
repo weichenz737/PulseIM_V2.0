@@ -14,31 +14,55 @@ import java.util.concurrent.*;
 
 /** REST fallback independent of WebView timers. Finds background invitations before any chat result exists. */
 final class BackgroundMessagePoller {
-    private static final AtomicBoolean polling = new AtomicBoolean();
+    private static final AtomicBoolean messagePolling = new AtomicBoolean();
+    private static final AtomicBoolean callPolling = new AtomicBoolean();
+    private static final Object refreshLock = new Object();
+    private static final int MESSAGE_INTERVAL_SECONDS = 2;
     private static volatile BackgroundMessagePoller servicePoller;
     private volatile boolean stopped;
     private ScheduledFuture<?> nextPoll;
-    private long nextUnreadAt;
+    private ScheduledFuture<?> nextCallPoll;
+    private long messageScheduleVersion, callScheduleVersion;
     private final Context context;
     private final SharedPreferences prefs;
     interface CallPublisher { void post(JSONObject data) throws Exception; }
     private final CallPublisher callPublisher;
+    // A slow call lookup must never hold unread-message delivery behind its timeout.
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService callWorker = Executors.newSingleThreadScheduledExecutor();
     BackgroundMessagePoller(Context context) {
         this(context,context.getSharedPreferences("pulse_messaging",Context.MODE_PRIVATE),data->NativeCallNotifications.post(context,data,false));
     }
     BackgroundMessagePoller(Context context, SharedPreferences prefs, CallPublisher callPublisher) {
         this.context=context;this.prefs=prefs;this.callPublisher=callPublisher;
     }
-    void start() { servicePoller=this;scheduleNext(2); }
+    void start() { servicePoller=this;scheduleNext(0);scheduleCalls(0); }
     private synchronized void scheduleNext(int seconds) {
         if(stopped) return;
         if(nextPoll!=null) nextPoll.cancel(false);
-        nextPoll=worker.schedule(()->{try { poll(); } finally { scheduleNext(hasCallAlerts()?1:3); }},seconds,TimeUnit.SECONDS);
+        long version=++messageScheduleVersion;
+        nextPoll=worker.schedule(()->{try { pollMessages(); } finally { finishMessages(version); }},seconds,TimeUnit.SECONDS);
+    }
+    private synchronized void finishMessages(long version) {
+        // An immediate background wake queued during a request takes precedence over its normal retry.
+        if(version==messageScheduleVersion)scheduleNext(MESSAGE_INTERVAL_SECONDS);
+    }
+    private synchronized void scheduleCalls(int seconds) {
+        if(stopped) return;
+        if(nextCallPoll!=null) nextCallPoll.cancel(false);
+        long version=++callScheduleVersion;
+        nextCallPoll=callWorker.schedule(()->{try { pollCalls(); } finally { finishCalls(version); }},seconds,TimeUnit.SECONDS);
+    }
+    private synchronized void finishCalls(long version) {
+        if(version==callScheduleVersion)scheduleCalls(hasCallAlerts()?1:3);
+    }
+    static void wakeForMessages() {
+        BackgroundMessagePoller current=servicePoller;
+        if(current!=null) current.scheduleNext(0);
     }
     static void wakeForCalls() {
         BackgroundMessagePoller current=servicePoller;
-        if(current!=null) current.scheduleNext(1);
+        if(current!=null) current.scheduleCalls(1);
     }
     private boolean hasCallAlerts() {
         NotificationManager manager=context.getSystemService(NotificationManager.class);
@@ -51,7 +75,7 @@ final class BackgroundMessagePoller {
     void once(Runnable finished) {
         worker.execute(() -> { try { poll(); } finally { finished.run(); } });
     }
-    void stop() { stopped = true;if(servicePoller==this)servicePoller=null;worker.shutdownNow(); }
+    synchronized void stop() { stopped = true;if(servicePoller==this)servicePoller=null;worker.shutdownNow();callWorker.shutdownNow(); }
     private boolean shouldPoll() { return !stopped && !PulseKeepAliveService.isVisible(context); }
     private JSONObject request(String origin, String path, String token, boolean post) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(origin + path).openConnection();
@@ -77,39 +101,59 @@ final class BackgroundMessagePoller {
         } finally { connection.disconnect(); }
     }
     private void poll() {
-        if (stopped || (!shouldPoll() && !hasCallAlerts()) || !polling.compareAndSet(false, true)) return;
-        try { checkUnread(); }
-        finally { polling.set(false); }
+        // Recovery jobs run both checks once; the live service schedules each lane independently.
+        pollMessages();
+        pollCalls();
     }
-    void checkUnread() {
+    void checkUnread() { poll(); }
+
+    private static final class Session {
+        final String origin, user, token;
+        Session(String origin, String user, String token) { this.origin=origin;this.user=user;this.token=token; }
+    }
+    private Session session() throws Exception {
         String token = prefs.getString("token", ""), user = prefs.getString("userId", ""), origin = prefs.getString("origin", "");
-        if (token.isEmpty() || user.isEmpty() || origin.isEmpty()) return;
-        try {
+        if (token.isEmpty() || user.isEmpty() || origin.isEmpty()) return null;
+        synchronized(refreshLock) {
+            if (!sameSession(prefs, origin, user, token)) return null;
             JSONObject claims = new JSONObject(new String(Base64.decode(token.split("\\.")[1], Base64.URL_SAFE), StandardCharsets.UTF_8));
             if (claims.optLong("exp") < System.currentTimeMillis() / 1000 + 300) {
                 String refreshed = request(origin, "/api/v1/auth/refresh", token, true).getJSONObject("data").getString("token");
                 synchronized (prefs) {
-                    if (!sameSession(prefs, origin, user, token)) return;
+                    if (!sameSession(prefs, origin, user, token)) return null;
                     prefs.edit().putString("token", refreshed).apply();
                     token = refreshed;
                 }
             }
-            if((shouldPoll() && prefs.getBoolean("callNotify",true)) || hasCallAlerts()) {
-                try { reconcileCallAlerts(origin,user,token,prefs); }
-                catch(Exception ignored) { /* Native expiry still bounds the alert; unread delivery remains independent. */ }
-            }
-            if(!shouldPoll() || android.os.SystemClock.elapsedRealtime()<nextUnreadAt)return;
-            nextUnreadAt=android.os.SystemClock.elapsedRealtime()+8000;
+        }
+        return new Session(origin,user,token);
+    }
+
+    private void pollMessages() {
+        if (!shouldPoll() || !messagePolling.compareAndSet(false,true)) return;
+        try {
+            Session session=session();
+            if(session==null || !shouldPoll())return;
             String since = prefs.getString("since", "");
             boolean localMode = prefs.getBoolean("localMode", false);
             if (localMode && since.isEmpty()) return;
             String path = localMode ? "/api/v1/local-sync/notifications?since=" + java.net.URLEncoder.encode(since, StandardCharsets.UTF_8.name()) : "/api/v1/conversations";
-            JSONArray rows = request(origin, path, token, false).getJSONArray("data");
+            JSONArray rows = request(session.origin, path, session.token, false).getJSONArray("data");
             synchronized (prefs) {
-                if (!shouldPoll() || !sameSession(prefs, origin, user, token)) return;
-                publish(rows, prefs, user);
+                if (!shouldPoll() || !sameSession(prefs, session.origin, session.user, session.token)) return;
+                publish(rows, prefs, session.user);
             }
         } catch (Exception ignored) { /* Retry on the next check; keep the previous unread state. */ }
+        finally { messagePolling.set(false); }
+    }
+
+    private void pollCalls() {
+        if (stopped || ((!shouldPoll() || !prefs.getBoolean("callNotify",true)) && !hasCallAlerts()) || !callPolling.compareAndSet(false,true)) return;
+        try {
+            Session session=session();
+            if(session!=null)reconcileCallAlerts(session.origin,session.user,session.token,prefs);
+        } catch(Exception ignored) { /* Native expiry still bounds a call alert; message delivery has its own worker. */ }
+        finally { callPolling.set(false); }
     }
 
     /** An invitation is independent of unread message counts; cancellation is authoritative as well. */

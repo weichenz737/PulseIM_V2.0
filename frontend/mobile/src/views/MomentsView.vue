@@ -8,8 +8,8 @@ import {
   type ActionSheetAction,
 } from 'vant'
 import {
-  fetchMoments,
-  fetchUserMoments,
+  fetchMomentsPage,
+  fetchUserMomentsPage,
   markMomentsSeen,
   isVideoUrl,
   toggleMomentLike,
@@ -17,6 +17,7 @@ import {
   deleteMoment,
   updateMomentVisibility,
   type MomentItem,
+  type MomentPage,
 } from '@/api/moments'
 import { fetchContacts, fetchUserProfile, type UserProfile } from '@/api/contact'
 import { showImagePreview } from '@/utils/imagePreview'
@@ -33,6 +34,8 @@ import { createMomentMediaCacheGuard, getStableMomentMedia, loadMomentMediaWithR
 import defaultMomentsCover from '@/assets/moments-cover.jpg'
 import OwnMomentsCover from '@/components/OwnMomentsCover.vue'
 import { storeToRefs } from 'pinia'
+import { createPageRefresh } from '@/utils/pageRefresh'
+import { MOMENTS_CHANGED_EVENT } from '@/utils/momentsUpdates'
 
 const props = defineProps<{ ownOnly?: boolean; profileUserId?: string }>()
 
@@ -50,39 +53,88 @@ const userStore = useUserStore()
 const discover = useDiscoverStore()
 const { interactionUnread } = storeToRefs(discover)
 const moments = ref<MomentItem[]>([])
+const momentsPage = ref<HTMLElement | null>(null)
+const atTop = ref(true)
+const loadingMore = ref(false)
+const hasMore = ref(false)
+const nextCursor = ref<string | null>(null)
+const moreError = ref('')
 const localMediaUrls = ref<Record<string, string>>({})
 const loading = ref(true)
 const refreshing = ref(false)
 const coverRef = ref<InstanceType<typeof OwnMomentsCover> | null>(null)
 const highlightPostId = ref('')
 const mediaCacheGuard = createMomentMediaCacheGuard()
+const readyMedia = ref<Record<string, string>>({})
+const failedMedia = ref<Record<string, string>>({})
+let pageActive = true
+let hasLoaded = false
+let loadSequence = 0
+let firstActivation = true
+const pageRefresh = createPageRefresh(() => loadMoments())
+let lastFeedScrollTop = 0
 
-function mediaKey(item: MomentItem, index: number): string { return `${item.id}:${index}` }
+function syncScrollPosition() {
+  lastFeedScrollTop = momentsPage.value?.scrollTop || 0
+  atTop.value = lastFeedScrollTop <= 1
+}
+
+function onFeedScroll(event: Event) {
+  const page = event.currentTarget as HTMLElement
+  const previousTop = lastFeedScrollTop
+  syncScrollPosition()
+  if (page.scrollTop > previousTop && page.scrollHeight - page.scrollTop - page.clientHeight < 400
+      && !moreError.value) void loadMoreMoments()
+}
+
+function mediaKey(item: MomentItem, index: number): string {
+  return `${item.id}:${index}:${item.mediaFileIds?.[index] || item.images[index]}`
+}
 function mediaSrc(item: MomentItem, index: number): string {
-  return item.mediaFileIds?.[index] ? (localMediaUrls.value[mediaKey(item, index)] || '') : (item.images[index] || '')
+  const id = item.mediaFileIds?.[index]
+  if (!id) return item.images[index] || ''
+  const kind = item.mediaTypes?.[index] === 'video' ? 'video' : 'image'
+  return localMediaUrls.value[mediaKey(item, index)]
+    || getStableMomentMedia(id, kind, kind === 'video' ? 'thumb' : 'preview')?.url || ''
+}
+function onMediaLoad(item: MomentItem, index: number, event: Event) {
+  const image = event.target as HTMLImageElement
+  const key = mediaKey(item, index)
+  readyMedia.value[key] = image.currentSrc || image.getAttribute('src') || ''
+  delete failedMedia.value[key]
+}
+function onMediaError(item: MomentItem, index: number, event: Event) {
+  const key = mediaKey(item, index)
+  delete readyMedia.value[key]
+  failedMedia.value[key] = (event.target as HTMLImageElement).getAttribute('src') || ''
 }
 async function warmMomentMedia(list: MomentItem[]) {
+  const sequence = loadSequence
+  // Retain only the current feed, so refreshing a kept page cannot pin every
+  // image ever seen or grow its presentation state without a bound.
+  const keys = new Set(list.flatMap(item => (item.images || []).map((_, index) => mediaKey(item, index))))
+  for (const state of [localMediaUrls.value, readyMedia.value, failedMedia.value]) {
+    for (const key of Object.keys(state)) if (!keys.has(key)) delete state[key]
+  }
+  if (!friendMode.value) mediaCacheGuard.retain(list.flatMap(item => item.mediaFileIds || []))
   await Promise.all(list.flatMap((item) => (item.images || []).map(async (source, index) => {
     const fileId = item.mediaFileIds?.[index]
     const key = mediaKey(item, index)
     if (!fileId) return
     const kind = item.mediaTypes?.[index] === 'video' ? 'video' : 'image'
     const variant = kind === 'video' ? 'thumb' : 'preview'
-    if (localMediaUrls.value[key]) {
-      mediaCacheGuard.onLoaded(fileId, variant)
-      return
-    }
     const stable = getStableMomentMedia(fileId, kind, variant)
     if (stable) {
       mediaCacheGuard.onLoaded(fileId, stable.variant)
-      localMediaUrls.value = { ...localMediaUrls.value, [key]: stable.url }
+      localMediaUrls.value[key] = stable.url
       return
     }
+    delete localMediaUrls.value[key]
     try {
       const cacheSource = kind === 'video' ? (source || fileDownloadUrl(fileId, 'thumb')) : fileDownloadUrl(fileId, 'preview')
       const cached = await loadMomentMediaWithRetry(fileId, kind, variant, cacheSource, undefined,
-        (loadedVariant) => mediaCacheGuard.onLoaded(fileId, loadedVariant))
-      if (cached) localMediaUrls.value = { ...localMediaUrls.value, [key]: cached }
+        (loadedVariant) => { if (sequence === loadSequence) mediaCacheGuard.onLoaded(fileId, loadedVariant) })
+      if (cached && sequence === loadSequence) localMediaUrls.value[key] = cached
     } catch { /* show a placeholder for unavailable protected media */ }
   })))
 }
@@ -378,16 +430,24 @@ function suppressMomentClick(event: MouseEvent) {
 }
 
 onMounted(() => {
+  window.addEventListener(MOMENTS_CHANGED_EVENT, onMomentsChanged)
   void loadMoments()
   void discover.refreshInteractions()
 })
 
 onActivated(() => {
+  pageActive = true
+  pageRefresh.activate()
   mediaCacheGuard.activate()
   void warmMomentMedia(moments.value)
+  if (!firstActivation && (!hasLoaded || discover.momentsCount > 0)) pageRefresh.request()
+  firstActivation = false
+  void nextTick(syncScrollPosition)
 })
 
 onDeactivated(() => {
+  pageActive = false
+  pageRefresh.deactivate()
   onSheetCancel()
   clearMomentLongPress()
   momentLongPressOpened = false
@@ -399,12 +459,46 @@ watch(() => props.profileUserId, () => {
   friendCoverUrl.value = ''
   friendProfile.value = null
   moments.value = []
+  hasLoaded = false
   void loadMoments()
 })
+
+function onMomentsChanged() {
+  // Visible actions already update their row. Changes made in other pages
+  // are coalesced and applied after returning without blanking this list.
+  if (!pageActive) pageRefresh.request()
+}
+
+watch(() => discover.momentsCount, count => {
+  if (count > 0 && hasLoaded) pageRefresh.request()
+})
+
+watch(() => userStore.userId, () => {
+  loadSequence++
+  hasLoaded = false
+  moments.value = []
+  localMediaUrls.value = {}
+  readyMedia.value = {}
+  failedMedia.value = {}
+  friendProfile.value = null
+  friendCoverUrl.value = ''
+  friendCoverSequence++
+  mediaCacheGuard.reset()
+  refreshing.value = false
+  loadingMore.value = false
+  nextCursor.value = null
+  hasMore.value = false
+  moreError.value = ''
+  loading.value = true
+  if (pageActive && userStore.userId) void loadMoments()
+}, { flush: 'sync' })
 
 watch(moments, (list) => { void warmMomentMedia(list) }, { deep: true })
 
 onUnmounted(() => {
+  loadSequence++
+  pageRefresh.deactivate()
+  window.removeEventListener(MOMENTS_CHANGED_EVENT, onMomentsChanged)
   friendCoverSequence++
   onSheetCancel()
   clearMomentLongPress()
@@ -441,8 +535,9 @@ async function focusPostFromQuery() {
   }, 2200)
 }
 
-async function fetchPageMoments(): Promise<MomentItem[]> {
+async function fetchPageMoments(cursor?: string): Promise<MomentPage> {
   if (props.profileUserId) {
+    if (cursor) return fetchUserMomentsPage(props.profileUserId, cursor)
     const profile = await fetchUserProfile(props.profileUserId)
     friendProfile.value = profile
     if (profile.blocked || profile.friendStatus === 'blocked') throw new Error('已拉黑对方，无法查看朋友圈')
@@ -458,42 +553,83 @@ async function fetchPageMoments(): Promise<MomentItem[]> {
           if (sequence === friendCoverSequence && url) friendCoverUrl.value = url
         })
     }
-    return fetchUserMoments(props.profileUserId)
+    return fetchUserMomentsPage(props.profileUserId)
   }
-  return props.ownOnly ? fetchUserMoments(String(userStore.userId)) : fetchMoments()
+  return props.ownOnly ? fetchUserMomentsPage(String(userStore.userId), cursor) : fetchMomentsPage(cursor)
+}
+
+function replacePage(page: MomentPage) {
+  moments.value = page.list.filter(m => m.id && m.id !== 'undefined')
+  nextCursor.value = page.nextCursor
+  hasMore.value = page.hasMore
+  moreError.value = ''
+  hasLoaded = true
+}
+
+async function loadMoreMoments() {
+  if (!pageActive || loading.value || refreshing.value || loadingMore.value || !hasMore.value || !nextCursor.value) return
+  const sequence = loadSequence, cursor = nextCursor.value
+  loadingMore.value = true
+  moreError.value = ''
+  try {
+    const page = await fetchPageMoments(cursor)
+    if (sequence !== loadSequence) return
+    if (page.hasMore && page.nextCursor === cursor) throw new Error('分页位置未更新，请重试')
+    const ids = new Set(moments.value.map(item => item.id))
+    const added = page.list.filter(item => {
+      if (!item.id || item.id === 'undefined' || ids.has(item.id)) return false
+      ids.add(item.id)
+      return true
+    })
+    moments.value.push(...added)
+    nextCursor.value = page.nextCursor
+    hasMore.value = page.hasMore
+  } catch (e) {
+    if (sequence === loadSequence) moreError.value = e instanceof Error ? e.message : '加载失败'
+  } finally {
+    if (sequence === loadSequence) loadingMore.value = false
+  }
 }
 
 async function loadMoments() {
-  loading.value = true
+  const sequence = ++loadSequence
+  loadingMore.value = false
+  loading.value = !hasLoaded
   try {
-    const [list] = await Promise.all([fetchPageMoments(), coverRef.value?.refresh()])
-    moments.value = Array.isArray(list) ? list.filter((m) => m.id && m.id !== 'undefined') : []
+    const page = await fetchPageMoments()
+    if (sequence !== loadSequence) return
+    replacePage(page)
     if (!props.ownOnly && !friendMode.value) void markMomentsSeen()
       .then(() => {
-        discover.clearMomentsBadge()
+        if (sequence === loadSequence) discover.clearMomentsBadge()
       })
       .catch(() => {
         /* ignore */
       })
   } catch (e) {
+    if (sequence !== loadSequence) return
     console.error('[moments] load failed', e)
-    moments.value = []
     showToast(e instanceof Error ? e.message : '朋友圈加载失败，请稍后重试')
   } finally {
-    loading.value = false
-    await focusPostFromQuery()
+    if (sequence === loadSequence) {
+      loading.value = false
+      await focusPostFromQuery()
+    }
   }
 }
 
 async function onPullRefresh() {
+  const sequence = ++loadSequence
+  loadingMore.value = false
   refreshing.value = true
   try {
-    const [list] = await Promise.all([fetchPageMoments(), coverRef.value?.refresh()])
-    moments.value = Array.isArray(list) ? list.filter((m) => m.id && m.id !== 'undefined') : []
+    const [page] = await Promise.all([fetchPageMoments(), coverRef.value?.refresh(true)])
+    if (sequence !== loadSequence) return
+    replacePage(page)
   } catch (e) {
-    showToast(e instanceof Error ? e.message : '刷新失败')
+    if (sequence === loadSequence) showToast(e instanceof Error ? e.message : '刷新失败')
   } finally {
-    refreshing.value = false
+    if (sequence === loadSequence) { refreshing.value = false; loading.value = false }
   }
 }
 
@@ -530,7 +666,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
 </script>
 
 <template>
-  <div class="moments-page">
+  <div ref="momentsPage" class="moments-page" @scroll.passive="onFeedScroll" @touchstart.capture.passive="syncScrollPosition">
     <header class="pulse-page-nav moments-header page-header">
       <div class="header-left">
         <button type="button" class="icon-btn" @click="goBack" aria-label="返回">
@@ -553,6 +689,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
 
     <van-pull-refresh
       v-model="refreshing"
+      :disabled="!atTop || loading || loadingMore"
       class="list-pull"
       pulling-text="下拉刷新"
       loosing-text="释放刷新"
@@ -628,10 +765,20 @@ async function openMediaPreview(item: MomentItem, index: number) {
                 :key="idx"
                 type="button"
                 class="media-thumb"
+                :aria-label="item.mediaTypes?.[idx] === 'video' ? '播放视频' : '查看图片'"
                 @click="openMediaPreview(item, idx)"
               >
-                <img v-if="item.mediaTypes?.[idx] === 'video'" :src="mediaSrc(item, idx)" alt="视频封面" class="grid-img" />
-                <img v-else :src="mediaSrc(item, idx)" alt="" class="grid-img" />
+                <span
+                  v-if="!mediaSrc(item, idx) || readyMedia[mediaKey(item, idx)] !== mediaSrc(item, idx)"
+                  class="media-placeholder"
+                >
+                  <AppIcon name="image" />
+                  <span>{{ failedMedia[mediaKey(item, idx)] && failedMedia[mediaKey(item, idx)] === mediaSrc(item, idx) ? '图片暂不可用' : '图片加载中' }}</span>
+                </span>
+                <img v-if="mediaSrc(item, idx)" :src="mediaSrc(item, idx)"
+                  :alt="item.mediaTypes?.[idx] === 'video' ? '视频封面' : ''" class="grid-img"
+                  :class="{ 'media-ready': readyMedia[mediaKey(item, idx)] === mediaSrc(item, idx) }"
+                  decoding="async" @load="onMediaLoad(item, idx, $event)" @error="onMediaError(item, idx, $event)" />
                 <span v-if="item.mediaTypes?.[idx] === 'video' || isVideoUrl(media)" class="video-play">
                   <AppIcon class="material-symbols-outlined" name="play_circle" />
                 </span>
@@ -696,6 +843,12 @@ async function openMediaPreview(item: MomentItem, index: number) {
         <div v-if="index < moments.length - 1" class="feed-divider" />
       </template>
     </section>
+    <div v-if="!loading && moments.length" class="feed-pagination">
+      <button v-if="hasMore" type="button" :disabled="loadingMore" @click="loadMoreMoments">
+        {{ loadingMore ? '加载中…' : moreError ? '加载失败，点击重试' : '加载更多' }}
+      </button>
+      <span v-else>没有更多动态了</span>
+    </div>
     </van-pull-refresh>
 
     <van-action-sheet
@@ -712,9 +865,29 @@ async function openMediaPreview(item: MomentItem, index: number) {
 
 <style scoped>
 .moments-page {
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   background: var(--pulse-page-bg, var(--pulse-bg));
   padding-bottom: 24px;
+}
+
+.feed-pagination {
+  padding: 20px 16px;
+  text-align: center;
+  color: var(--pulse-text-secondary);
+  font-size: var(--pulse-font-caption);
+}
+.feed-pagination button {
+  border: 0;
+  background: transparent;
+  color: var(--pulse-primary);
+  padding: 12px 24px;
+  font: inherit;
 }
 
 .moments-header {
@@ -940,6 +1113,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
 .image-grid {
   display: grid;
   gap: 4px;
+  width: 100%;
   max-width: 280px;
 }
 
@@ -963,25 +1137,45 @@ async function openMediaPreview(item: MomentItem, index: number) {
 }
 
 .grid-img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  aspect-ratio: 1;
+  height: 100%;
   object-fit: cover;
   border-radius: 4px;
   background: var(--pulse-surface-highest);
   display: block;
   pointer-events: none;
+  opacity: 0;
 }
+
+.grid-img.media-ready { opacity: 1; }
 
 .media-thumb {
   position: relative;
   padding: 0;
   border: none;
-  background: transparent;
+  background: var(--pulse-surface-highest);
   cursor: pointer;
   display: block;
   width: 100%;
+  aspect-ratio: 1;
+  min-width: 0;
   border-radius: 4px;
   overflow: hidden;
+}
+
+.media-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--pulse-text-secondary);
+  font-size: 11px;
+  pointer-events: none;
 }
 
 .media-thumb:active {

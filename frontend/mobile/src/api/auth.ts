@@ -39,7 +39,7 @@ interface BackendLoginVO {
 
 function mapLogin(vo: BackendLoginVO | null | undefined): LoginResult {
   if (!vo || typeof vo !== 'object') {
-    throw new Error('登录接口未返回用户信息，请检查 App 网络和服务器地址')
+    throw new Error('登录服务返回异常，请稍后重试')
   }
   const token = String(vo.token || '').trim()
   if (!token) {

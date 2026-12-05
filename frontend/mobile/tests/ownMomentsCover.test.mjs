@@ -28,6 +28,13 @@ function environment(options={}){
  return{create,user,storage,updates,controllers,fail(value){failUpdate=value},upload(fn){upload=fn}}
 }
 const file={type:'image/png',size:100,name:'cover.png'}
+test('returning reuses the loaded cover profile until an explicit refresh',async()=>{
+ let reads=0;const env=environment({profile:async()=>{reads++;return{nickname:'Current',avatarUrl:'',momentsCoverUrl:'/files/old/download'}}}),a=env.create();await settle()
+ assert.equal(reads,1)
+ a.hooks.onDeactivated();a.hooks.onActivated();await settle();assert.equal(reads,1)
+ await a.refresh(true);assert.equal(reads,2)
+ a.hooks.onDeactivated();a.hooks.onActivated();await settle();assert.equal(reads,2)
+})
 test('saving either header persists the same source and synchronizes the other header',async()=>{
  const env=environment(),a=env.create(),b=env.create();await settle()
  assert.equal(a.coverUrl.value,'blob:old');assert.equal(b.coverUrl.value,'blob:old')

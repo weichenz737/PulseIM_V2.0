@@ -151,6 +151,7 @@ const cachedRootPages = [
   'FriendPermissionView',
   'FavoritesView',
   'WalletView',
+  'MomentsView',
 ].map(routeFrameName)
 const routeLoading = ref(false)
 let routeLoadingTimer: number | null = null

@@ -1,3 +1,4 @@
+import { notifyMomentsChanged } from '@/utils/momentsUpdates'
 import http, { type ApiResult } from './http'
 import { extractChatFileId, fileDownloadUrl, resolveAvatarUrl, resolveFileUrl } from './file'
 
@@ -209,6 +210,30 @@ export function videoThumbSrc(url: string): string {
   return `${url}#t=0.001`
 }
 
+export interface MomentPage {
+  list: MomentItem[]
+  nextCursor: string | null
+  hasMore: boolean
+}
+
+async function fetchMomentPage(path: string, cursor?: string): Promise<MomentPage> {
+  const { data } = await http.get<ApiResult<{ list: BackendMomentVO[]; nextCursor?: string; hasMore?: boolean }>>(path, {
+    params: { limit: 10, ...(cursor ? { cursor } : {}) },
+  })
+  if (!Array.isArray(data.data?.list)) throw new Error('朋友圈分页数据无效，请重试')
+  const nextCursor = data.data.nextCursor || null
+  if (data.data.hasMore && !nextCursor) throw new Error('朋友圈分页数据无效，请重试')
+  return { list: data.data.list.map(mapMoment).filter(m => !!m.id), nextCursor, hasMore: !!data.data.hasMore }
+}
+
+export function fetchMomentsPage(cursor?: string): Promise<MomentPage> {
+  return fetchMomentPage('/v1/moments/page', cursor)
+}
+
+export function fetchUserMomentsPage(userId: string, cursor?: string): Promise<MomentPage> {
+  return fetchMomentPage(`/v1/users/${encodeURIComponent(userId)}/moments/page`, cursor)
+}
+
 export async function fetchMoments(): Promise<MomentItem[]> {
   const { data } = await http.get<ApiResult<BackendMomentVO[]>>('/v1/moments')
   const raw = Array.isArray(data.data) ? data.data : []
@@ -238,6 +263,7 @@ export async function publishMoment(payload: PublishMomentPayload): Promise<void
     latitude: payload.latitude,
     longitude: payload.longitude,
   })
+  notifyMomentsChanged()
 }
 
 export async function checkDynamicContent(content: string): Promise<void> {
@@ -268,11 +294,13 @@ export async function markMomentsSeen(): Promise<void> {
 
 export async function toggleMomentLike(id: string): Promise<MomentItem> {
   const { data } = await http.post<ApiResult<BackendMomentVO>>(`/v1/moments/${id}/like`)
+  notifyMomentsChanged()
   return mapMoment(data.data)
 }
 
 export async function toggleMomentFavorite(id: string): Promise<MomentItem> {
   const { data } = await http.post<ApiResult<BackendMomentVO>>(`/v1/moments/${id}/favorite`)
+  notifyMomentsChanged()
   return mapMoment(data.data)
 }
 
@@ -294,15 +322,18 @@ export async function addMomentComment(
     `/v1/moments/${id}/comments`,
     body,
   )
+  notifyMomentsChanged()
   return mapComment(data.data || {})
 }
 
 export async function deleteMomentComment(commentId: string): Promise<void> {
   await http.post(`/v1/moments/comments/${commentId}/delete`)
+  notifyMomentsChanged()
 }
 
 export async function deleteMoment(id: string): Promise<void> {
   await http.post(`/v1/moments/${id}/delete`)
+  notifyMomentsChanged()
 }
 
 export async function updateMomentVisibility(
@@ -314,6 +345,7 @@ export async function updateMomentVisibility(
     visibility,
     visibleUserIds: visibleUserIds.map((x) => Number(x)),
   })
+  notifyMomentsChanged()
   return mapMoment(data.data)
 }
 

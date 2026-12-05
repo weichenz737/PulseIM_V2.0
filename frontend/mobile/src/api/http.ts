@@ -214,12 +214,12 @@ http.interceptors.response.use(
     }
     const responseData = error.response?.data as { message?: string } | undefined
     const networkMessage = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT'
-      ? '连接服务器超时，请检查服务器地址和网络后重试'
+      ? '连接服务器超时，请检查网络后重试'
       : !error.response
-        ? '无法连接服务器，请检查服务器地址、网络及本地服务是否已启动'
+        ? '无法连接服务器，请检查网络或稍后重试'
         : status === 401 ? '账号或密码错误，或登录已过期，请重新登录'
           : status === 403 ? '访问被拒绝，请确认账号状态和访问权限'
-            : status === 404 ? '服务器接口不存在，请检查服务器地址'
+            : status === 404 ? '服务器接口暂不可用，请稍后重试'
               : status === 429 ? '操作过于频繁，请稍后重试'
                 : status >= 500 ? '服务器暂时异常，请稍后重试'
                   : '请求失败，请检查输入信息后重试'

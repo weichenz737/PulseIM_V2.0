@@ -121,6 +121,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override public void onPause() {
         PulseKeepAliveService.activityResumed = false;
+        BackgroundMessagePoller.wakeForMessages();
         BackgroundMessagePoller.wakeForCalls();
         super.onPause();
     }

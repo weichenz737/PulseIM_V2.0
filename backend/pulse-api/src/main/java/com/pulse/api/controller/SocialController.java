@@ -13,6 +13,7 @@ import com.pulse.api.vo.MessageVO;
 import com.pulse.api.vo.MomentCommentVO;
 import com.pulse.api.vo.MomentInteractionVO;
 import com.pulse.api.vo.MomentVO;
+import com.pulse.api.vo.MomentPageVO;
 import com.pulse.api.vo.MomentsUpdateVO;
 import com.pulse.api.vo.PrivacySettingsVO;
 import com.pulse.api.vo.UserProfileVO;
@@ -66,6 +67,11 @@ public class SocialController {
     }
 
     /** 查询用户在线状态（IM WebSocket 写入 Redis）；被对方拉黑时返回离线 */
+    @GetMapping("/users/online")
+    public R<Map<String, Map<String, Boolean>>> usersOnline(@RequestParam("userIds") List<Long> userIds) {
+        return R.ok(socialService.listUsersOnline(AuthContext.currentUserId(), userIds));
+    }
+
     @GetMapping("/users/{userId}/online")
     public R<Map<String, Object>> userOnline(@PathVariable("userId") Long userId) {
         boolean hidden = socialService.isOnlineHiddenFor(AuthContext.currentUserId(), userId);
@@ -399,6 +405,19 @@ public class SocialController {
     @GetMapping("/user/search")
     public R<UserProfileVO> search(@RequestParam String phone) {
         return R.ok(socialService.searchByPhone(phone));
+    }
+
+    @GetMapping("/moments/page")
+    public R<MomentPageVO> momentsPage(@RequestParam(value = "cursor", required = false) String cursor,
+            @RequestParam(value = "limit", defaultValue = "10") int limit) {
+        return R.ok(socialService.listMomentsPage(AuthContext.currentUserId(), null, cursor, limit));
+    }
+
+    @GetMapping("/users/{userId}/moments/page")
+    public R<MomentPageVO> userMomentsPage(@PathVariable("userId") Long userId,
+            @RequestParam(value = "cursor", required = false) String cursor,
+            @RequestParam(value = "limit", defaultValue = "10") int limit) {
+        return R.ok(socialService.listMomentsPage(AuthContext.currentUserId(), userId, cursor, limit));
     }
 
     @GetMapping("/moments")

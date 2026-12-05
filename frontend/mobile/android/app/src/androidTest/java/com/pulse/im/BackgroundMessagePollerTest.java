@@ -2,7 +2,6 @@ package com.pulse.im;
 
 import android.app.NotificationManager;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.util.Base64;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -10,7 +9,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
 import java.util.concurrent.*;
 import static org.junit.Assert.*;
 
@@ -18,14 +16,14 @@ import static org.junit.Assert.*;
 public class BackgroundMessagePollerTest {
     @Test public void receivesInBackgroundWithoutWebViewAndDoesNotRepeatSameSnapshot() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        var prefs = context.getSharedPreferences("pulse_messaging", Context.MODE_PRIVATE);
-        Map<String, ?> original = prefs.getAll();
+        String name="qa-background-message-"+java.util.UUID.randomUUID();
+        var prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE);
         boolean resumed=PulseKeepAliveService.activityResumed;
         PulseKeepAliveService.activityResumed=false;
         var manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         int notificationId = 300000000 + Math.floorMod("77719081".hashCode(), 10000000);
         ExecutorService worker = Executors.newSingleThreadExecutor();
-        BackgroundMessagePoller poller = new BackgroundMessagePoller(context);
+        BackgroundMessagePoller poller = new BackgroundMessagePoller(context,prefs,data->{});
         try (ServerSocket server = new ServerSocket(0)) {
             String payload = Base64.encodeToString(("{\"exp\":" + (System.currentTimeMillis()/1000+3600) + "}").getBytes(StandardCharsets.UTF_8), Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
             prefs.edit().clear().putString("userId", "test-native-notifications")
@@ -50,26 +48,17 @@ public class BackgroundMessagePollerTest {
                 } catch(Exception e) { throw new RuntimeException(e); }
             });
             var poll = BackgroundMessagePoller.class.getDeclaredMethod("poll"); poll.setAccessible(true);
-            var next=BackgroundMessagePoller.class.getDeclaredField("nextUnreadAt");next.setAccessible(true);
             poll.invoke(poller);
             assertFalse(hasNotification(manager, notificationId));
-            next.setLong(poller,0);
             poll.invoke(poller);
             assertTrue("Background message must post a native notification", hasNotification(manager, notificationId));
             long posted = postedTime(manager, notificationId);
-            next.setLong(poller,0);
             poll.invoke(poller);
             assertEquals("Unchanged snapshot must not post a duplicate", posted, postedTime(manager, notificationId));
             responder.get(10, TimeUnit.SECONDS);
         } finally {
             poller.stop();worker.shutdownNow();manager.cancel(notificationId);
-            SharedPreferences.Editor edit=prefs.edit().clear();
-            original.forEach((key,value) -> {
-                if(value instanceof String) edit.putString(key,(String)value);
-                else if(value instanceof Boolean) edit.putBoolean(key,(Boolean)value);
-                else if(value instanceof Integer) edit.putInt(key,(Integer)value);
-                else if(value instanceof Long) edit.putLong(key,(Long)value);
-            });edit.commit();
+            context.deleteSharedPreferences(name);
             PulseKeepAliveService.activityResumed=resumed;
         }
     }
