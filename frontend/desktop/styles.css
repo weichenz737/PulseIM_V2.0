@@ -436,7 +436,7 @@ html[data-electron='true'] .desktop-login-shell select { -webkit-app-region: no-
 .desktop-redpacket-cover, .desktop-transfer-cover { position: relative; overflow: hidden; border-radius: 0; }
 .desktop-redpacket-cover { min-height: 242px; padding: 28px 24px 24px; background: radial-gradient(circle at 14% 12%, rgba(255,255,255,.18), transparent 30%), radial-gradient(circle at 92% 88%, rgba(255,214,100,.2), transparent 34%), linear-gradient(145deg, #f17b47 0%, #e9453e 52%, #bd2530 100%); box-shadow: inset 0 -45px 80px rgba(108,12,25,.16); color: #fff; text-align: center; }
 .desktop-redpacket-cover::before, .desktop-transfer-cover::before { position: absolute; top: 18px; left: 24px; color: rgba(255,255,255,.72); font-size: 11px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; }
-.desktop-redpacket-cover::before { content: 'PULSE · RED PACKET'; }
+.desktop-redpacket-cover::before { content: 'ECHO · RED PACKET'; }
 .desktop-redpacket-cover::after, .desktop-transfer-cover::after { position: absolute; right: -60px; bottom: -92px; width: 210px; height: 210px; border: 1px solid rgba(255,255,255,.12); border-radius: 50%; box-shadow: 0 0 0 22px rgba(255,255,255,.035), 0 0 0 44px rgba(255,255,255,.025); content: ''; }
 .desktop-redpacket-cover > *, .desktop-transfer-cover > * { position: relative; z-index: 1; }
 .desktop-redpacket-cover strong { max-width: 88%; margin: 25px auto 0; font-size: 18px; letter-spacing: .02em; }
@@ -462,7 +462,7 @@ html[data-electron='true'] .desktop-login-shell select { -webkit-app-region: no-
 .desktop-redpacket-detail .desktop-modal-actions .btn, .desktop-transfer-detail .desktop-modal-actions .btn { width: 100%; height: 42px; border-radius: 12px; font-size: 13px; font-weight: 800; }
 .desktop-redpacket-status, .desktop-transfer-status { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 42px; padding: 0 13px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--muted-strong); font-size: 12px; font-weight: 700; }
 .desktop-transfer-cover { min-height: 226px; padding: 28px 24px 25px; background: radial-gradient(circle at 15% 10%, rgba(255,255,255,.2), transparent 30%), radial-gradient(circle at 90% 88%, rgba(123,219,255,.18), transparent 35%), linear-gradient(145deg, #35b8ff 0%, #247eea 54%, #174bc5 100%); color: #fff; text-align: center; box-shadow: inset 0 -45px 80px rgba(4,35,117,.18); }
-.desktop-transfer-cover::before { content: 'PULSE · TRANSFER'; }
+.desktop-transfer-cover::before { content: 'ECHO · TRANSFER'; }
 .desktop-transfer-cover strong { max-width: 90%; margin: 27px auto 0; font-size: 18px; letter-spacing: .02em; }
 .desktop-transfer-cover b { margin-top: 20px; font-size: 40px; letter-spacing: -.04em; text-shadow: 0 5px 18px rgba(4,35,117,.22); }
 .desktop-transfer-cover p { max-width: 88%; margin: 11px auto 0; color: rgba(255,255,255,.84); font-size: 13px; line-height: 1.5; }

@@ -86,7 +86,7 @@ async function post(options: CallNotice, incoming: boolean) {
     const body = incoming ? group ? `${options.nickname || '群成员'}邀请你加入${kind}` : `邀请你${kind}通话`
       : `未接${kind}通话`
     await alerts.postCall({
-      timeoutMs, id, title: options.title || options.nickname || 'Pulse', body, incoming, ringtoneKey,
+      timeoutMs, id, title: options.title || options.nickname || 'Echo', body, incoming, ringtoneKey,
       actionTypeId: incoming && settings.callQuick ? CALL_QUICK_ACTION_TYPE : undefined,
       extra: { userId: identity.userId, server: identity.server, callId: options.callId, mediaType: options.mediaType || 'audio', group },
     })

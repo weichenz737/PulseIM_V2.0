@@ -13,8 +13,6 @@ const savingKey = ref<SystemTextKey | ''>('')
 const forms = reactive<Record<SystemTextKey, TextForm>>({
   privacy_policy: { title: '隐私政策', content: '' },
   service_terms: { title: '服务条款', content: '' },
-  community_join_agreement: { title: '圈子加入协议', content: '' },
-  community_create_agreement: { title: '圈子创建协议', content: '' },
   account_deletion_agreement: { title: '账号注销协议', content: '' },
 })
 

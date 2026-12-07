@@ -84,7 +84,7 @@ watch(
           <el-input
             v-model="query.keyword"
             clearable
-            placeholder="用户 / 被拉黑昵称、手机、PulseID"
+            placeholder="用户 / 被拉黑昵称、手机、EchoID"
             style="width: 260px"
             @keyup.enter="handleSearch"
           />

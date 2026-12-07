@@ -192,7 +192,7 @@ watch(
           <el-input
             v-model="query.keyword"
             clearable
-            placeholder="用户 / 好友 / 备注、手机、PulseID"
+            placeholder="用户 / 好友 / 备注、手机、EchoID"
             style="width: 260px"
             @keyup.enter="handleSearch"
           />
@@ -301,7 +301,7 @@ watch(
             clearable
             :remote-method="searchUsers"
             :loading="searching"
-            placeholder="搜索昵称、手机号或 PulseID"
+            placeholder="搜索昵称、手机号或 EchoID"
             style="width: 100%"
           >
             <el-option
@@ -322,7 +322,7 @@ watch(
             clearable
             :remote-method="searchUsers"
             :loading="searching"
-            placeholder="搜索昵称、手机号或 PulseID"
+            placeholder="搜索昵称、手机号或 EchoID"
             style="width: 100%"
           >
             <el-option

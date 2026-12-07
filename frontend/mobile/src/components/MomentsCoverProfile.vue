@@ -22,7 +22,7 @@ defineEmits<{ cover: []; avatar: [] }>()
       @click="$emit('cover')" />
     <div class="moments-profile-identity" @click.stop>
       <div class="moments-profile-text">
-        <h2>{{ nickname || 'Pulse 用户' }}</h2>
+        <h2>{{ nickname || 'Echo 用户' }}</h2>
       </div>
       <button v-if="avatarLabel" type="button" class="moments-profile-avatar-link"
         :aria-label="avatarLabel" @click="$emit('avatar')">

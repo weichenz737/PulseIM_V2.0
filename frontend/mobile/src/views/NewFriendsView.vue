@@ -174,7 +174,7 @@ function statusText(item: FriendRequestItem) {
     </header>
 
     <main class="page-main">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="list-pull"
         pulling-text="下拉刷新"
@@ -250,7 +250,7 @@ function statusText(item: FriendRequestItem) {
             </template>
           </van-swipe-cell>
         </div>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </main>
 
     <div v-if="acceptVisible" class="dialog-mask" @click.self="closeAccept">

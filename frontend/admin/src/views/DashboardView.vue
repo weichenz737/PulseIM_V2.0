@@ -231,7 +231,7 @@ onMounted(loadDashboard)
   <div class="dashboard-page" v-loading="loading">
     <div class="dashboard-heading">
       <div>
-        <div class="eyebrow">PULSE ADMIN</div>
+        <div class="eyebrow">ECHO ADMIN</div>
         <h1>数据运营中心</h1>
         <p>实时掌握平台用户、消息与内容运营状态</p>
       </div>
@@ -325,7 +325,6 @@ onMounted(loadDashboard)
       <div class="panel risk-panel">
         <div class="panel-heading"><div><h3>风控数据</h3><span>所选范围安全监控</span></div><el-icon color="#ef4444"><Warning /></el-icon></div>
         <div class="risk-list">
-          <div class="risk-item" @click="go('/community-reports')"><span><i class="risk-icon report">!</i>今日举报</span><b>{{ formatNumber(riskStat.report) }}</b><el-icon><ArrowUp /></el-icon></div>
           <div class="risk-item" @click="go('/sensitive-words')"><span><i class="risk-icon word">文</i>敏感词触发</span><b>{{ formatNumber(riskStat.sensitiveWord) }}</b><el-icon><ArrowUp /></el-icon></div>
           <div class="risk-item" @click="go({ path: '/users', query: { status: '0' } })"><span><i class="risk-icon blocked">禁</i>封禁用户</span><b>{{ formatNumber(riskStat.blocked) }}</b><el-icon><ArrowDown /></el-icon></div>
           <div class="risk-item" @click="go('/login-logs')"><span><i class="risk-icon login">↗</i>异常登录</span><b>{{ formatNumber(riskStat.abnormalLogin) }}</b><el-icon><ArrowUp /></el-icon></div>

@@ -935,6 +935,9 @@ function goSearch() {
     <header class="pulse-page-nav page-header tab-home-header home-tab-header">
       <h1 class="page-title">消息</h1>
       <div class="home-tab-actions">
+        <button type="button" class="icon-btn" aria-label="搜索" title="搜索" @click="goSearch">
+          <AppIcon name="search" :size="24" />
+        </button>
           <button
             v-if="hasDesktopSession"
             type="button"
@@ -966,12 +969,6 @@ function goSearch() {
 
       </div>
     </header>
-    <div class="top-row">
-        <div class="search-pill" role="button" tabindex="0" @click="goSearch" @keyup.enter="goSearch">
-          <AppIcon name="search" class="search-ico" :size="20" />
-          <span class="search-placeholder">搜索</span>
-        </div>
-    </div>
     <p v-if="listLoadFailed" class="local-list-status connection-error" role="status">无法连接服务器，请检查网络后重试</p>
 
     </div>
@@ -993,7 +990,7 @@ function goSearch() {
     </button>
 
     <div ref="scrollBodyRef" class="scroll-body">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="page-pull"
         pulling-text="下拉刷新"
@@ -1099,7 +1096,7 @@ function goSearch() {
           <!-- 占满剩余高度，保证空白处也落在刷新触控区内 -->
           <div class="pull-filler" aria-hidden="true" />
         </div>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </div>
 
     <!-- 编辑模式底部操作栏 -->
@@ -1253,40 +1250,6 @@ function goSearch() {
 
 .desktop-session-btn .material-symbols-outlined {
   font-size: 24px;
-}
-
-.top-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.search-pill {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: var(--pulse-surface-high);
-  border: 1px solid rgba(65, 71, 85, 0.35);
-  cursor: pointer;
-}
-
-.search-ico {
-  width: 20px;
-  height: 20px;
-  color: var(--pulse-text-secondary);
-  flex-shrink: 0;
-}
-
-.search-placeholder {
-  flex: 1;
-  min-width: 0;
-  color: var(--pulse-text-secondary);
-  font-size: var(--pulse-content-font-size, 15px);
-  line-height: calc(20px * var(--pulse-font-scale, 1));
 }
 
 .more-btn {
@@ -1938,19 +1901,6 @@ function goSearch() {
 :root[data-theme='light'] .top-bar .desktop-session-btn {
   color: #14243a;
 }
-
-:root[data-theme='light'] .top-bar .search-pill {
-  background: rgba(255, 255, 255, 0.24);
-  border-color: rgba(255, 255, 255, 0.28);
-}
-
-:root[data-theme='light'] .top-bar .search-ico,
-:root[data-theme='light'] .top-bar .search-placeholder {
-  /* 浅色半透明白底上用深色文字，保证可读 */
-  color: #14243a;
-}
-
-
 
 :root[data-theme='light'] .top-bar .more-btn {
   background: rgba(255, 255, 255, 0.24);

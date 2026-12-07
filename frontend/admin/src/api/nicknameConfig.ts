@@ -2,7 +2,6 @@ import http, { type ApiResult } from './http'
 
 export interface NicknameConfig {
   userNicknameMaxLength: number
-  communityNicknameMaxLength: number
   updatedAt?: string
 }
 
@@ -12,7 +11,7 @@ export async function fetchNicknameConfig(): Promise<NicknameConfig> {
 }
 
 export async function updateNicknameConfig(
-  payload: Pick<NicknameConfig, 'userNicknameMaxLength' | 'communityNicknameMaxLength'>,
+  payload: Pick<NicknameConfig, 'userNicknameMaxLength'>,
 ): Promise<NicknameConfig> {
   const { data } = await http.put<ApiResult<NicknameConfig>>('/admin/nickname-config', payload)
   return data.data

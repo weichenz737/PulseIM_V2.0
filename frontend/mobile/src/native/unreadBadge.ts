@@ -181,7 +181,7 @@ export async function notifyIncomingMessage(options: {
     await scheduleNotifications([
       {
         id: NO_PREVIEW_NOTIFICATION_ID,
-        title: 'Pulse',
+        title: 'Echo',
         body: `你收到了 ${noPreviewCount} 条消息`,
         smallIcon: 'ic_stat_pulse',
         iconColor: '#3B82F6',
@@ -212,7 +212,7 @@ export async function notifyIncomingMessage(options: {
     {
       id: notificationId,
       group: isAndroid ? UNREAD_GROUP : undefined,
-      title: options.title?.trim() || 'Pulse',
+      title: options.title?.trim() || 'Echo',
       body: options.body?.trim() || '你收到一条新消息',
       smallIcon: 'ic_stat_pulse',
       iconColor: '#3B82F6',

@@ -212,7 +212,7 @@ onBeforeUnmount(() => { listSequence += 1; closeEditor(); closeDetail() })
     <el-card v-else shadow="never">
       <template #header><strong>充值审核</strong></template>
       <div class="toolbar">
-        <el-input v-model="keyword" clearable placeholder="申请单号 / 用户昵称 / Pulse ID" @keyup.enter="search" />
+        <el-input v-model="keyword" clearable placeholder="申请单号 / 用户昵称 / Echo ID" @keyup.enter="search" />
         <el-select v-model="status" clearable placeholder="全部状态" @change="search">
           <el-option v-for="(label, key) in statuses" :key="key" :label="label" :value="key" />
         </el-select>

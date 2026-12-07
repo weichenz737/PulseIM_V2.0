@@ -1160,12 +1160,12 @@ function notifyDesktopMessage(conversation, message) {
   if (message?.mine || isDesktopSystemMessage(message)) return
   const body = desktopNotificationText(message)
   void window.pulseDesktop?.showNotification?.({
-    title: conversation?.name || 'Pulse',
+    title: conversation?.name || 'Echo',
     body,
     conversationId: String(conversation?.id || ''),
     messageId: String(message?.id || message?.msgId || ''),
   })
-  if (!window.pulseDesktop?.showNotification) showToast(`${conversation?.name || 'Pulse'}：${body}`)
+  if (!window.pulseDesktop?.showNotification) showToast(`${conversation?.name || 'Echo'}：${body}`)
 }
 
 let conversations = []
@@ -1526,7 +1526,7 @@ function mapRemoteContact(item) {
     signature: String(item.signature || '').trim(),
     meta: name !== originalName
       ? originalName
-      : `Pulse ID ${item.pulseId || item.userId}`,
+      : `Echo ID ${item.pulseId || item.userId}`,
     status: item.online ? '在线' : '最近活跃',
     tag,
     fileTransferAssistant: Boolean(item.fileTransferAssistant),
@@ -4069,7 +4069,7 @@ async function openDesktopProtectedFile(file) {
   // not block it after the authenticated Blob request finishes.
   const popup = window.open('', '_blank')
   try {
-    if (popup) popup.document.title = file?.name || 'Pulse 文件'
+    if (popup) popup.document.title = file?.name || 'Echo 文件'
     showToast('正在打开文件…')
     const category = desktopFilePreviewKind(file) === 'video'
       ? 'video'
@@ -4902,7 +4902,7 @@ function syncDesktopPresenceVisibility() {
   })
   document.querySelectorAll('.profile-context p').forEach((element) => {
     if (!(element instanceof HTMLElement)) return
-    if (hidden) element.textContent = 'Pulse 联系人'
+    if (hidden) element.textContent = 'Echo 联系人'
     else if (selected?.online) element.textContent = '在线，随时可以聊天'
     else element.textContent = '最近活跃于昨天'
   })
@@ -6094,8 +6094,8 @@ function render(force = false) {
 function renderLoginAccessNotice(title, message) {
   return `<main class="desktop-login-shell">
     <section class="login-card">
-      <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Pulse</strong><small>同步每一刻</small></div></div>
-      <div class="login-heading"><span class="eyebrow">PULSE DESKTOP</span><h1>${title}</h1><p>${message}</p></div>
+      <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Echo</strong><small>同步每一刻</small></div></div>
+      <div class="login-heading"><span class="eyebrow">ECHO DESKTOP</span><h1>${title}</h1><p>${message}</p></div>
       <div class="login-notice">${icon('shield')} 请联系管理员调整电脑端访问配置。</div>
       <div class="login-footer"><button type="button" data-action="back-to-login">返回登录</button></div>
     </section>
@@ -6121,11 +6121,11 @@ function renderLogin() {
         ? '手机已确认，正在登录…'
         : state.qrLoginStatus === 'expired'
           ? '二维码已失效，请手动刷新'
-          : '请使用已登录的 Pulse 手机扫码'
+          : '请使用已登录的 Echo 手机扫码'
     return `<main class="desktop-login-shell">
       <section class="login-card">
-        <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Pulse</strong><small>同步每一刻</small></div></div>
-        <div class="login-heading"><span class="eyebrow">PULSE DESKTOP</span><h1>扫码登录电脑端</h1><p>打开手机 Pulse，扫一扫下方二维码即可登录当前电脑。</p></div>
+        <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Echo</strong><small>同步每一刻</small></div></div>
+        <div class="login-heading"><span class="eyebrow">ECHO DESKTOP</span><h1>扫码登录电脑端</h1><p>打开手机 Echo，扫一扫下方二维码即可登录当前电脑。</p></div>
         <div class="login-method-tabs">${state.clientAccess.phoneLoginEnabled ? '<button type="button" data-action="login-password">密码登录</button>' : ''}${state.clientAccess.qrLoginEnabled ? '<button type="button" class="active">扫码登录</button>' : ''}</div>
         <div class="desktop-qr-login">
           <div class="desktop-qr-frame${state.qrLoginBusy ? ' is-refreshing' : ''}" aria-busy="${state.qrLoginBusy ? 'true' : 'false'}">${state.qrLoginImage ? `<img class="desktop-qr-image${qrImageEntering ? ' is-entering' : ''}" src="${escapeHtml(state.qrLoginImage)}" alt="电脑端登录二维码" />` : `<span class="desktop-qr-placeholder${state.qrLoginBusy ? ' is-loading' : ''}">${state.qrLoginBusy ? '<span class="desktop-qr-loading-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>生成中…</span>' : '二维码暂不可用'}</span>`}</div>
@@ -6141,8 +6141,8 @@ function renderLogin() {
   }
   return `<main class="desktop-login-shell">
     <section class="login-card">
-      <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Pulse</strong><small>同步每一刻</small></div></div>
-      <div class="login-heading"><span class="eyebrow">PULSE DESKTOP</span><h1>在桌面上，继续你的连接</h1><p>登录 Pulse，消息、联系人和工作空间会在你的设备间保持同步。</p></div>
+      <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Echo</strong><small>同步每一刻</small></div></div>
+      <div class="login-heading"><span class="eyebrow">ECHO DESKTOP</span><h1>在桌面上，继续你的连接</h1><p>登录 Echo，消息、联系人和工作空间会在你的设备间保持同步。</p></div>
       <div class="login-method-tabs"><button type="button" class="active">密码登录</button>${state.clientAccess.qrLoginEnabled ? '<button type="button" data-action="login-qr">扫码登录</button>' : ''}</div>
        <form class="login-form" data-login-form novalidate>
         <label><span>手机号</span><input name="phone" type="tel" autocomplete="username" value="${escapeHtml(state.loginPhone)}" placeholder="请输入手机号" /></label>
@@ -6151,7 +6151,7 @@ function renderLogin() {
         <div class="login-options"><label class="remember-option"><input name="rememberLogin" type="checkbox" ${state.rememberLogin ? 'checked' : ''} /><span>记住密码</span></label><button type="button" class="login-link" data-action="forgot-password">忘记密码？</button></div>
         ${state.loginError ? `<div class="login-error">${escapeHtml(state.loginError)}</div>` : ''}
         ${state.loginNotice ? `<div class="login-notice">${escapeHtml(state.loginNotice)}</div>` : ''}
-        <button class="btn btn-primary login-submit" type="submit" ${state.loginBusy ? 'disabled' : ''}>${state.loginBusy ? '登录中…' : '登录 Pulse'} ${icon('arrow')}</button>
+        <button class="btn btn-primary login-submit" type="submit" ${state.loginBusy ? 'disabled' : ''}>${state.loginBusy ? '登录中…' : '登录 Echo'} ${icon('arrow')}</button>
       </form>
       <div class="login-footer"><span>${icon('shield')} 登录成功后保存在本机</span>${state.clientAccess.registerEnabled ? '<div class="login-footer-actions"><button data-action="register">注册新账号</button></div>' : ''}</div>
     </section>
@@ -6198,8 +6198,8 @@ function renderRegister() {
 
   return `<main class="desktop-login-shell">
     <section class="login-card">
-      <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Pulse</strong><small>同步每一刻</small></div></div>
-      <div class="login-heading"><span class="eyebrow">PULSE DESKTOP · ${progress}</span><h1>${stepTitle}</h1><p>${step === 1 ? '使用手机号创建你的 Pulse 账号。' : step === 2 ? '输入短信验证码，确认手机号属于你。' : '设置昵称和密码，完成注册后即可使用电脑端。'}</p></div>
+      <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Echo</strong><small>同步每一刻</small></div></div>
+      <div class="login-heading"><span class="eyebrow">ECHO DESKTOP · ${progress}</span><h1>${stepTitle}</h1><p>${step === 1 ? '使用手机号创建你的 Echo 账号。' : step === 2 ? '输入短信验证码，确认手机号属于你。' : '设置昵称和密码，完成注册后即可使用电脑端。'}</p></div>
       <div class="register-progress" aria-label="注册进度">${stepTitles.map((title, index) => `<span class="${index + 1 <= step ? 'active' : ''}"><i>${index + 1}</i>${title}</span>`).join('')}</div>
       ${form}
       <div class="login-footer"><span>${icon('shield')} 注册成功后自动登录</span><div class="login-footer-actions">${step > 1 ? '<button data-action="register-back-step">上一步</button>' : ''}<button data-action="back-to-login">已有账号？登录</button></div></div>
@@ -6258,7 +6258,7 @@ function renderForgotPassword() {
   }
   return `<main class="desktop-login-shell">
     <section class="login-card">
-      <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Pulse</strong><small>同步每一刻</small></div></div>
+      <div class="brand-lockup login-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div class="brand-copy"><strong>Echo</strong><small>同步每一刻</small></div></div>
       <div class="login-heading"><span class="eyebrow">ACCOUNT RECOVERY</span><h1>重置你的密码</h1><p>使用注册手机号验证身份，设置一个新的登录密码。</p></div>
        <form class="login-form" data-forgot-form novalidate>
         <label><span>手机号</span><input name="resetPhone" type="tel" inputmode="numeric" maxlength="11" autocomplete="username" placeholder="请输入注册手机号" value="${escapeHtml(state.resetPhone)}" /></label>
@@ -6271,7 +6271,7 @@ function renderForgotPassword() {
       </form>
       <div class="login-footer"><span>${icon('shield')} 重置成功后请使用新密码登录</span><button type="button" data-action="back-to-login">返回登录</button></div>
     </section>
-    <div class="login-decoration"><div class="hero-orb hero-orb-one"></div><div class="hero-orb hero-orb-two"></div><div class="hero-pattern"></div><div><span class="hero-label">SAFE ACCOUNT RECOVERY</span><h2>找回访问<br /><em>继续保持连接</em></h2><p>验证码只用于本次密码重置，Pulse 不会保存你的明文密码。</p></div></div>
+    <div class="login-decoration"><div class="hero-orb hero-orb-one"></div><div class="hero-orb hero-orb-two"></div><div class="hero-pattern"></div><div><span class="hero-label">SAFE ACCOUNT RECOVERY</span><h2>找回访问<br /><em>继续保持连接</em></h2><p>验证码只用于本次密码重置，Echo 不会保存你的明文密码。</p></div></div>
   </main>`
 }
 
@@ -7053,7 +7053,7 @@ function renderDesktopLockScreen() {
     <section class="desktop-lock-card">
       <div class="desktop-lock-icon" aria-hidden="true">${icon('lock')}</div>
       <div class="eyebrow">账号已锁定</div>
-      <h1 id="desktop-lock-screen-title">Pulse 已锁定</h1>
+      <h1 id="desktop-lock-screen-title">Echo 已锁定</h1>
       <p class="desktop-lock-account">${escapeHtml(state.profile.nickname || '当前账号')}</p>
       <div class="desktop-lock-hint">${icon('lightbulb')}<span>密码提示：${escapeHtml(hint)}</span></div>
       <form class="desktop-lock-form" data-desktop-unlock-form novalidate>
@@ -9377,7 +9377,7 @@ function renderDesktopMessageContent(message) {
     const location = parseDesktopLocation(content.slice('__PULSE_LIVE_LOCATION__'.length).trim())
     if (!location) return `<div class="typed-location-card typed-location-invalid typed-live-location-card"><span class="typed-location-pin">${icon('location')}</span><span class="typed-location-meta"><strong>位置共享</strong><small>实时位置共享</small></span></div>`
     const query = `${location.latitude.toFixed(6)},${location.longitude.toFixed(6)}`
-    const mapUrl = `https://api.map.baidu.com/marker?${new URLSearchParams({ location: query, title: location.name, content: location.address, output: 'html', src: 'webapp.PulseIM' }).toString()}`
+    const mapUrl = `https://api.map.baidu.com/marker?${new URLSearchParams({ location: query, title: location.name, content: location.address, output: 'html', src: 'webapp.Echo' }).toString()}`
     return `<a class="typed-location-card typed-live-location-card" href="${escapeHtml(mapUrl)}" target="_blank" rel="noreferrer"><span class="typed-location-map"><span class="typed-location-pin">${icon('location')}</span><i></i><i></i><i></i></span><span class="typed-location-meta"><strong>${escapeHtml(location.name)}</strong><small>实时位置共享 · ${escapeHtml(location.address)}</small></span></a>`
   }
   if (desktopIsBurnMediaLocked(message)) {
@@ -9482,7 +9482,7 @@ function renderDesktopMessageContent(message) {
     const location = parseDesktopLocation(content)
     if (!location) return `<div class="typed-location-card typed-location-invalid"><span class="typed-location-pin">${icon('location')}</span><span class="typed-location-meta"><strong>位置信息</strong><small>位置数据暂时无法读取</small></span></div>`
     const query = `${location.latitude.toFixed(6)},${location.longitude.toFixed(6)}`
-    const mapUrl = `https://api.map.baidu.com/marker?${new URLSearchParams({ location: query, title: location.name, content: location.address, output: 'html', src: 'webapp.PulseIM' }).toString()}`
+    const mapUrl = `https://api.map.baidu.com/marker?${new URLSearchParams({ location: query, title: location.name, content: location.address, output: 'html', src: 'webapp.Echo' }).toString()}`
     return `<a class="typed-location-card" href="${escapeHtml(mapUrl)}" target="_blank" rel="noreferrer"><span class="typed-location-map"><span class="typed-location-pin">${icon('location')}</span><i></i><i></i><i></i></span><span class="typed-location-meta"><strong>${escapeHtml(location.name)}</strong><small>${escapeHtml(location.address)}</small></span></a>`
   }
   if (type === 7 || type === 8) {
@@ -11141,7 +11141,7 @@ function renderTopbar() {
   const isMessageHome = state.page === 'messages'
   return `<div class="topbar-leading${isMessageHome ? ' is-message-home' : ''}">
        <button type="button" class="top-back-btn" data-action="navigate-back" ${canGoBack ? '' : 'disabled'} aria-label="返回上一页" title="返回上一页">${icon('arrow', 'back-icon')}</button>
-       <span class="desktop-top-brand" aria-label="Pulse">Pulse</span>
+       <span class="desktop-top-brand" aria-label="Echo">Echo</span>
        <nav class="desktop-top-navigation" aria-label="主导航">
          ${topNavItem('messages', '消息', 'chat', messageUnread)}
          ${topNavItem('contacts', '联系人', 'contacts', contactPending, state.page === 'contacts' || state.page === 'groups')}
@@ -11156,7 +11156,7 @@ function renderTopbar() {
       <label class="global-search">${icon('search')}<input id="global-search" value="${escapeHtml(state.globalSearchQuery || '')}" placeholder="搜索联系人、群聊、聊天记录" /><kbd>⌘ K</kbd></label>
       <button class="top-icon-btn" data-action="notifications" aria-label="通知${notificationCount ? `，${notificationCount} 条待处理` : ''}" title="通知${notificationCount ? `，${notificationCount} 条待处理` : ''}">${icon('bell')}${notificationCount ? '<i></i>' : ''}</button>
       <button type="button" class="top-icon-btn top-refresh-btn${state.globalRefreshing ? ' is-refreshing' : ''}" data-action="global-refresh" aria-label="刷新数据" title="刷新当前页面数据" ${state.globalRefreshing ? 'disabled' : ''}>${icon('refresh')}</button>
-      <button type="button" class="top-icon-btn top-lock-btn" data-action="lock-screen" aria-label="锁定 Pulse" title="锁定 Pulse">${icon('lock')}</button>
+      <button type="button" class="top-icon-btn top-lock-btn" data-action="lock-screen" aria-label="锁定 Echo" title="锁定 Echo">${icon('lock')}</button>
       <div class="profile-menu ${state.profileMenuOpen ? 'is-open' : ''}">
         <button class="top-avatar" data-action="toggle-profile-menu" aria-label="打开账户菜单" aria-expanded="${state.profileMenuOpen ? 'true' : 'false'}" aria-haspopup="menu">${avatarMarkup}</button>
         ${state.profileMenuOpen ? `<div class="profile-dropdown" role="menu">
@@ -11285,7 +11285,7 @@ function renderContactGroupListModal() {
 function renderOwnProfileModal() {
   const profile = state.profile || {}
   const pulseId = String(profile.pulseId || profile.userId || '')
-  const body = `<div class="pulse-own-profile">${avatar({ initials: profile.nickname?.slice(0, 1) || '我', name: profile.nickname, avatarUrl: profile.avatarUrl, tone: 'blue' }, 'avatar-xl')}<h2>${escapeHtml(profile.nickname || '当前账户')}</h2><p>${escapeHtml(profile.signature || '')}</p><div class="pulse-own-profile-id"><span>Pulse ID</span><strong>${escapeHtml(pulseId)}</strong><button type="button" data-own-profile-copy="${escapeHtml(pulseId)}">复制</button></div><div class="pulse-own-profile-qr">${state.ownProfileQr ? `<img src="${escapeHtml(state.ownProfileQr)}" alt="我的 Pulse 二维码" />` : '<span>正在生成二维码…</span>'}</div><small>使用移动端 Pulse 扫码添加好友</small></div>`
+  const body = `<div class="pulse-own-profile">${avatar({ initials: profile.nickname?.slice(0, 1) || '我', name: profile.nickname, avatarUrl: profile.avatarUrl, tone: 'blue' }, 'avatar-xl')}<h2>${escapeHtml(profile.nickname || '当前账户')}</h2><p>${escapeHtml(profile.signature || '')}</p><div class="pulse-own-profile-id"><span>Echo ID</span><strong>${escapeHtml(pulseId)}</strong><button type="button" data-own-profile-copy="${escapeHtml(pulseId)}">复制</button></div><div class="pulse-own-profile-qr">${state.ownProfileQr ? `<img src="${escapeHtml(state.ownProfileQr)}" alt="我的 Echo 二维码" />` : '<span>正在生成二维码…</span>'}</div><small>使用移动端 Echo 扫码添加好友</small></div>`
   return modalFrame('个人信息', '展示给其他用户的名片', body, 'pulse-own-profile-modal')
 }
 
@@ -11424,7 +11424,7 @@ function renderChatPanelLegacy(selected) {
     ? remoteMessages.map((message) => `<div class="message-row ${message.mine ? 'message-out' : 'message-in'}">${message.mine ? '' : `<div class="message-avatar">${avatar(selected, 'avatar-tiny')}</div>`}<div>${message.fromNickname && !message.mine ? `<span class="message-sender">${escapeHtml(message.fromNickname)}</span>` : ''}<div class="message-bubble ${message.recalled ? 'message-recalled' : ''}">${renderDesktopMessageContent(message)}</div><time>${escapeHtml(message.time || '')}${message.mine ? ` <span class="read-check">${icon('check')}</span>` : ''}</time></div></div>`).join('')
     : '<div class="chat-empty">暂无消息</div>'
   return `<section class="chat-panel panel-surface">
-    <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${selected.name}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '8 位成员' : 'Pulse 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn">${icon('phone')}</button><button class="subtle-icon-btn">${icon('video')}</button><button class="subtle-icon-btn">${icon('search')}</button><button class="subtle-icon-btn">${icon('more')}</button></div></div>
+    <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${selected.name}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '8 位成员' : 'Echo 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn">${icon('phone')}</button><button class="subtle-icon-btn">${icon('video')}</button><button class="subtle-icon-btn">${icon('search')}</button><button class="subtle-icon-btn">${icon('more')}</button></div></div>
     <div class="chat-security">${icon('lock')} 端到端加密 · 仅你和${selected.name}可以阅读</div>
     <div class="chat-stream" data-conversation-id="${escapeHtml(selected.id)}">
       <div class="day-divider"><span>${state.loadingMessages ? '正在同步' : '今天'}</span></div>
@@ -12202,7 +12202,7 @@ function renderChatPanelLegacy2(selected) {
     ? remoteMessages.map((message) => `<div class="message-row ${message.mine ? 'message-out' : 'message-in'}" data-message-menu data-message-id="${escapeHtml(message.id)}">${message.mine ? '' : `<div class="message-avatar">${avatar(selected, 'avatar-tiny')}</div>`}<div>${message.fromNickname && !message.mine ? `<span class="message-sender">${escapeHtml(message.fromNickname)}</span>` : ''}<div class="message-bubble ${message.recalled ? 'message-recalled' : ''}">${renderDesktopMessageContent(message)}</div><time>${escapeHtml(message.time || '')}${message.mine ? ` ${renderMessageReadStatus(selected, message)}` : ''}</time></div></div>`).join('')
     : '<div class="chat-empty">暂无消息</div>'
   return `<section class="chat-panel panel-surface">
-    <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${escapeHtml(selected.name)}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '群聊' : 'Pulse 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn" data-action="search-chat" aria-label="搜索聊天">${icon('search')}</button><button class="subtle-icon-btn" data-action="more" aria-label="更多">${icon('more')}</button></div></div>
+    <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${escapeHtml(selected.name)}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '群聊' : 'Echo 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn" data-action="search-chat" aria-label="搜索聊天">${icon('search')}</button><button class="subtle-icon-btn" data-action="more" aria-label="更多">${icon('more')}</button></div></div>
     <div class="chat-security">${icon('lock')} 端到端加密 · 仅你和 ${escapeHtml(selected.name)} 可以阅读</div>
     <div class="chat-stream" data-conversation-id="${escapeHtml(conversationScrollKey(selected))}">
       <div class="day-divider"><span>${state.loadingMessages ? '正在同步' : (state.messageSearchQuery ? `搜索：${escapeHtml(state.messageSearchQuery)}` : '今天')}</span></div>
@@ -12242,7 +12242,7 @@ function renderChatPanelDraft(selected) {
     ? remoteMessages.map((message) => `<div class="message-row ${message.mine ? 'message-out' : 'message-in'}" data-message-menu data-message-id="${escapeHtml(message.id)}">${message.mine ? '' : `<div class="message-avatar">${avatar(selected, 'avatar-tiny')}</div>`}<div>${message.fromNickname && !message.mine ? `<span class="message-sender">${escapeHtml(message.fromNickname)}</span>` : ''}<div class="message-bubble ${message.recalled ? 'message-recalled' : ''}">${renderDesktopMessageContent(message)}</div><time>${escapeHtml(message.time || '')}${message.mine ? ` ${renderMessageReadStatus(selected, message)}` : ''}</time></div></div>`).join('')
     : '<div class="chat-empty">暂无消息</div>'
   return `<section class="chat-panel panel-surface">
-    <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${escapeHtml(selected.name)}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '群聊' : 'Pulse 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn" data-action="search-chat" aria-label="搜索聊天">${icon('search')}</button><button class="subtle-icon-btn" data-action="more" aria-label="更多">${icon('more')}</button></div></div>
+    <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${escapeHtml(selected.name)}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '群聊' : 'Echo 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn" data-action="search-chat" aria-label="搜索聊天">${icon('search')}</button><button class="subtle-icon-btn" data-action="more" aria-label="更多">${icon('more')}</button></div></div>
     <div class="chat-security">${icon('lock')} 端到端加密 · 仅你和 ${escapeHtml(selected.name)} 可以阅读</div>
     <div class="chat-stream" data-conversation-id="${escapeHtml(selected.id)}">
       <div class="day-divider"><span>${state.loadingMessages ? '正在同步' : (state.messageSearchQuery ? `搜索：${escapeHtml(state.messageSearchQuery)}` : '今天')}</span></div>
@@ -12418,7 +12418,7 @@ function renderContacts() {
   return '<section class="page page-contacts">' +
     pageHeading('\u4fdd\u6301\u8fde\u63a5', '\u8054\u7cfb\u4eba', '\u627e\u5230\u4f60\u8ba4\u8bc6\u7684\u4eba\uff0c\u4e5f\u53d1\u73b0\u65b0\u7684\u8fde\u63a5\u3002') +
     '<div class="contact-toolbar">' +
-      '<label class="wide-search">' + icon('search') + '<input id="contact-search" value="' + escapeHtml(state.contactQuery) + '" placeholder="\u641c\u7d22\u59d3\u540d\u6216 Pulse ID" /></label>' + button('\u6dfb\u52a0\u597d\u53cb', 'add-contact', 'primary', 'plus') +
+      '<label class="wide-search">' + icon('search') + '<input id="contact-search" value="' + escapeHtml(state.contactQuery) + '" placeholder="\u641c\u7d22\u59d3\u540d\u6216 Echo ID" /></label>' + button('\u6dfb\u52a0\u597d\u53cb', 'add-contact', 'primary', 'plus') +
     '</div><div class="toolbar-meta contact-meta-row"><span><i class="online-dot"></i> ' + onlineCount + ' \u4f4d\u8054\u7cfb\u4eba\u5728\u7ebf</span>' +
         '<span class="contact-more-wrap"><button type="button" class="subtle-icon-btn" data-action="toggle-contact-more" data-contact-more-toggle aria-haspopup="menu" aria-expanded="' + String(state.contactMoreOpen) + '" aria-label="\u66f4\u591a\u8054\u7cfb\u4eba\u64cd\u4f5c" title="\u66f4\u591a\u8054\u7cfb\u4eba\u64cd\u4f5c">' + icon('more') + '</button>' +
         (state.contactMoreOpen ? renderContactMoreMenu() : '') + '</span>' +
@@ -12436,7 +12436,7 @@ function renderContacts() {
   '</section>'
   return `<section class="page page-contacts">
     ${pageHeading('保持连接', '联系人', '找到你认识的人，也发现新的连接。', `${button('添加联系人', 'add-contact', 'primary', 'plus')}`)}
-    <div class="contact-toolbar"><label class="wide-search">${icon('search')}<input id="contact-search" value="${escapeHtml(state.contactQuery)}" placeholder="搜索姓名或 Pulse ID" /></label><div class="toolbar-meta"><span><i class="online-dot"></i> 8 位联系人在线</span><button class="subtle-icon-btn">${icon('more')}</button></div></div>
+    <div class="contact-toolbar"><label class="wide-search">${icon('search')}<input id="contact-search" value="${escapeHtml(state.contactQuery)}" placeholder="搜索姓名或 Echo ID" /></label><div class="toolbar-meta"><span><i class="online-dot"></i> 8 位联系人在线</span><button class="subtle-icon-btn">${icon('more')}</button></div></div>
     <div class="quick-actions"><button data-action="new-friends"><span class="quick-icon quick-blue">${icon('contacts')}</span><span><strong>新的朋友</strong><small data-quick-notification-summary="friends">${contactNotificationSummary(state.friendPendingCount, '好友申请')}</small></span>${state.friendPendingCount ? `<i class="quick-action-badge">${state.friendPendingCount > 99 ? '99+' : state.friendPendingCount}</i>` : ''}${icon('arrow')}</button><button data-action="group-notifications"><span class="quick-icon quick-blue">${icon('bell')}</span><span><strong>群通知</strong><small data-quick-notification-summary="groups">${contactNotificationSummary(state.groupPendingCount, '群通知')}</small></span>${state.groupPendingCount ? `<i class="quick-action-badge">${state.groupPendingCount > 99 ? '99+' : state.groupPendingCount}</i>` : ''}${icon('arrow')}</button><button data-action="groups"><span class="quick-icon quick-violet">${icon('group')}</span><span><strong>查看群聊列表</strong><small>查看所有群聊会话</small></span>${icon('arrow')}</button></div>
     <div class="section-title-row"><div><h2>我的联系人</h2><span>共 ${contacts.length} 位联系人</span></div><div class="view-switch" role="group" aria-label="联系人显示方式"><button class="${state.contactView === 'grid' ? 'active' : ''}" data-contact-view="grid" aria-label="卡片视图" title="卡片视图">${icon('grid')}</button><button class="${state.contactView === 'list' ? 'active' : ''}" data-contact-view="list" aria-label="列表视图" title="列表视图">${icon('contacts')}</button></div></div>
     <div class="contacts-grid ${state.contactView === 'list' ? 'is-list' : ''}">${contacts.filter((item) => !state.contactQuery.trim() || item.name.includes(state.contactQuery.trim()) || item.meta.includes(state.contactQuery.trim())).map((item) => `<button class="contact-card" data-action="open-contact" data-user-id="${escapeHtml(contactUserId(item))}" data-contact-user-id="${escapeHtml(contactUserId(item))}"><span class="contact-card-head">${avatar(item, 'avatar-medium')}<i class="contact-status ${item.status === '在线' ? 'is-online' : ''}"></i></span><span class="contact-card-body"><strong>${item.name}</strong><small>${item.meta}</small><span class="contact-tag">${item.tag}</span></span><span class="contact-card-arrow">${icon('arrow')}</span></button>`).join('')}</div>
@@ -12526,8 +12526,8 @@ function renderDiscover() {
 function renderSettingsLegacy() {
   const profile = state.profile
   return `<section class="page page-settings ${profileEditing ? 'is-profile-editing' : ''}">
-    ${pageHeading('管理你的 Pulse', '个人中心', '资料、偏好与安全设置都在这里。', `${button('编辑资料', 'edit-profile', 'secondary', 'edit')}`)}
-    <div class="settings-layout"><aside class="settings-menu"><div class="settings-profile-mini">${avatar({ initials: profile.nickname?.slice(0, 1) || '我', tone: 'blue', avatarUrl: profile.avatarUrl }, 'avatar-medium')}<div><strong>${escapeHtml(profile.nickname || '当前账户')}</strong><small>PulseID ${escapeHtml(profile.pulseId || profile.userId || '-')}</small></div>${icon('arrow')}</div><div class="settings-menu-label">账户</div><button class="settings-nav active">${icon('person')}个人资料</button><button class="settings-nav">${icon('bell')}消息通知<span class="setting-dot"></span></button><button class="settings-nav">${icon('shield')}账号与安全</button><div class="settings-menu-label">偏好</div><button class="settings-nav">${icon('chat')}聊天设置</button><button class="settings-nav">${icon('download')}存储空间</button><div class="settings-menu-label">其他</div><button class="settings-nav">${icon('help')}帮助与反馈</button></aside><div class="settings-content"><div class="settings-card profile-edit-card"><div class="settings-card-heading"><div><h2>个人资料</h2><p>这些信息会展示给你的联系人。</p></div><span class="privacy-pill">${icon('lock')} 仅联系人可见</span></div><div class="profile-edit-main">${avatar({ initials: profile.nickname?.slice(0, 1) || '我', tone: 'blue', avatarUrl: profile.avatarUrl }, 'avatar-xl')}<div><h3>${escapeHtml(profile.nickname || '当前账户')}</h3><p>${escapeHtml(profile.signature || '暂无个性签名')}</p><button class="text-button" data-action="change-avatar">更换头像 ${icon('arrow')}</button></div></div><form class="form-grid" data-profile-form><label><span>昵称</span><input name="nickname" value="${escapeHtml(profile.nickname || '')}" /></label><label><span>Pulse ID</span><input value="${escapeHtml(profile.pulseId || profile.userId || '')}" disabled /></label><label class="full"><span>个性签名</span><input name="signature" value="${escapeHtml(profile.signature || '')}" /></label><button class="btn btn-primary" type="submit">保存资料 ${icon('check')}</button></form></div><div class="settings-card session-card"><div class="settings-card-heading"><div><h2>已登录设备</h2><p>你可以在这里查看最近的登录设备。</p></div><span class="safe-label">${icon('shield')} 账户安全</span></div><div class="device-row"><span class="device-icon">${icon('grid')}</span><span><strong>Windows 客户端 · 本设备</strong><small>本地桌面 · 刚刚活跃</small></span><i class="device-current">当前设备</i><button>${icon('more')}</button></div><div class="device-row"><span class="device-icon">${icon('person')}</span><span><strong>其他设备</strong><small>由移动端同步的登录会话</small></span><button>${icon('more')}</button></div></div><button class="logout-button" data-action="logout">退出当前账户</button></div></div>
+    ${pageHeading('管理你的 Echo', '个人中心', '资料、偏好与安全设置都在这里。', `${button('编辑资料', 'edit-profile', 'secondary', 'edit')}`)}
+    <div class="settings-layout"><aside class="settings-menu"><div class="settings-profile-mini">${avatar({ initials: profile.nickname?.slice(0, 1) || '我', tone: 'blue', avatarUrl: profile.avatarUrl }, 'avatar-medium')}<div><strong>${escapeHtml(profile.nickname || '当前账户')}</strong><small>EchoID ${escapeHtml(profile.pulseId || profile.userId || '-')}</small></div>${icon('arrow')}</div><div class="settings-menu-label">账户</div><button class="settings-nav active">${icon('person')}个人资料</button><button class="settings-nav">${icon('bell')}消息通知<span class="setting-dot"></span></button><button class="settings-nav">${icon('shield')}账号与安全</button><div class="settings-menu-label">偏好</div><button class="settings-nav">${icon('chat')}聊天设置</button><button class="settings-nav">${icon('download')}存储空间</button><div class="settings-menu-label">其他</div><button class="settings-nav">${icon('help')}帮助与反馈</button></aside><div class="settings-content"><div class="settings-card profile-edit-card"><div class="settings-card-heading"><div><h2>个人资料</h2><p>这些信息会展示给你的联系人。</p></div><span class="privacy-pill">${icon('lock')} 仅联系人可见</span></div><div class="profile-edit-main">${avatar({ initials: profile.nickname?.slice(0, 1) || '我', tone: 'blue', avatarUrl: profile.avatarUrl }, 'avatar-xl')}<div><h3>${escapeHtml(profile.nickname || '当前账户')}</h3><p>${escapeHtml(profile.signature || '暂无个性签名')}</p><button class="text-button" data-action="change-avatar">更换头像 ${icon('arrow')}</button></div></div><form class="form-grid" data-profile-form><label><span>昵称</span><input name="nickname" value="${escapeHtml(profile.nickname || '')}" /></label><label><span>Echo ID</span><input value="${escapeHtml(profile.pulseId || profile.userId || '')}" disabled /></label><label class="full"><span>个性签名</span><input name="signature" value="${escapeHtml(profile.signature || '')}" /></label><button class="btn btn-primary" type="submit">保存资料 ${icon('check')}</button></form></div><div class="settings-card session-card"><div class="settings-card-heading"><div><h2>已登录设备</h2><p>你可以在这里查看最近的登录设备。</p></div><span class="safe-label">${icon('shield')} 账户安全</span></div><div class="device-row"><span class="device-icon">${icon('grid')}</span><span><strong>Windows 客户端 · 本设备</strong><small>本地桌面 · 刚刚活跃</small></span><i class="device-current">当前设备</i><button>${icon('more')}</button></div><div class="device-row"><span class="device-icon">${icon('person')}</span><span><strong>其他设备</strong><small>由移动端同步的登录会话</small></span><button>${icon('more')}</button></div></div><button class="logout-button" data-action="logout">退出当前账户</button></div></div>
   </section>`
 }
 
@@ -12547,8 +12547,8 @@ function renderFriendPermissionSettings() {
     ${state.privacyError ? `<div class="login-error">${escapeHtml(state.privacyError)}</div>` : ''}
     <div class="desktop-privacy-section"><h3>好友与群聊</h3>${privacySwitch('friendVerifyRequired', '加我为好友时需要验证', '关闭后，对方添加你将直接成为好友')}${privacySwitch('groupInviteVerify', '拉我入群时需要验证', '开启后，好友邀请你进群需你确认')}</div>
     <div class="desktop-privacy-section"><h3>在线状态与已读回执</h3>${privacySwitch('hideOnlineStatus', '隐藏我的在线状态', '开启后，你也无法查看好友的在线状态')}${privacySwitch('readReceiptEnabled', '已读回执', '关闭后，双方都看不到对方是否已读，群聊同样生效')}</div>
-    <div class="desktop-privacy-section"><h3>添加我的方式</h3>${privacySwitch('addByPhone', '手机号')}${privacySwitch('addByPulseId', 'Pulse ID')}${privacySwitch('addByGroup', '群聊')}${privacySwitch('addByQrcode', '我的二维码')}${privacySwitch('addByCard', '名片')}${privacySwitch('addByDeletedChat', '删除的联系人保留的聊天', '对方可通过仍保留的私聊记录再次添加你')}</div>
-    <div class="desktop-privacy-section"><h3>可通过以下方式搜索到我</h3>${privacySwitch('searchByPhone', '手机号')}${privacySwitch('searchByPulseId', 'Pulse ID')}</div>
+    <div class="desktop-privacy-section"><h3>添加我的方式</h3>${privacySwitch('addByPhone', '手机号')}${privacySwitch('addByPulseId', 'Echo ID')}${privacySwitch('addByGroup', '群聊')}${privacySwitch('addByQrcode', '我的二维码')}${privacySwitch('addByCard', '名片')}${privacySwitch('addByDeletedChat', '删除的联系人保留的聊天', '对方可通过仍保留的私聊记录再次添加你')}</div>
+    <div class="desktop-privacy-section"><h3>可通过以下方式搜索到我</h3>${privacySwitch('searchByPhone', '手机号')}${privacySwitch('searchByPulseId', 'Echo ID')}</div>
     <div class="desktop-privacy-section"><h3>朋友圈权限</h3>
       <button class="desktop-privacy-link" data-privacy-list="reject"><span><strong>不让他（她）看</strong><small>不让指定好友查看我的朋友圈</small></span><b>管理名单 ${icon('arrow')}</b></button>
       <button class="desktop-privacy-link" data-privacy-list="hide"><span><strong>不看他（她）</strong><small>不看指定好友的朋友圈</small></span><b>管理名单 ${icon('arrow')}</b></button>
@@ -12590,7 +12590,7 @@ function renderDesktopAccountSecurityPage() {
 
 function renderDesktopStoragePage() {
   const usage = state.storageUsage || { local: 0, cache: 0, total: 0, quota: 0, image: 0, video: 0, file: 0, audio: 0 }
-  return `<section class="page page-settings desktop-subpage page-storage"><div class="page-heading"><div><div class="eyebrow">本机数据</div><h1>存储空间</h1><p>只统计并清理 PulseIM 聊天附件缓存，不会删除消息记录。</p></div><div class="heading-actions"><button class="btn btn-secondary" data-action="edit-profile">${icon('arrow')}<span>返回个人资料</span></button></div></div>${state.storageError ? `<div class="login-error">${escapeHtml(state.storageError)}</div>` : ''}<section class="storage-summary-card"><div class="storage-summary-icon">${icon('download')}</div><div><small>聊天缓存</small><strong>${state.storageLoading ? '计算中…' : formatDesktopBytes(usage.total)}</strong><span>${state.storageUpdatedAt ? `最近扫描 ${escapeHtml(state.storageUpdatedAt)}` : '尚未扫描'}</span></div><b>${usage.quota ? `配额 ${formatDesktopBytes(usage.quota)}` : '当前环境估算'}</b></section><div class="storage-breakdown"><section class="settings-card"><span class="storage-card-icon">${icon('image')}</span><div><strong>图片</strong><p>缩略图、普通预览和原图缓存。</p></div><b>${formatDesktopBytes(usage.image)}</b><button type="button" class="btn btn-secondary storage-clear-kind" data-storage-clear-kind="image" ${state.storageLoading ? 'disabled' : ''}>清理图片</button></section><section class="settings-card"><span class="storage-card-icon">${icon('video')}</span><div><strong>视频</strong><p>封面、压缩视频和原视频缓存。</p></div><b>${formatDesktopBytes(usage.video)}</b><button type="button" class="btn btn-secondary storage-clear-kind" data-storage-clear-kind="video" ${state.storageLoading ? 'disabled' : ''}>清理视频</button></section><section class="settings-card"><span class="storage-card-icon">${icon('folder')}</span><div><strong>文件</strong><p>PDF、Office、压缩包等缓存。</p></div><b>${formatDesktopBytes(usage.file)}</b><button type="button" class="btn btn-secondary storage-clear-kind" data-storage-clear-kind="file" ${state.storageLoading ? 'disabled' : ''}>清理文件</button></section><section class="settings-card"><span class="storage-card-icon">${icon('mic')}</span><div><strong>音频</strong><p>聊天语音缓存。</p></div><b>${formatDesktopBytes(usage.audio)}</b><button type="button" class="btn btn-secondary storage-clear-kind" data-storage-clear-kind="audio" ${state.storageLoading ? 'disabled' : ''}>清理音频</button></section></div><section class="settings-card storage-note-card"><div><h2>清理说明</h2><p>清理只删除当前电脑的聊天缓存；消息、fileId、服务器对象、收藏/转发引用和另存为文件均保留。</p></div><button type="button" class="btn btn-danger" data-storage-clear ${state.storageLoading ? 'disabled' : ''}>${icon('close')}清除全部聊天缓存</button></section></section>`
+  return `<section class="page page-settings desktop-subpage page-storage"><div class="page-heading"><div><div class="eyebrow">本机数据</div><h1>存储空间</h1><p>只统计并清理 Echo 聊天附件缓存，不会删除消息记录。</p></div><div class="heading-actions"><button class="btn btn-secondary" data-action="edit-profile">${icon('arrow')}<span>返回个人资料</span></button></div></div>${state.storageError ? `<div class="login-error">${escapeHtml(state.storageError)}</div>` : ''}<section class="storage-summary-card"><div class="storage-summary-icon">${icon('download')}</div><div><small>聊天缓存</small><strong>${state.storageLoading ? '计算中…' : formatDesktopBytes(usage.total)}</strong><span>${state.storageUpdatedAt ? `最近扫描 ${escapeHtml(state.storageUpdatedAt)}` : '尚未扫描'}</span></div><b>${usage.quota ? `配额 ${formatDesktopBytes(usage.quota)}` : '当前环境估算'}</b></section><div class="storage-breakdown"><section class="settings-card"><span class="storage-card-icon">${icon('image')}</span><div><strong>图片</strong><p>缩略图、普通预览和原图缓存。</p></div><b>${formatDesktopBytes(usage.image)}</b><button type="button" class="btn btn-secondary storage-clear-kind" data-storage-clear-kind="image" ${state.storageLoading ? 'disabled' : ''}>清理图片</button></section><section class="settings-card"><span class="storage-card-icon">${icon('video')}</span><div><strong>视频</strong><p>封面、压缩视频和原视频缓存。</p></div><b>${formatDesktopBytes(usage.video)}</b><button type="button" class="btn btn-secondary storage-clear-kind" data-storage-clear-kind="video" ${state.storageLoading ? 'disabled' : ''}>清理视频</button></section><section class="settings-card"><span class="storage-card-icon">${icon('folder')}</span><div><strong>文件</strong><p>PDF、Office、压缩包等缓存。</p></div><b>${formatDesktopBytes(usage.file)}</b><button type="button" class="btn btn-secondary storage-clear-kind" data-storage-clear-kind="file" ${state.storageLoading ? 'disabled' : ''}>清理文件</button></section><section class="settings-card"><span class="storage-card-icon">${icon('mic')}</span><div><strong>音频</strong><p>聊天语音缓存。</p></div><b>${formatDesktopBytes(usage.audio)}</b><button type="button" class="btn btn-secondary storage-clear-kind" data-storage-clear-kind="audio" ${state.storageLoading ? 'disabled' : ''}>清理音频</button></section></div><section class="settings-card storage-note-card"><div><h2>清理说明</h2><p>清理只删除当前电脑的聊天缓存；消息、fileId、服务器对象、收藏/转发引用和另存为文件均保留。</p></div><button type="button" class="btn btn-danger" data-storage-clear ${state.storageLoading ? 'disabled' : ''}>${icon('close')}清除全部聊天缓存</button></section></section>`
 }
 
 function renderDesktopHelpPage() {
@@ -12615,13 +12615,13 @@ function renderSettings() {
   }
   const profileAction = ''
   return `<section class="page page-settings">
-    ${pageHeading('\u7ba1\u7406\u4f60\u7684 Pulse', '\u4e2a\u4eba\u4e2d\u5fc3', '\u8d44\u6599\u3001\u504f\u597d\u4e0e\u5b89\u5168\u8bbe\u7f6e\u90fd\u5728\u8fd9\u91cc\u3002', profileAction)}
+    ${pageHeading('\u7ba1\u7406\u4f60\u7684 Echo', '\u4e2a\u4eba\u4e2d\u5fc3', '\u8d44\u6599\u3001\u504f\u597d\u4e0e\u5b89\u5168\u8bbe\u7f6e\u90fd\u5728\u8fd9\u91cc\u3002', profileAction)}
     <div class="settings-layout">
       <div class="settings-sidebar">
       <aside class="settings-menu">
         <div class="settings-profile-mini" data-action="open-own-profile">
           ${avatar({ initials, tone: 'blue', avatarUrl: profile.avatarUrl }, 'avatar-medium')}
-          <div><strong>${escapeHtml(profile.nickname || '当前账户')}</strong><small>PulseID ${escapeHtml(profile.pulseId || profile.userId || '-')}</small></div>
+          <div><strong>${escapeHtml(profile.nickname || '当前账户')}</strong><small>EchoID ${escapeHtml(profile.pulseId || profile.userId || '-')}</small></div>
           ${icon('arrow')}
         </div>
         <div class="settings-menu-label">\u8d26\u6237</div>
@@ -12646,7 +12646,7 @@ function renderSettings() {
         <div class="settings-card profile-edit-card">
           <div class="settings-card-heading"><div><h2>\u4e2a\u4eba\u8d44\u6599</h2><p>\u8fd9\u4e9b\u4fe1\u606f\u4f1a\u5c55\u793a\u7ed9\u4f60\u7684\u8054\u7cfb\u4eba\u3002</p></div><span class="privacy-pill">${icon('lock')} \u4ec5\u8054\u7cfb\u4eba\u53ef\u89c1</span></div>
           <div class="profile-edit-main">${avatar({ initials, tone: 'blue', avatarUrl: profile.avatarUrl }, 'avatar-xl')}<div><h3>${escapeHtml(profile.nickname || '当前账户')}</h3><p>${escapeHtml(profile.signature || '暂无个性签名')}</p><button type="button" class="text-button" data-action="open-own-profile">查看个人 ID 与二维码 ${icon('arrow')}</button></div></div>
-           <div class="form-grid"><label><span>昵称</span><input value="${escapeHtml(profile.nickname || '')}" disabled /></label><label><span>Pulse ID</span><input value="${escapeHtml(profile.pulseId || profile.userId || '')}" disabled /></label><label class="full"><span>个性签名</span><input value="${escapeHtml(profile.signature || '')}" disabled /></label></div>
+           <div class="form-grid"><label><span>昵称</span><input value="${escapeHtml(profile.nickname || '')}" disabled /></label><label><span>Echo ID</span><input value="${escapeHtml(profile.pulseId || profile.userId || '')}" disabled /></label><label class="full"><span>个性签名</span><input value="${escapeHtml(profile.signature || '')}" disabled /></label></div>
         </div>
          <div class="settings-card session-card">
             <div class="settings-card-heading"><div><h2>\u5df2\u767b\u5f55\u8bbe\u5907</h2><p>\u4f60\u53ef\u4ee5\u5728\u8fd9\u91cc\u67e5\u770b\u548c\u7ba1\u7406\u767b\u5f55\u4f1a\u8bdd\u3002</p></div><span class="safe-label">${icon('shield')} \u8d26\u6237\u5b89\u5168</span></div>
@@ -13027,7 +13027,7 @@ async function submitRegisterProfile(event) {
     state.registerError = ''
     state.registerNotice = ''
     await loadRemoteData()
-    showToast('注册成功，欢迎使用 Pulse')
+    showToast('注册成功，欢迎使用 Echo')
   } catch (error) {
     state.registerError = error instanceof Error ? error.message : '注册失败，请稍后重试'
   } finally {
@@ -13330,8 +13330,8 @@ function renderDesktopGroupInfoModal() {
       ${manager ? `<button class="desktop-group-info-row" type="button" data-group-info-edit="welcome"><span><strong>群聊欢迎语</strong><small>${escapeHtml(detail.welcomeMessage || '新成员进群后自动发送，暂未设置')}</small></span>${icon('edit')}</button>` : ''}
       <button class="desktop-group-info-row" type="button" data-group-info-edit="nickname"><span><strong>\u6211\u7684\u7fa4\u6635\u79f0</strong><small>${escapeHtml(detail.myGroupNickname || '\u8ddf\u968f\u8d26\u53f7\u6635\u79f0')}</small></span>${icon('edit')}</button>
       <button class="desktop-group-info-row" type="button" data-group-info-edit="remark"><span><strong>\u7fa4\u5907\u6ce8</strong><small>${escapeHtml(detail.groupRemark || '\u4ec5\u81ea\u5df1\u53ef\u89c1\uff0c\u6682\u672a\u8bbe\u7f6e')}</small></span>${icon('edit')}</button>
-      <button class="desktop-group-info-row" type="button" data-group-info-copy-pulse><span><strong>\u7fa4 PulseID</strong><small>${escapeHtml(detail.pulseId || formatDesktopGroupPulseId(detail.id))}</small></span><span class="desktop-copy-label">\u590d\u5236</span></button>
-      ${state.groupInfoQr ? `<div class="pulse-group-qr"><img src="${escapeHtml(state.groupInfoQr)}" alt="群聊二维码" /><span>使用移动端 Pulse 扫码加入群聊</span></div>` : ''}
+      <button class="desktop-group-info-row" type="button" data-group-info-copy-pulse><span><strong>\u7fa4 EchoID</strong><small>${escapeHtml(detail.pulseId || formatDesktopGroupPulseId(detail.id))}</small></span><span class="desktop-copy-label">\u590d\u5236</span></button>
+      ${state.groupInfoQr ? `<div class="pulse-group-qr"><img src="${escapeHtml(state.groupInfoQr)}" alt="群聊二维码" /><span>使用移动端 Echo 扫码加入群聊</span></div>` : ''}
     </div>
     <div class="desktop-group-info-section pulse-group-management"><div class="desktop-group-info-section-head"><strong>\u7fa4\u5185\u64cd\u4f5c</strong></div>
       <label class="desktop-group-switch-row"><span><strong>\u7f6e\u9876\u7fa4\u804a</strong><small>\u4ec5\u5f71\u54cd\u4f60\u81ea\u5df1</small></span><input type="checkbox" data-group-setting="pinned" ${detail.pinned ? 'checked' : ''} /><i></i></label>
@@ -13580,7 +13580,7 @@ function renderWalletWithdrawModal() {
 }
 
 function renderWalletReceiveQrModal() {
-  return modalFrame('我的收款码', '让好友使用 Pulse App 扫一扫并输入转账金额',
+  return modalFrame('我的收款码', '让好友使用 Echo App 扫一扫并输入转账金额',
     `<div class="wallet-receive-qr"><img src="${state.walletReceiveQr}" alt="我的收款码" /><p>收款会直接进入你的钱包</p></div>`)
 }
 
@@ -13847,7 +13847,7 @@ function renderNewMessageModal() {
         ${contactsResult.length ? `<div class="desktop-modal-section-title">联系人</div>${contactsResult.map((item) => { const id = String(item.userId || ''); const selected = groupMode && state.groupCreateSelected.has(id); const action = groupMode ? `data-group-create-contact="${escapeHtml(id)}"` : `data-start-conversation="${escapeHtml(id)}"`; return `<button class="desktop-result-row ${selected ? 'is-selected' : ''}" ${action}><span class="result-avatar">${avatar({ name: item.nickname, avatarUrl: item.avatarUrl, tone: 'blue' }, 'avatar-small')}</span><span><strong>${escapeHtml(item.nickname)}</strong><small>${escapeHtml(item.subtitle || (item.online ? '在线' : '联系人'))}</small></span>${groupMode ? `<span class="message-forward-check">${selected ? '✓' : ''}</span>` : icon('arrow')}</button>` }).join('')}` : ''}
         ${!groupMode && groupsResult.length ? `<div class="desktop-modal-section-title">群组</div>${groupsResult.map((item) => `<button class="desktop-result-row" data-search-conversation="${escapeHtml(item.id)}"><span class="result-avatar">${avatar({ name: item.title, avatarUrl: item.avatarUrl, tone: 'violet' }, 'avatar-small')}</span><span><strong>${escapeHtml(item.title)}</strong><small>${item.memberCount || 0} 位成员</small></span>${icon('arrow')}</button>`).join('')}` : ''}
       </div>`
-    : state.modalResults ? '<div class="desktop-modal-empty">没有找到匹配的联系人或群组</div>' : '<div class="desktop-modal-hint">输入昵称、Pulse ID 或手机号开始查找。</div>'
+    : state.modalResults ? '<div class="desktop-modal-empty">没有找到匹配的联系人或群组</div>' : '<div class="desktop-modal-hint">输入昵称、Echo ID 或手机号开始查找。</div>'
   const title = state.modalMode === 'group' ? '发起群聊' : '新建消息'
   const subtitle = state.modalMode === 'group' ? '选择下面的好友，或搜索其他联系人后创建群聊。' : '选择目标好友，或搜索联系人、群组后开始新的对话。'
   const groupComposer = groupMode
@@ -13856,7 +13856,7 @@ function renderNewMessageModal() {
   const contactHint = contacts.length && !state.modalQuery
     ? `<div class="desktop-modal-hint desktop-modal-list-hint">以下为已添加好友，可直接选择${groupMode ? '并勾选多位好友' : '开始聊天'}。</div>`
     : ''
-  return modalFrame(title, subtitle, `<form class="desktop-modal-form" data-new-message-form><label><span>搜索联系人</span><input data-modal-query value="${escapeHtml(state.modalQuery)}" placeholder="昵称、Pulse ID 或手机号" autocomplete="off" /><button class="btn btn-primary" type="submit" ${state.modalBusy ? 'disabled' : ''}>${state.modalBusy ? '搜索中…' : '搜索'} ${icon('search')}</button></label>${state.modalError && !groupMode ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}</form>${contactHint}${results}${groupComposer}${state.modalError && groupMode ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}`)
+  return modalFrame(title, subtitle, `<form class="desktop-modal-form" data-new-message-form><label><span>搜索联系人</span><input data-modal-query value="${escapeHtml(state.modalQuery)}" placeholder="昵称、Echo ID 或手机号" autocomplete="off" /><button class="btn btn-primary" type="submit" ${state.modalBusy ? 'disabled' : ''}>${state.modalBusy ? '搜索中…' : '搜索'} ${icon('search')}</button></label>${state.modalError && !groupMode ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}</form>${contactHint}${results}${groupComposer}${state.modalError && groupMode ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}`)
 }
 
 function renderSearchModalLegacy() {
@@ -13871,7 +13871,7 @@ function renderSearchModalLegacy() {
       : `data-view-contact="${escapeHtml(item.userId)}"`
     return `<button class="desktop-result-row" ${action}><span class="result-avatar">${avatar({ name: item.nickname, avatarUrl: item.avatarUrl, tone: 'blue' }, 'avatar-small')}</span><span><strong>${escapeHtml(item.nickname)}</strong><small>${escapeHtml(item.subtitle || (item.online ? '在线' : '联系人'))}</small></span>${icon('arrow')}</button>`
   }).join('')
-  const body = `<form class="desktop-modal-form" data-search-form><label><span>全局搜索</span><input data-modal-query value="${escapeHtml(state.modalQuery)}" placeholder="搜索联系人、会话或消息" autocomplete="off" /><button class="btn btn-primary" type="submit" ${state.modalBusy ? 'disabled' : ''}>${state.modalBusy ? '搜索中…' : '搜索'} ${icon('search')}</button></label>${state.modalError ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}</form>${hasResults ? `<div class="desktop-modal-results">${result.contacts.length ? `<div class="desktop-modal-section-title">联系人</div>${contactRows}` : ''}${result.conversations.length ? `<div class="desktop-modal-section-title">会话</div>${result.conversations.map((item) => `<button class="desktop-result-row" data-search-conversation="${escapeHtml(item.conversationId)}"><span class="result-avatar">${avatar({ name: item.conversationTitle, avatarUrl: item.avatarUrl, tone: 'violet' }, 'avatar-small')}</span><span><strong>${escapeHtml(item.conversationTitle)}</strong><small>${escapeHtml(desktopPreviewText(item.preview, item.lastMsgType) || `${item.matchCount || 0} 条匹配消息`)}</small></span>${icon('arrow')}</button>`).join('')}` : ''}${messageResults.length ? `<div class="desktop-modal-section-title">消息</div>${messageResults.slice(0, 8).map((item) => `<button class="desktop-result-row" data-search-conversation="${escapeHtml(item.conversationId)}"><span class="result-avatar result-message-icon">${icon('chat')}</span><span><strong>${escapeHtml(item.conversationTitle)}</strong><small>${escapeHtml(desktopPreviewText(item.content, item.msgType))}</small></span>${icon('arrow')}</button>`).join('')}` : ''}</div>` : state.modalResults ? '<div class="desktop-modal-empty">没有找到相关内容</div>' : '<div class="desktop-modal-hint">输入关键词搜索整个 Pulse。</div>'}`
+  const body = `<form class="desktop-modal-form" data-search-form><label><span>全局搜索</span><input data-modal-query value="${escapeHtml(state.modalQuery)}" placeholder="搜索联系人、会话或消息" autocomplete="off" /><button class="btn btn-primary" type="submit" ${state.modalBusy ? 'disabled' : ''}>${state.modalBusy ? '搜索中…' : '搜索'} ${icon('search')}</button></label>${state.modalError ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}</form>${hasResults ? `<div class="desktop-modal-results">${result.contacts.length ? `<div class="desktop-modal-section-title">联系人</div>${contactRows}` : ''}${result.conversations.length ? `<div class="desktop-modal-section-title">会话</div>${result.conversations.map((item) => `<button class="desktop-result-row" data-search-conversation="${escapeHtml(item.conversationId)}"><span class="result-avatar">${avatar({ name: item.conversationTitle, avatarUrl: item.avatarUrl, tone: 'violet' }, 'avatar-small')}</span><span><strong>${escapeHtml(item.conversationTitle)}</strong><small>${escapeHtml(desktopPreviewText(item.preview, item.lastMsgType) || `${item.matchCount || 0} 条匹配消息`)}</small></span>${icon('arrow')}</button>`).join('')}` : ''}${messageResults.length ? `<div class="desktop-modal-section-title">消息</div>${messageResults.slice(0, 8).map((item) => `<button class="desktop-result-row" data-search-conversation="${escapeHtml(item.conversationId)}"><span class="result-avatar result-message-icon">${icon('chat')}</span><span><strong>${escapeHtml(item.conversationTitle)}</strong><small>${escapeHtml(desktopPreviewText(item.content, item.msgType))}</small></span>${icon('arrow')}</button>`).join('')}` : ''}</div>` : state.modalResults ? '<div class="desktop-modal-empty">没有找到相关内容</div>' : '<div class="desktop-modal-hint">输入关键词搜索整个 Echo。</div>'}`
   return modalFrame('全局搜索', '搜索联系人、会话和历史消息。', body)
 }
 
@@ -13908,11 +13908,11 @@ function renderSearchModal() {
 
   const hasResults = sections.length > 0
   const title = contactOnly ? '添加好友' : '全局搜索'
-  const subtitle = contactOnly ? '搜索昵称、Pulse ID 或手机号，选择联系人发送好友申请。' : '搜索联系人、群聊和聊天记录。'
+  const subtitle = contactOnly ? '搜索昵称、Echo ID 或手机号，选择联系人发送好友申请。' : '搜索联系人、群聊和聊天记录。'
   const label = contactOnly ? '查找好友' : '全局搜索'
-  const placeholder = contactOnly ? '昵称、Pulse ID 或手机号' : '搜索联系人、群聊、聊天记录'
+  const placeholder = contactOnly ? '昵称、Echo ID 或手机号' : '搜索联系人、群聊、聊天记录'
   const emptyText = contactOnly ? '没有找到可添加的联系人' : '没有找到相关内容'
-  const hintText = contactOnly ? '输入昵称、Pulse ID 或手机号开始查找。' : '输入关键词搜索联系人、群聊和聊天记录。'
+  const hintText = contactOnly ? '输入昵称、Echo ID 或手机号开始查找。' : '输入关键词搜索联系人、群聊和聊天记录。'
   const body = `<form class="desktop-modal-form" data-search-form><label><span>${label}</span><input data-modal-query value="${escapeHtml(state.modalQuery)}" placeholder="${placeholder}" autocomplete="off" /><button class="btn btn-primary" type="submit" ${state.modalBusy ? 'disabled' : ''}>${state.modalBusy ? '搜索中…' : '搜索'} ${icon('search')}</button></label>${state.modalError ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}</form>${hasResults ? `<div class="desktop-modal-results">${sections.join('')}</div>` : state.modalResults ? `<div class="desktop-modal-empty">${emptyText}</div>` : `<div class="desktop-modal-hint">${hintText}</div>`}`
   return modalFrame(title, subtitle, body)
 }
@@ -13928,8 +13928,8 @@ function renderContactModal() {
   const status = isBlocked ? '已拉黑' : isFriend ? '已是联系人' : profile.friendStatus === 'pending_sent' ? '好友申请已发送' : '还不是联系人'
   const sourceLabels = {
     phone: '手机号',
-    pulse_id: 'Pulse ID',
-    id: 'Pulse ID',
+    pulse_id: 'Echo ID',
+    id: 'Echo ID',
     group: '群聊',
     qrcode: '二维码',
     qr: '二维码',
@@ -13973,7 +13973,7 @@ function renderContactModal() {
         ? `<div class="desktop-profile-group-list">${groups.slice(0, 6).map((group) => `<button type="button" class="desktop-profile-group" data-contact-group="${escapeHtml(group.id)}"><span class="desktop-profile-group-avatar">${avatar({ name: group.title, avatarUrl: group.avatarUrl, tone: 'violet' }, 'avatar-small')}</span><span><strong>${escapeHtml(group.title)}</strong><small>${group.memberCount ? `${group.memberCount} 人` : '共同群聊'}</small></span>${icon('arrow')}</button>`).join('')}</div>${groups.length > 6 ? `<div class="desktop-profile-section-foot">还有 ${groups.length - 6} 个共同群聊</div>` : ''}`
         : '<div class="desktop-profile-empty">暂无共同群聊</div>'
   const details = `<div class="desktop-profile-details"><section class="desktop-profile-section"><div class="desktop-profile-section-title">好友来源</div><div class="desktop-profile-source">${icon('link')}<span>${escapeHtml(sourceText)}</span></div></section>${remarkDetails}<section class="desktop-profile-section desktop-profile-section-clickable" data-contact-section="moments" role="button" tabindex="0" aria-label="查看朋友圈"><div class="desktop-profile-section-heading"><div class="desktop-profile-section-title">朋友圈</div><span class="desktop-profile-section-chevron">${icon('arrow')}</span></div>${momentBody}</section><section class="desktop-profile-section desktop-profile-section-clickable" data-contact-section="groups" role="button" tabindex="0" aria-label="查看共同群聊"><div class="desktop-profile-section-heading"><div class="desktop-profile-section-title">共同群聊${profile.commonGroupCount ? ` · ${profile.commonGroupCount}` : ''}</div><span class="desktop-profile-section-chevron">${icon('arrow')}</span></div>${groupBody}</section></div>`
-  return modalFrame('联系人资料', '查看资料或直接开始聊天。', `<div class="desktop-profile-modal">${avatar({ name: displayName, avatarUrl: profile.avatarUrl, tone: 'blue' }, 'avatar-xl')}<h2>${escapeHtml(displayName)}</h2>${displayName !== profile.nickname && profile.nickname ? `<p class="desktop-profile-original-name">昵称：${escapeHtml(profile.nickname)}</p>` : ''}<p class="desktop-profile-id">Pulse ID ${escapeHtml(profile.pulseId || profile.userId || '')} <button type="button" class="desktop-copy-inline" data-contact-copy-pulse="${escapeHtml(profile.pulseId || profile.userId || '')}">复制</button></p><p class="desktop-profile-signature">${escapeHtml(profile.signature || '这个人还没有填写个性签名。')}</p><span class="profile-tag">${status}</span>${details}<div class="desktop-profile-actions"><button class="btn btn-primary" data-contact-start="${escapeHtml(profile.userId || '')}">${icon('chat')} 开始聊天</button>${status === '还不是联系人' ? `<button class="btn" data-contact-add="${escapeHtml(profile.userId || '')}" ${state.modalBusy ? 'disabled' : ''}>${icon('person')} ${state.modalBusy ? '发送中…' : '添加联系人'}</button>` : ''}${canDeleteFriend ? `<button class="btn btn-danger" data-contact-delete="${escapeHtml(profile.userId || '')}">${icon('trash')} 删除好友</button>` : ''}${canBlockFriend ? `<button class="btn btn-danger" data-contact-block="${escapeHtml(profile.userId || '')}" data-contact-block-mode="${isBlocked ? 'unblock' : 'block'}">${icon('shield')} ${isBlocked ? '解除拉黑' : '拉黑'}</button>` : ''}</div>${state.modalError ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}</div>`, 'desktop-contact-profile-modal')
+  return modalFrame('联系人资料', '查看资料或直接开始聊天。', `<div class="desktop-profile-modal">${avatar({ name: displayName, avatarUrl: profile.avatarUrl, tone: 'blue' }, 'avatar-xl')}<h2>${escapeHtml(displayName)}</h2>${displayName !== profile.nickname && profile.nickname ? `<p class="desktop-profile-original-name">昵称：${escapeHtml(profile.nickname)}</p>` : ''}<p class="desktop-profile-id">Echo ID ${escapeHtml(profile.pulseId || profile.userId || '')} <button type="button" class="desktop-copy-inline" data-contact-copy-pulse="${escapeHtml(profile.pulseId || profile.userId || '')}">复制</button></p><p class="desktop-profile-signature">${escapeHtml(profile.signature || '这个人还没有填写个性签名。')}</p><span class="profile-tag">${status}</span>${details}<div class="desktop-profile-actions"><button class="btn btn-primary" data-contact-start="${escapeHtml(profile.userId || '')}">${icon('chat')} 开始聊天</button>${status === '还不是联系人' ? `<button class="btn" data-contact-add="${escapeHtml(profile.userId || '')}" ${state.modalBusy ? 'disabled' : ''}>${icon('person')} ${state.modalBusy ? '发送中…' : '添加联系人'}</button>` : ''}${canDeleteFriend ? `<button class="btn btn-danger" data-contact-delete="${escapeHtml(profile.userId || '')}">${icon('trash')} 删除好友</button>` : ''}${canBlockFriend ? `<button class="btn btn-danger" data-contact-block="${escapeHtml(profile.userId || '')}" data-contact-block-mode="${isBlocked ? 'unblock' : 'block'}">${icon('shield')} ${isBlocked ? '解除拉黑' : '拉黑'}</button>` : ''}</div>${state.modalError ? `<div class="login-error">${escapeHtml(state.modalError)}</div>` : ''}</div>`, 'desktop-contact-profile-modal')
 }
 
 function renderContactMomentsModal() {
@@ -14673,7 +14673,7 @@ async function editDesktopFriendRemark() {
       contact.name = value || originalName
       contact.displayName = contact.name
       contact.initials = contact.name.slice(0, 1)
-      contact.meta = value ? originalName : (contact.tag || `Pulse ID ${userId}`)
+      contact.meta = value ? originalName : (contact.tag || `Echo ID ${userId}`)
     }
     const conversation = conversations.find((item) => item.type === 'personal' && String(item.peerUserId || '') === userId)
     if (conversation) {
@@ -16255,7 +16255,7 @@ function bindEvents() {
     input?.setSelectionRange(cursor, cursor)
   })
   document.querySelector('[data-own-profile-copy]')?.addEventListener('click', (event) => {
-    void copyDesktopValue(event.currentTarget.dataset.ownProfileCopy, 'Pulse ID')
+    void copyDesktopValue(event.currentTarget.dataset.ownProfileCopy, 'Echo ID')
   })
 
   document.querySelector('#global-search')?.addEventListener('input', (event) => {
@@ -16449,7 +16449,7 @@ function bindEvents() {
   })
   document.querySelector('[data-contact-copy-pulse]')?.addEventListener('click', (event) => {
     event.stopPropagation()
-    void copyDesktopValue(event.currentTarget.dataset.contactCopyPulse, 'Pulse ID')
+    void copyDesktopValue(event.currentTarget.dataset.contactCopyPulse, 'Echo ID')
   })
   document.querySelector('[data-contact-delete]')?.addEventListener('click', () => {
     requestDesktopFriendDelete()
@@ -16832,7 +16832,7 @@ function bindEvents() {
   }
   document.querySelector('[data-group-info-copy-pulse]')?.addEventListener('click', () => {
     const detail = groupInfoDetail()
-    void copyDesktopValue(detail?.pulseId || detail?.id, '\u7fa4 PulseID')
+    void copyDesktopValue(detail?.pulseId || detail?.id, '\u7fa4 EchoID')
   })
   document.querySelector('[data-group-info-important]')?.addEventListener('click', () => {
     void openDesktopImportantSettings()
@@ -17251,7 +17251,7 @@ function bindEvents() {
       'change-phone': '修改手机号需要短信验证，请联系管理员处理',
       'change-password': '修改密码请使用登录页的找回密码流程',
       files: '文件中心已预留',
-      download: 'Pulse for Windows 下载即将开始',
+      download: 'Echo for Windows 下载即将开始',
       notifications: '你有 2 条新通知',
       send: '消息已发送',
       logout: '退出账户前请先完成确认',
@@ -17406,7 +17406,7 @@ function renderChatPanelBroken(selected) {
     ? messages.map((message) => renderDesktopMessageRow(selected, message)).join('')
     : '<div class="chat-empty">暂无消息</div>'
   return `<section class="chat-panel panel-surface">
-    <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${escapeHtml(selected.name)}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '群聊' : 'Pulse 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn" data-action="search-chat" aria-label="Search chat">${icon('search')}</button><button class="subtle-icon-btn" data-action="more" aria-label="More">${icon('more')}</button></div></div>
+    <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${escapeHtml(selected.name)}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '群聊' : 'Echo 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn" data-action="search-chat" aria-label="Search chat">${icon('search')}</button><button class="subtle-icon-btn" data-action="more" aria-label="More">${icon('more')}</button></div></div>
     <div class="chat-security">${icon('lock')} 端到端加密 · 仅你和 ${escapeHtml(selected.name)} 可以阅读</div>
     <div class="chat-stream" data-conversation-id="${escapeHtml(selected.id)}"><div class="day-divider"><span>${state.loadingMessages ? '正在同步' : '今天'}</span></div>${rows}</div>
     <button class="jump-latest-btn" data-action="jump-latest" data-jump-latest data-jump-conversation="${escapeHtml(conversationScrollKey(selected))}" aria-label="Jump to latest" title="Jump to latest">${icon('arrow')}</button>
@@ -17428,7 +17428,7 @@ function renderChatPanelLegacyCurrent(selected) {
     ? messages.map((message) => renderDesktopMessageRow(selected, message)).join('')
     : '<div class="chat-empty">暂无消息</div>'
   return `<section class="chat-panel panel-surface">
-     <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${escapeHtml(selected.name)}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '群聊' : 'Pulse 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn" data-action="search-chat" aria-label="搜索聊天" title="搜索聊天">${icon('search')}</button><button class="subtle-icon-btn" data-action="more" aria-label="更多" title="更多">${icon('more')}</button></div></div>
+     <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div><h2>${escapeHtml(selected.name)}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '在线' : '离线'}</span> · ` : ''}${group ? '群聊' : 'Echo 联系人'}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn" data-action="search-chat" aria-label="搜索聊天" title="搜索聊天">${icon('search')}</button><button class="subtle-icon-btn" data-action="more" aria-label="更多" title="更多">${icon('more')}</button></div></div>
      <div class="chat-security">${icon('lock')} 端到端加密</div>
      <div class="chat-stream" data-conversation-id="${escapeHtml(selected.id)}"><div class="day-divider"><span>${state.loadingMessages ? '正在同步' : '今天'}</span></div>${rows}</div>
      <button class="jump-latest-btn" data-action="jump-latest" data-jump-latest data-jump-conversation="${escapeHtml(conversationScrollKey(selected))}" aria-label="回到最新消息" title="回到最新消息">${icon('arrow')}</button>
@@ -17775,7 +17775,7 @@ function renderChatPanel(selected) {
   const newMessageLabel = Number(selected.unread || 0) > 0 ? `<span class="jump-latest-count">${Number(selected.unread) > 99 ? '99+' : Number(selected.unread)} 条新消息</span>` : ''
   return `<section class="chat-panel panel-surface ${state.fileDragActive ? 'is-file-dragging' : ''}" data-file-drop-zone>
       <div class="desktop-file-drop-overlay" aria-hidden="true"><div>${icon('image')}<strong>松开鼠标添加图片或文件</strong><small>图片会先显示预览，确认后再发送</small></div></div>
-      <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div class="chat-title-copy"><h2><span class="chat-title-name-text">${escapeHtml(selected.name)}</span>${headerTag}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '\u5728\u7ebf' : '\u79bb\u7ebf'}</span>` : (group ? '\u7fa4\u804a' : 'Pulse \u8054\u7cfb\u4eba')}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn desktop-clear-chat-btn" data-action="clear-conversation" aria-label="清除聊天记录" title="清除聊天记录">${icon('trash')}</button>${selected.fileTransferAssistant ? '' : `<button class="subtle-icon-btn" data-action="call-audio" aria-label="\u8bed\u97f3\u901a\u8bdd" title="\u8bed\u97f3\u901a\u8bdd">${icon('phone')}</button><button class="subtle-icon-btn" data-action="call-video" aria-label="\u89c6\u9891\u901a\u8bdd" title="\u89c6\u9891\u901a\u8bdd">${icon('video')}</button>`}<button class="subtle-icon-btn" data-action="search-chat" aria-label="\u641c\u7d22\u804a\u5929" title="\u641c\u7d22\u804a\u5929">${icon('search')}</button>${group ? `<button class="subtle-icon-btn" data-action="group-info" aria-label="\u7fa4\u804a\u8d44\u6599" title="\u7fa4\u804a\u8d44\u6599">${icon('settings')}</button>` : ''}${selected.fileTransferAssistant ? '' : `<button class="subtle-icon-btn" data-action="more" aria-label="\u66f4\u591a" title="\u66f4\u591a">${icon('more')}</button>`}</div></div>
+      <div class="chat-header"><div class="chat-title"><span class="avatar-wrap">${avatar(selected)}${selected.type === 'personal' && !selected.fileTransferAssistant ? `<i class="online-dot${selected.online ? '' : ' offline'}"></i>` : ''}</span><div class="chat-title-copy"><h2><span class="chat-title-name-text">${escapeHtml(selected.name)}</span>${headerTag}</h2><p>${selected.type === 'personal' && !selected.fileTransferAssistant ? `<span class="${selected.online ? 'status-green' : 'status-gray'}">${selected.online ? '\u5728\u7ebf' : '\u79bb\u7ebf'}</span>` : (group ? '\u7fa4\u804a' : 'Echo \u8054\u7cfb\u4eba')}</p></div></div><div class="chat-actions"><button class="subtle-icon-btn desktop-clear-chat-btn" data-action="clear-conversation" aria-label="清除聊天记录" title="清除聊天记录">${icon('trash')}</button>${selected.fileTransferAssistant ? '' : `<button class="subtle-icon-btn" data-action="call-audio" aria-label="\u8bed\u97f3\u901a\u8bdd" title="\u8bed\u97f3\u901a\u8bdd">${icon('phone')}</button><button class="subtle-icon-btn" data-action="call-video" aria-label="\u89c6\u9891\u901a\u8bdd" title="\u89c6\u9891\u901a\u8bdd">${icon('video')}</button>`}<button class="subtle-icon-btn" data-action="search-chat" aria-label="\u641c\u7d22\u804a\u5929" title="\u641c\u7d22\u804a\u5929">${icon('search')}</button>${group ? `<button class="subtle-icon-btn" data-action="group-info" aria-label="\u7fa4\u804a\u8d44\u6599" title="\u7fa4\u804a\u8d44\u6599">${icon('settings')}</button>` : ''}${selected.fileTransferAssistant ? '' : `<button class="subtle-icon-btn" data-action="more" aria-label="\u66f4\u591a" title="\u66f4\u591a">${icon('more')}</button>`}</div></div>
     <div class="chat-security">${icon('lock')} \u7aef\u5230\u7aef\u52a0\u5bc6 \u00b7 ${securityAudience}</div>
       <div class="chat-history">
         <div class="chat-stream" data-conversation-id="${escapeHtml(conversationScrollKey(selected))}"><div class="day-divider"><span>${state.loadingMessages ? '\u6b63\u5728\u540c\u6b65' : (state.messageSearchQuery ? `搜索：${escapeHtml(state.messageSearchQuery)}` : '\u4eca\u5929')}</span></div>${state.messageSearchQuery ? `<div class="chat-search-summary"><span>找到 ${messages.length} 条匹配消息</span><button type="button" data-action="clear-message-search">清除搜索</button></div>` : ''}${renderDesktopSafetyNotice(selected)}${rows}</div>

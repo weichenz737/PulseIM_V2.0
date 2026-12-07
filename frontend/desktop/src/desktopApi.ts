@@ -978,7 +978,7 @@ async function request<T>(path: string, init: RequestInit = {}, allowRefresh = t
       })
     }
   } catch {
-    throw new Error('无法连接 Pulse 服务，请检查服务器地址或网络')
+    throw new Error('无法连接 Echo 服务，请检查服务器地址或网络')
   }
 
   const body = await parseBody(response)

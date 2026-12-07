@@ -63,7 +63,7 @@ class PulseNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func postCall(_ call: CAPPluginCall) {
         guard let id = call.getInt("id") else { call.reject("Missing call notification ID"); return }
         let content = UNMutableNotificationContent()
-        content.title = call.getString("title") ?? "Pulse"
+        content.title = call.getString("title") ?? "Echo"
         content.body = call.getString("body") ?? ""
         content.sound = .default
         if call.getBool("incoming") == true, let key = call.getString("ringtoneKey"),

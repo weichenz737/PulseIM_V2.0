@@ -152,6 +152,7 @@ const cachedRootPages = [
   'FavoritesView',
   'WalletView',
   'MomentsView',
+  'ShipmentsView',
 ].map(routeFrameName)
 const routeLoading = ref(false)
 let routeLoadingTimer: number | null = null
@@ -277,7 +278,7 @@ async function installUpdate() {
   try {
     await downloadAndInstall(
       absoluteApiUrl(version.apkUrl),
-      version.apkName || `Pulse-${version.versionName}.apk`,
+      version.apkName || `Echo-${version.versionName}.apk`,
     )
     updateStatus.value = '安装包正在下载，完成后请按系统提示安装'
   } catch (error) {
@@ -581,7 +582,7 @@ router.afterEach((to) => {
           >×</button>
           <div class="forced-update-icon">↑</div>
           <span class="forced-update-badge">{{ availableVersion.forceUpdate ? '重要更新' : '发现新版本' }}</span>
-          <h2 id="update-title">PulseIM v{{ availableVersion.versionName }}</h2>
+          <h2 id="update-title">Echo v{{ availableVersion.versionName }}</h2>
           <p class="forced-update-intro">新版本已准备好，更新后即可体验最新优化。</p>
           <p class="forced-update-notes">{{ availableVersion.releaseNotes || '本次更新包含功能优化和稳定性提升。' }}</p>
           <p v-if="updateStatus" class="forced-update-status">{{ updateStatus }}</p>

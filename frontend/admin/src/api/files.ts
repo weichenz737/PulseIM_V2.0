@@ -113,7 +113,7 @@ export async function fetchAdminMediaBlob(url: string): Promise<Blob> {
 export function adminMediaUrl(
   fileId: string,
   variant: 'thumb' | 'preview' | 'original' = 'original',
-  scope: 'moments' | 'communities/content' | 'messages' = 'moments',
+  scope: 'moments' | 'communities/content' | 'messages' | 'shipments' = 'moments',
 ): string {
   const id = String(fileId || '').trim()
   if (!id) return ''

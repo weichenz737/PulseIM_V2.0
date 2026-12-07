@@ -9,7 +9,6 @@ import {
   createUser,
   deleteUser,
   deleteUsers,
-  fetchOwnedCommunities,
   fetchOwnedGroups,
   fetchUser,
   fetchUsers,
@@ -18,7 +17,6 @@ import {
   updateUserStatus,
   type AdminUser,
   type CreateUserPayload,
-  type OwnedCommunity,
   type OwnedGroup,
   type OwnerTransfer,
   type UpdateUserPayload,
@@ -151,8 +149,6 @@ const transferLoading = ref(false)
 const transferDeleting = ref(false)
 const transferUser = ref<AdminUser | null>(null)
 const ownedGroups = ref<OwnedGroup[]>([])
-const ownedCommunities = ref<OwnedCommunity[]>([])
-const deleteCommunitiesOnSubmit = ref(false)
 /** conversationId -> newOwnerId */
 const transferSelections = ref<Record<number, number | undefined>>({})
 
@@ -240,7 +236,7 @@ function genderLabel(g?: string) {
 function enabledFriendAddMethods(row: AdminUser) {
   return [
     row.addByPhone !== false && '手机号',
-    row.addByPulseId !== false && 'PulseID',
+    row.addByPulseId !== false && 'EchoID',
     row.addByGroup !== false && '群聊',
     row.addByQrcode !== false && '二维码',
     row.addByCard !== false && '名片',
@@ -251,7 +247,7 @@ function enabledFriendAddMethods(row: AdminUser) {
 function enabledFriendSearchMethods(row: AdminUser) {
   return [
     row.searchByPhone !== false && '手机号',
-    row.searchByPulseId !== false && 'PulseID',
+    row.searchByPulseId !== false && 'EchoID',
   ].filter((item): item is string => Boolean(item))
 }
 
@@ -612,44 +608,10 @@ function banUntilText(row: AdminUser) {
 async function handleDelete(row: AdminUser) {
   try {
     transferLoading.value = true
-    const [groups, communities] = await Promise.all([
-      fetchOwnedGroups(row.id),
-      fetchOwnedCommunities(row.id),
-    ])
+    const groups = await fetchOwnedGroups(row.id)
     transferLoading.value = false
 
-    if (communities.length) {
-      const ownership = [
-        groups.length ? `${groups.length} 个群的群主` : '',
-        `${communities.length} 个圈子的圈主`,
-      ].filter(Boolean).join('，同时是')
-      const names = communities
-        .map((community) => `「${community.name || `圈子#${community.communityId}`}」`)
-        .join('、')
-      try {
-        await ElMessageBox.confirm(
-          `用户「${row.nickname}」${groups.length ? `是${ownership}（圈子包括${names}）` : `是${names}的圈主`}。${groups.length ? '删除前需要为群选择新群主；仅剩一人的群会自动解散。' : ''}是否连同圈子、圈内内容、订单和收益一起永久删除？如果保留圈子，请先到“圈子列表”点击“更换圈主”，完成转让后再删除用户。`,
-          groups.length ? '删除用户 · 群主/圈主确认' : '删除用户 · 圈主确认',
-          {
-            confirmButtonText: groups.length ? '继续处理并删除' : '删除用户及圈子',
-            cancelButtonText: '先更换圈主',
-            type: 'warning',
-            confirmButtonClass: 'el-button--danger',
-          },
-        )
-      } catch {
-        ElMessage.info('请先到“圈子列表”完成圈主转让，再删除该用户')
-        await router.push({ name: 'Communities' })
-        return
-      }
-      deleteCommunitiesOnSubmit.value = true
-    } else {
-      deleteCommunitiesOnSubmit.value = false
-    }
-    ownedCommunities.value = communities
-
     if (!groups.length) {
-      if (!communities.length) {
         await ElMessageBox.confirm(
           `确定永久删除用户「${row.nickname}」（${row.phone}）吗？相关好友、朋友圈等数据也会一并清理，且不可恢复。`,
           '删除用户',
@@ -660,11 +622,8 @@ async function handleDelete(row: AdminUser) {
             confirmButtonClass: 'el-button--danger',
           },
         )
-      }
-      await deleteUser(row.id, undefined, deleteCommunitiesOnSubmit.value)
+      await deleteUser(row.id)
       ElMessage.success('用户已删除')
-      ownedCommunities.value = []
-      deleteCommunitiesOnSubmit.value = false
       if (users.value.length <= 1 && query.page > 1) {
         query.page -= 1
       }
@@ -716,9 +675,6 @@ async function confirmDeleteWithTransfers() {
   if (dissolveCount) {
     tips.push(`另有 ${dissolveCount} 个仅剩群主的群将自动解散。`)
   }
-  if (deleteCommunitiesOnSubmit.value && ownedCommunities.value.length) {
-    tips.push(`同时删除 ${ownedCommunities.value.length} 个圈子及其内容、订单和收益。`)
-  }
   tips.push('相关数据会一并清理，且不可恢复。')
 
   try {
@@ -729,13 +685,11 @@ async function confirmDeleteWithTransfers() {
       confirmButtonClass: 'el-button--danger',
     })
     transferDeleting.value = true
-    await deleteUser(transferUser.value.id, transfers, deleteCommunitiesOnSubmit.value)
+    await deleteUser(transferUser.value.id, transfers)
     ElMessage.success('用户已删除')
     transferVisible.value = false
     transferUser.value = null
     ownedGroups.value = []
-    ownedCommunities.value = []
-    deleteCommunitiesOnSubmit.value = false
     if (users.value.length <= 1 && query.page > 1) {
       query.page -= 1
     }
@@ -762,8 +716,7 @@ async function handleBatchDelete() {
     ElMessage.warning('请先勾选要删除的用户')
     return
   }
-  // 单选时走和行内删除完全相同的处理流程，允许选择“删除圈子”或先去转让圈主。
-  // 直接调用批量接口无法携带每个用户的圈子确认和群主转让信息。
+  // 单选时复用行内删除流程，处理群主转让。
   if (selectedRows.value.length === 1) {
     await handleDelete(selectedRows.value[0])
     return
@@ -772,16 +725,12 @@ async function handleBatchDelete() {
   let ownership: Array<{
     row: AdminUser
     groups: Awaited<ReturnType<typeof fetchOwnedGroups>>
-    communities: Awaited<ReturnType<typeof fetchOwnedCommunities>>
   }>
   try {
     transferLoading.value = true
     ownership = await Promise.all(rows.map(async (row) => {
-      const [groups, communities] = await Promise.all([
-        fetchOwnedGroups(row.id),
-        fetchOwnedCommunities(row.id),
-      ])
-      return { row, groups, communities }
+      const groups = await fetchOwnedGroups(row.id)
+      return { row, groups }
     }))
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '读取用户关联数据失败')
@@ -789,16 +738,15 @@ async function handleBatchDelete() {
   } finally {
     transferLoading.value = false
   }
-  const protectedUsers = ownership.filter(({ groups, communities }) => groups.length || communities.length)
+  const protectedUsers = ownership.filter(({ groups }) => groups.length)
   if (protectedUsers.length) {
-    const details = protectedUsers.map(({ row, groups, communities }) => {
+    const details = protectedUsers.map(({ row, groups }) => {
       const parts = []
       if (groups.length) parts.push(`${groups.length} 个群主关系`)
-      if (communities.length) parts.push(`${communities.length} 个圈主关系`)
       return `「${row.nickname}」：${parts.join('、')}`
     }).join('\n')
     await ElMessageBox.alert(
-      `以下用户存在需要单独确认的关联关系，批量删除无法替你选择删除圈子或转让群主：\n\n${details}\n\n请取消当前选择后，逐个点击用户行内的删除按钮处理。`,
+      `以下用户存在需要单独确认的关联关系，批量删除无法替你选择新的群主：\n\n${details}\n\n请取消当前选择后，逐个点击用户行内的删除按钮处理。`,
       '无法直接批量删除',
       { confirmButtonText: '知道了', type: 'warning' },
     )
@@ -909,7 +857,7 @@ watch(
           <el-input
             v-model="query.keyword"
             clearable
-            placeholder="手机号 / 昵称 / PulseID"
+            placeholder="手机号 / 昵称 / EchoID"
             style="width: 220px"
             @keyup.enter="handleSearch"
           />
@@ -993,7 +941,7 @@ watch(
               </AdminAvatar>
               <div class="user-meta">
                 <div class="nickname">{{ row.nickname || '—' }}</div>
-                <div class="sub">PulseID {{ row.pulseId || '—' }}</div>
+                <div class="sub">EchoID {{ row.pulseId || '—' }}</div>
                 <el-button class="user-detail-link" link type="primary" @click="openDetail(row)">
                   查看详情
                 </el-button>
@@ -1123,7 +1071,7 @@ watch(
             </AdminAvatar>
             <div class="detail-header-meta">
               <div class="detail-name">{{ detailUser.nickname || '—' }}</div>
-              <div class="detail-sub">PulseID {{ detailUser.pulseId || '—' }}</div>
+              <div class="detail-sub">EchoID {{ detailUser.pulseId || '—' }}</div>
               <div class="detail-tags">
                 <el-tag :type="detailUser.online ? 'success' : 'info'" size="small" effect="plain">
                   {{ detailUser.online ? '在线' : '离线' }}
@@ -1135,7 +1083,7 @@ watch(
             </div>
           </div>
           <el-descriptions :column="2" border class="detail-desc">
-            <el-descriptions-item label="PulseID">{{ detailUser.pulseId || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="EchoID">{{ detailUser.pulseId || '—' }}</el-descriptions-item>
             <el-descriptions-item label="钱包余额">{{ yuan(detailUser.walletBalance) }}</el-descriptions-item>
             <el-descriptions-item label="手机号">{{ detailUser.phone || '—' }}</el-descriptions-item>
             <el-descriptions-item label="安全码">
@@ -1187,7 +1135,7 @@ watch(
               {{
                 [
                   detailUser.addByPhone !== false && '手机号',
-                  detailUser.addByPulseId !== false && 'PulseID',
+                  detailUser.addByPulseId !== false && 'EchoID',
                   detailUser.addByGroup !== false && '群聊',
                   detailUser.addByQrcode !== false && '二维码',
                   detailUser.addByCard !== false && '名片',
@@ -1393,7 +1341,7 @@ watch(
         <el-form-item label="添加方式">
           <div class="permission-grid">
             <el-checkbox v-model="editForm.addByPhone">手机号</el-checkbox>
-            <el-checkbox v-model="editForm.addByPulseId">PulseID</el-checkbox>
+            <el-checkbox v-model="editForm.addByPulseId">EchoID</el-checkbox>
             <el-checkbox v-model="editForm.addByGroup">群聊</el-checkbox>
             <el-checkbox v-model="editForm.addByQrcode">二维码</el-checkbox>
             <el-checkbox v-model="editForm.addByCard">名片</el-checkbox>
@@ -1403,7 +1351,7 @@ watch(
         <el-form-item label="允许搜索">
           <div class="permission-grid">
             <el-checkbox v-model="editForm.searchByPhone">手机号</el-checkbox>
-            <el-checkbox v-model="editForm.searchByPulseId">PulseID</el-checkbox>
+            <el-checkbox v-model="editForm.searchByPulseId">EchoID</el-checkbox>
           </div>
         </el-form-item>
       </el-form>
@@ -1469,7 +1417,7 @@ watch(
 
     <el-dialog
       v-model="transferVisible"
-      :title="ownedCommunities.length ? '删除用户 · 群主/圈主处理' : '删除用户 · 群主处理'"
+      title="删除用户 · 群主处理"
       width="560px"
       destroy-on-close
       :close-on-click-modal="false"
@@ -1479,15 +1427,7 @@ watch(
         :closable="false"
         show-icon
         style="margin-bottom: 16px"
-        :title="`用户「${transferUser?.nickname || ''}」是以下群的群主，删除前请为每个群指定新群主。仅剩一人的群将自动解散。${ownedCommunities.length ? '圈子已选择连同用户一起删除。' : ''}`"
-      />
-      <el-alert
-        v-if="ownedCommunities.length"
-        type="error"
-        :closable="false"
-        show-icon
-        style="margin-bottom: 16px"
-        :title="`已确认同时删除 ${ownedCommunities.length} 个社区圈子及其内容、订单和收益。`"
+        :title="`用户「${transferUser?.nickname || ''}」是以下群的群主，删除前请为每个群指定新群主。仅剩一人的群将自动解散。`"
       />
       <div v-for="g in ownedGroups" :key="g.conversationId" class="transfer-group">
         <div class="transfer-group-head">

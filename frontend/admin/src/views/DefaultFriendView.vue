@@ -84,7 +84,7 @@ async function searchUsers(keyword: string) {
 }
 
 function userLabel(user: AdminUser) {
-  return `${user.nickname || '未命名'} · ${user.phone || '-'} · PulseID ${user.pulseId || '-'}`
+  return `${user.nickname || '未命名'} · ${user.phone || '-'} · EchoID ${user.pulseId || '-'}`
 }
 
 async function submit() {
@@ -172,7 +172,7 @@ onMounted(() => {
           clearable
           :remote-method="searchUsers"
           :loading="searching"
-          placeholder="搜索昵称、手机号或 PulseID"
+          placeholder="搜索昵称、手机号或 EchoID"
           class="user-select"
           :disabled="!form.enabled"
         >

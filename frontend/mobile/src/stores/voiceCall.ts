@@ -381,7 +381,7 @@ export const useVoiceCallStore = defineStore('voiceCall', () => {
           // 信令抖动不再误杀整通；仅媒体/致命错误才挂断
           const text = String(msg || '')
           if (text.includes('信令')) {
-            console.warn('[Pulse Call]', text)
+            console.warn('[Echo Call]', text)
             return
           }
           showToast(msg || CONNECT_FAIL_TOAST)

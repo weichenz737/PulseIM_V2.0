@@ -48,18 +48,18 @@ public class ContainerConfigService {
         result.put("credentialsStored", false);
         result.put("sharedResourcesProtected", true);
         result.put("cleanupScope", List.of(
-                "PulseIM 专属应用容器（停止并删除）",
-                "老服务器上的 PulseIM 容器清理预览结果"
+                "Echo 专属应用容器（停止并删除）",
+                "老服务器上的 Echo 容器清理预览结果"
         ));
         result.put("protectedScope", List.of(
                 "服务器操作系统和 Docker",
                 "其他项目容器",
                 "共享 PostgreSQL、Redis 和 Docker 网络",
                 "数据库、聊天文件和上传文件（当前始终保留）",
-                "PulseIM 项目目录、镜像和部署产物（当前始终保留）"
+                "Echo 项目目录、镜像和部署产物（当前始终保留）"
         ));
         result.put("dataMigrationScope", List.of(
-                "PostgreSQL PulseIM 业务数据库",
+                "PostgreSQL Echo 业务数据库",
                 "/opt/pulseim/data/uploads 上传目录",
                 "MinIO 对象存储（头像、聊天文件和媒体，按两端 pulse-api 配置自动复制并校验）"
         ));

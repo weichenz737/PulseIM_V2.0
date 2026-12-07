@@ -244,7 +244,7 @@ onMounted(load)
         <h4>选用用户</h4>
         <el-table :data="users" size="small" border>
           <el-table-column prop="nickname" label="昵称" min-width="100" />
-          <el-table-column prop="pulseId" label="脉冲号" width="110" />
+          <el-table-column prop="pulseId" label="回声号" width="110" />
           <el-table-column prop="phone" label="手机号" width="120" />
         </el-table>
         <el-pagination

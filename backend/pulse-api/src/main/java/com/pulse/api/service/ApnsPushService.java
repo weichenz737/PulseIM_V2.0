@@ -113,7 +113,7 @@ public class ApnsPushService {
         boolean alert = alertCount > 0 && !latest.equals(device.get("last_stamp"));
         if (alert) {
             // Never include private message content in the server polling fallback.
-            aps.put("alert", Map.of("title", "Pulse", "body", "你收到了新的消息"));
+            aps.put("alert", Map.of("title", "Echo", "body", "你收到了新的消息"));
             if (Boolean.TRUE.equals(device.get("sound"))) aps.put("sound", "default");
         }
         String host = Boolean.TRUE.equals(device.get("sandbox")) ? "api.sandbox.push.apple.com" : "api.push.apple.com";

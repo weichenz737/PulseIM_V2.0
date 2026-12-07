@@ -85,7 +85,7 @@ public final class AdminOperationDescribe {
             if (p.endsWith("/migration/preview") && isPost(m)) return "预览旧数据迁移";
             if (p.endsWith("/migration/start") && isPost(m)) return "执行旧数据迁移";
             if (p.endsWith("/cleanup-old/preview") && isPost(m)) return "预览旧项目清理";
-            if (p.endsWith("/cleanup-old") && isPost(m)) return "清理旧服务器 PulseIM";
+            if (p.endsWith("/cleanup-old") && isPost(m)) return "清理旧服务器 Echo";
             if (p.endsWith("/prepare") && isPost(m)) return "准备服务器迁移";
             if (isPut(m)) return "保存服务器配置";
             return fallbackAction(m);

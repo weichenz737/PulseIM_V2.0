@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getToken } from '@/api/http'
+import { hiddenMomentsRedirect } from '@/config/features'
 import { isNativeApp } from '@/native/platform'
 import {
   consumeExplicitBackTransition,
@@ -273,12 +274,6 @@ const router = createRouter({
       meta: { requiresAuth: true, mode: 'transfer', backFallback: '/app/messages' },
     },
     {
-      path: '/favorites/community/:id',
-      name: 'CommunityFavoriteDetail',
-      component: () => import('@/views/CommunityFavoriteDetailView.vue'),
-      meta: { requiresAuth: true, backFallback: '/favorites' },
-    },
-    {
       path: '/favorites/:id',
       name: 'FavoriteDetail',
       component: () => import('@/views/FavoriteDetailView.vue'),
@@ -296,14 +291,6 @@ const router = createRouter({
       component: () => import('@/views/ScanView.vue'),
       meta: { requiresAuth: true, backFallback: '/app/discover' },
     },
-    { path: '/communities', name: 'Communities', component: () => import('@/views/CommunitiesView.vue'), meta: { requiresAuth: true, backFallback: '/app/discover' } },
-    { path: '/communities/notifications', name: 'CommunityNotifications', component: () => import('@/views/CommunityNotificationsView.vue'), meta: { requiresAuth: true, backFallback: '/communities' } },
-    { path: '/communities/create', name: 'CommunityCreate', component: () => import('@/views/CommunityCreateView.vue'), meta: { requiresAuth: true, backFallback: '/communities' } },
-    { path: '/communities/:id/posts/:postId', name: 'CommunityPostDetail', component: () => import('@/views/CommunityPostDetailView.vue'), meta: { requiresAuth: true, backFallback: '/communities/:id' } },
-    { path: '/communities/:id/compose', name: 'CommunityCompose', component: () => import('@/views/MomentsComposeView.vue'), meta: { requiresAuth: true, backFallback: '/communities' } },
-    { path: '/communities/:id/manage', name: 'CommunityManage', component: () => import('@/views/CommunityManageView.vue'), meta: { requiresAuth: true, backFallback: '/communities/:id' } },
-    { path: '/communities/:id/manage/data/:type', name: 'CommunityManageData', component: () => import('@/views/CommunityManageDataView.vue'), meta: { requiresAuth: true, backFallback: '/communities/:id/manage' } },
-    { path: '/communities/:id', name: 'CommunityDetail', component: () => import('@/views/CommunityDetailView.vue'), meta: { requiresAuth: true, backFallback: '/communities' } },
     {
       path: '/contacts/:userId',
       name: 'ContactDetail',
@@ -316,6 +303,7 @@ const router = createRouter({
       component: () => import('@/views/ContactDetailView.vue'),
       meta: { requiresAuth: true, backFallback: '/app/contacts', keepAlive: true },
     },
+    { path: '/shipments', name: 'Shipments', redirect: '/app/discover' },
     {
       path: '/moments',
       name: 'Moments',
@@ -510,10 +498,21 @@ router.beforeEach((to, _from, next) => {
   } else {
     routeTransitionDirection.value = 'forward'
   }
+  if (!to.matched.length) {
+    next({ name: 'Messages', replace: true })
+    return
+  }
+
   const token = getToken()
 
   if (to.meta.requiresAuth && !token) {
     next({ name: 'Login', query: { redirect: to.fullPath } })
+    return
+  }
+
+  const momentsRedirect = hiddenMomentsRedirect(to.path)
+  if (momentsRedirect) {
+    next({ path: momentsRedirect, replace: true })
     return
   }
 

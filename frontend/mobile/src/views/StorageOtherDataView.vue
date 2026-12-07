@@ -21,7 +21,7 @@ onMounted(async () => {
   <div class="other-page">
     <header class="pulse-page-nav page-header"><button type="button" class="header-btn" aria-label="返回" @click="smartBack(router)"><IconBack /></button><h1>其他数据</h1><span class="header-spacer" /></header>
     <main class="other-content">
-      <section class="summary"><AppIcon class="material-symbols-outlined" name="database" /><strong>{{ loading ? '计算中…' : formatBytes(overview?.otherDataBytes || 0) }}</strong><p>不能归入聊天记录、聊天文件或缓存的 PulseIM 本地数据</p></section>
+      <section class="summary"><AppIcon class="material-symbols-outlined" name="database" /><strong>{{ loading ? '计算中…' : formatBytes(overview?.otherDataBytes || 0) }}</strong><p>不能归入聊天记录、聊天文件或缓存的 Echo 本地数据</p></section>
       <div v-if="errorText" class="state error">{{ errorText }}</div>
       <section v-else class="data-list">
         <div class="data-row"><AppIcon name="storage"  /><div><strong>应用数据</strong><small>当前账号资料与运行状态</small></div><b>{{ loading ? '--' : formatBytes(Math.max(0, (overview?.device.appUsedBytes || 0) - (overview?.cache.total || 0))) }}</b></div>

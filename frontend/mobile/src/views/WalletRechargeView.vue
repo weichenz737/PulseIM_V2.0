@@ -179,7 +179,7 @@ async function saveMethodImage() {
   if (!methodUrl.value || saving.value) return
   saving.value = true
   try {
-    const result = await saveMediaToDevice(methodUrl.value, { filename: 'Pulse-平台收款图片' })
+    const result = await saveMediaToDevice(methodUrl.value, { filename: 'Echo-平台收款图片' })
     const message = toastForSaveResult(result)
     if (message) showToast(message)
   } catch (cause) { showToast(failure(cause, '保存失败')) }

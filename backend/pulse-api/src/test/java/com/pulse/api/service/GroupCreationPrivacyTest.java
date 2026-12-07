@@ -18,7 +18,7 @@ class GroupCreationPrivacyTest {
         var config = new NicknameConfigService(jdbc, sensitive);
         assertEquals("一二三四五六七八九十一二", config.normalizeUserNickname("一二三四五六七八九十一二"));
         assertThrows(RuntimeException.class, () -> config.normalizeUserNickname("一二三四五六七八九十一二三"));
-        assertThrows(RuntimeException.class, () -> config.update(13,30));
+        assertThrows(RuntimeException.class, () -> config.update(13));
     }
     private static class Setup {
         final ImConversationMapper conversations = mock(ImConversationMapper.class);

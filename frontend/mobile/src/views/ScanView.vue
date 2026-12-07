@@ -243,7 +243,7 @@ async function handleScanResult(raw: string) {
     try {
       await showConfirmDialog({
         title: '确认电脑端登录',
-        message: '检测到一台电脑正在请求登录你的 Pulse 账号。确认后，电脑端才会完成登录。',
+        message: '检测到一台电脑正在请求登录你的 Echo 账号。确认后，电脑端才会完成登录。',
         confirmButtonText: '确认登录',
         cancelButtonText: '取消',
       })
@@ -385,7 +385,7 @@ onUnmounted(() => {
           v-model="manualCode"
           type="text"
           class="manual-input"
-          placeholder="手机号 / PulseID"
+          placeholder="手机号 / EchoID"
           enterkeyhint="done"
           @keyup.enter="submitManual"
         />

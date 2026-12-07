@@ -79,7 +79,7 @@ function accountIdentifier(account: SavedAccount) {
       ? `${account.phone.slice(0, 3)}****${account.phone.slice(-4)}`
       : account.phone
   }
-  return account.pulseId ? `PulseID ${account.pulseId}` : `账号 ${account.userId}`
+  return account.pulseId ? `EchoID ${account.pulseId}` : `账号 ${account.userId}`
 }
 
 function accountBadgeCount(account: SavedAccount) {
@@ -188,7 +188,7 @@ async function selectAccount(account: SavedAccount) {
             <UserAvatar v-else :user-id="account.userId" :name="account.nickname" :size="48" />
           </div>
           <div class="account-info">
-            <strong>{{ account.nickname || 'Pulse 用户' }}</strong>
+            <strong>{{ account.nickname || 'Echo 用户' }}</strong>
             <span>{{ accountIdentifier(account) }}</span>
           </div>
           <span class="account-state">

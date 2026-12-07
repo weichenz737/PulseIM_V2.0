@@ -55,6 +55,6 @@ test('Android updates one card per conversation and always supplies visible text
   await env.notifyIncomingMessage({ conversationId: cid, messageId: '2', title: 'name', body: 'new' })
   assert.equal(env.scheduled[0].id, env.scheduled[1].id)
   assert.ok(env.scheduled[0].id >= 300000000 && env.scheduled[0].id < 310000000)
-  assert.equal(env.scheduled[0].title, 'Pulse')
+  assert.equal(env.scheduled[0].title, 'Echo')
   assert.ok(env.scheduled[0].body.trim())
 })

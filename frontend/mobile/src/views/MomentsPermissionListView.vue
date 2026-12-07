@@ -126,7 +126,7 @@ async function onRemove(item: ContactItem) {
           <div class="user-meta">
             <div class="name">{{ displayName(item) }}</div>
             <div v-if="item.remark?.trim()" class="meta-line">昵称：{{ item.nickname || '用户' }}</div>
-            <div class="meta-line">PulseID：{{ displayId(item) }}</div>
+            <div class="meta-line">EchoID：{{ displayId(item) }}</div>
           </div>
         </button>
         <button type="button" class="remove-btn" @click="onRemove(item)">移除</button>

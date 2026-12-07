@@ -19,7 +19,7 @@ const qrPreviewVisible = ref(false)
 const searchedValue = ref('')
 const resultIdentifier = computed(() => {
   const value = result.value?.phone || searchedValue.value
-  return /^1\d{10}$/.test(value) ? value.slice(0, 3) + '****' + value.slice(-4) : `PulseID: ${value}`
+  return /^1\d{10}$/.test(value) ? value.slice(0, 3) + '****' + value.slice(-4) : `EchoID: ${value}`
 })
 
 const myId = computed(() => {
@@ -77,7 +77,7 @@ async function copyMyId() {
   if (!myId.value || myId.value === '—') return
   try {
     await navigator.clipboard.writeText(myId.value)
-    showToast('PulseID 已复制')
+    showToast('EchoID 已复制')
   } catch {
     showToast('当前环境不支持复制，请手动记录')
   }
@@ -112,7 +112,7 @@ async function copyMyId() {
           </button>
         </div>
         <div class="my-id-row">
-          <span class="my-id-label">我的 PulseID:</span>
+          <span class="my-id-label">我的 EchoID:</span>
           <span class="my-id-value">{{ myId }}</span>
           <button type="button" class="copy-btn" @click="copyMyId">
             <AppIcon name="content_copy"  />
@@ -167,7 +167,7 @@ async function copyMyId() {
 
       <section class="info-section">
         <p class="info-text">
-          搜索手机号或 PulseID，也可以通过二维码添加好友。
+          搜索手机号或 EchoID，也可以通过二维码添加好友。
         </p>
       </section>
     </main>

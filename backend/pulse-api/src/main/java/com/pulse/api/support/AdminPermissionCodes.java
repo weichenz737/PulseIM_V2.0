@@ -32,10 +32,7 @@ public final class AdminPermissionCodes {
     public static final String MESSAGES = "messages";
     public static final String CALL_LOGS = "call_logs";
     public static final String MOMENTS = "moments";
-    public static final String COMMUNITIES = "communities";
-    public static final String COMMUNITY_TOPICS = "community_topics";
-    public static final String COMMUNITY_CONTENT = "community_content";
-    public static final String COMMUNITY_REPORTS = "community_reports";
+    public static final String SHIPMENTS = "shipments";
     public static final String ADMINS = "admins";
     public static final String SYSTEM_TEXTS = "system_texts";
     public static final String MAP_CONFIG = "map_config";
@@ -116,10 +113,7 @@ public final class AdminPermissionCodes {
             MESSAGES,
             CALL_LOGS,
             MOMENTS,
-            COMMUNITIES,
-            COMMUNITY_TOPICS,
-            COMMUNITY_CONTENT,
-            COMMUNITY_REPORTS,
+            SHIPMENTS,
             ADMINS,
             SYSTEM_TEXTS,
             MAP_CONFIG,
@@ -162,10 +156,7 @@ public final class AdminPermissionCodes {
         LABELS.put(MESSAGES, "聊天/红包/转账记录");
         LABELS.put(CALL_LOGS, "通话记录");
         LABELS.put(MOMENTS, "动态管理");
-        LABELS.put(COMMUNITIES, "圈子管理");
-        LABELS.put(COMMUNITY_TOPICS, "圈子主题管理");
-        LABELS.put(COMMUNITY_CONTENT, "圈子内容审核");
-        LABELS.put(COMMUNITY_REPORTS, "圈子举报");
+        LABELS.put(SHIPMENTS, "出货管理");
         LABELS.put(ADMINS, "管理员管理");
         LABELS.put(SYSTEM_TEXTS, "文本配置");
         LABELS.put(MAP_CONFIG, "地图配置");
@@ -210,10 +201,7 @@ public final class AdminPermissionCodes {
         MODULE_GROUPS.put(MESSAGES, "聊天记录");
         MODULE_GROUPS.put(CALL_LOGS, "聊天记录");
         MODULE_GROUPS.put(MOMENTS, "动态管理");
-        MODULE_GROUPS.put(COMMUNITIES, "圈子管理");
-        MODULE_GROUPS.put(COMMUNITY_TOPICS, "圈子管理");
-        MODULE_GROUPS.put(COMMUNITY_CONTENT, "圈子管理");
-        MODULE_GROUPS.put(COMMUNITY_REPORTS, "圈子管理");
+        MODULE_GROUPS.put(SHIPMENTS, "出货管理");
         MODULE_GROUPS.put(ADMINS, "管理员");
         MODULE_GROUPS.put(SYSTEM_TEXTS, "系统配置");
         MODULE_GROUPS.put(MAP_CONFIG, "系统配置");

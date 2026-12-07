@@ -3,6 +3,7 @@ defineOptions({ name: 'FriendPermissionView' })
 import { computed, ref, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { smartBack } from '@/utils/navBack'
+import { MOMENTS_ENABLED } from '@/config/features'
 import { showToast } from 'vant'
 import {
   fetchPrivacySettings,
@@ -352,7 +353,7 @@ async function selectRange(value: MomentsVisibleRange) {
         </div>
       </section>
 
-      <div ref="momentsSectionRef" class="moments-permission-section" :class="{ 'location-highlight': momentsHighlighted }">
+      <div v-if="MOMENTS_ENABLED" ref="momentsSectionRef" class="moments-permission-section" :class="{ 'location-highlight': momentsHighlighted }">
       <p class="group-title">朋友圈权限</p>
       <section class="group">
         <button type="button" class="item" @click="openMomentsReject">

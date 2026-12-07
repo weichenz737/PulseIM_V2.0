@@ -229,7 +229,7 @@ async function openMomentLocation(item: MomentItem) {
       title: name,
       content: address,
       output: 'html',
-      src: 'webapp.PulseIM',
+      src: 'webapp.Echo',
     })
     openMapWithFallback(`baidumap://map/marker?${query.toString()}`, `https://api.map.baidu.com/marker?${query.toString()}`)
     return
@@ -238,15 +238,15 @@ async function openMomentLocation(item: MomentItem) {
   const lat = point.latitude.toFixed(6)
   const lon = point.longitude.toFixed(6)
   if (selected === '高德地图') {
-    const appQuery = new URLSearchParams({ sourceApplication: 'PulseIM', poiname: name, lat, lon, dev: '0' })
-    const webQuery = new URLSearchParams({ position: `${lon},${lat}`, name, src: 'PulseIM', coordinate: 'gaode', callnative: '0' })
+    const appQuery = new URLSearchParams({ sourceApplication: 'Echo', poiname: name, lat, lon, dev: '0' })
+    const webQuery = new URLSearchParams({ position: `${lon},${lat}`, name, src: 'Echo', coordinate: 'gaode', callnative: '0' })
     const scheme = /iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'iosamap://viewMap' : 'androidamap://viewMap'
     openMapWithFallback(`${scheme}?${appQuery.toString()}`, `https://uri.amap.com/marker?${webQuery.toString()}`)
     return
   }
   const query = new URLSearchParams({
     marker: `coord:${lat},${lon};title:${name};addr:${address}`,
-    referer: 'PulseIM',
+    referer: 'Echo',
   })
   openMapWithFallback(`qqmap://map/marker?${query.toString()}`, `https://apis.map.qq.com/uri/v1/marker?${query.toString()}`)
 }
@@ -687,7 +687,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
       </div>
     </header>
 
-    <van-pull-refresh
+    <AppPullRefresh
       v-model="refreshing"
       :disabled="!atTop || loading || loadingMore"
       class="list-pull"
@@ -849,7 +849,7 @@ async function openMediaPreview(item: MomentItem, index: number) {
       </button>
       <span v-else>没有更多动态了</span>
     </div>
-    </van-pull-refresh>
+    </AppPullRefresh>
 
     <van-action-sheet
       v-model:show="sheetVisible"

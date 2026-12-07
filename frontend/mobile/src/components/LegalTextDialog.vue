@@ -11,11 +11,11 @@ const content = ref('')
 async function open(key: SystemTextKey) {
   visible.value = true
   loading.value = true
-    title.value = key === 'privacy_policy' ? '隐私政策' : key === 'service_terms' ? '服务条款' : key === 'community_create_agreement' ? '圈子创建协议' : key === 'account_deletion_agreement' ? '账号注销协议' : '圈子加入协议'
+  title.value = key === 'privacy_policy' ? '隐私政策' : key === 'service_terms' ? '服务条款' : '账号注销协议'
   content.value = ''
   try {
     const result = await fetchSystemText(key)
-    title.value = result.title || title.value
+  title.value = key === 'privacy_policy' ? '隐私政策' : key === 'service_terms' ? '服务条款' : '账号注销协议'
     content.value = result.content || '暂未配置内容'
   } catch (error) {
     visible.value = false

@@ -181,6 +181,15 @@ export async function getCachedChatFile(
     const cache = await openBinaryCache(CACHE_NAME)
     const request = cacheRequest(kind, id, variant)
     const response = await cache.match(request)
+    // Video renditions can return a JSON business error while processing.
+    // Repair older entries that cached that error body as media.
+    if (response && isMediaErrorBody(kind, response.headers.get('Content-Type') || '')) {
+      await cache.delete(request)
+      const stale = stableObjectUrls.get(entryKey(id, variant))
+      if (stale) forgetObjectUrl(stale)
+      removeIndexEntries((item) => item.fileId === id && item.variant === variant)
+      return ''
+    }
     if (!response) {
       const stale = stableObjectUrls.get(entryKey(id, variant))
       if (stale) forgetObjectUrl(stale)
@@ -238,8 +247,13 @@ async function cacheChatFileInternal(
   }
 }
 
+function isMediaErrorBody(kind: ChatCacheKind, type: string): boolean {
+  return kind !== 'file' && /^(?:application\/(?:[\w.+-]*\+)?json|text\/(?:html|plain))(?:;|$)/i.test(type)
+}
+
 /** Keep bytes already held by an upload or renderer without downloading again. */
 export async function storeChatFileBlob(kind: ChatCacheKind, id: string, variant: ChatCacheVariant, blob: Blob): Promise<string> {
+  if (isMediaErrorBody(kind, blob.type)) throw new Error('媒体暂不可用，请稍后重试')
   const existing = getStableChatFileUrl(id, variant)
   const objectUrl = existing || URL.createObjectURL(blob)
   if (!existing) rememberObjectUrl(objectUrl, id, variant)

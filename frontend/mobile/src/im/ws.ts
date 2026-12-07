@@ -324,11 +324,11 @@ export function connectWs(token: string): void {
       lastInboundAt = Date.now()
       let payload: unknown = event.data
       if (event.data instanceof ArrayBuffer) {
-        console.warn('[Pulse WS] binary frame rejected; file bytes must use HTTP')
+        console.warn('[Echo WS] binary frame rejected; file bytes must use HTTP')
         ws.close(1003, 'metadata-only websocket')
         return
       } else if (typeof Blob !== 'undefined' && event.data instanceof Blob) {
-        console.warn('[Pulse WS] blob frame rejected; file bytes must use HTTP')
+        console.warn('[Echo WS] blob frame rejected; file bytes must use HTTP')
         ws.close(1003, 'metadata-only websocket')
         return
       } else if (typeof event.data === 'string') {
@@ -381,7 +381,7 @@ export function connectWs(token: string): void {
     }
 
     ws.onerror = () => {
-      console.warn('[Pulse WS] connection error')
+      console.warn('[Echo WS] connection error')
     }
 
     ws.onclose = () => {
@@ -397,7 +397,7 @@ export function connectWs(token: string): void {
   } catch (error) {
     connecting = false
     setConnectionState(networkOnline ? 'disconnected' : 'offline')
-    console.warn('[Pulse WS] failed to connect', error)
+    console.warn('[Echo WS] failed to connect', error)
     scheduleReconnect()
   }
 }

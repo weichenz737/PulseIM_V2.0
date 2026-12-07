@@ -2659,7 +2659,7 @@ public class SocialService {
 
     public UserProfileVO getProfileByPulseId(Long viewerId, String pulseId) {
         if (!StringUtils.hasText(pulseId)) {
-            throw new BizException("PulseID 无效");
+            throw new BizException("EchoID 无效");
         }
         String pid = pulseId.trim();
         SysUser u = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()

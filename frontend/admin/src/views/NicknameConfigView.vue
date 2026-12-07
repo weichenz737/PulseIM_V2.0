@@ -7,7 +7,6 @@ const loading = ref(false)
 const saving = ref(false)
 const form = reactive({
   userNicknameMaxLength: 12,
-  communityNicknameMaxLength: 30,
 })
 
 async function load() {
@@ -15,7 +14,6 @@ async function load() {
   try {
     const data = await fetchNicknameConfig()
     form.userNicknameMaxLength = Number(data.userNicknameMaxLength)
-    form.communityNicknameMaxLength = Number(data.communityNicknameMaxLength)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '加载昵称配置失败')
   } finally {
@@ -28,18 +26,12 @@ async function save() {
     ElMessage.warning('用户昵称长度须为 1-12 个字符')
     return
   }
-  if (!Number.isInteger(form.communityNicknameMaxLength) || form.communityNicknameMaxLength < 2 || form.communityNicknameMaxLength > 30) {
-    ElMessage.warning('圈子昵称长度须为 2-30 个字符')
-    return
-  }
   saving.value = true
   try {
     const data = await updateNicknameConfig({
       userNicknameMaxLength: form.userNicknameMaxLength,
-      communityNicknameMaxLength: form.communityNicknameMaxLength,
     })
     form.userNicknameMaxLength = Number(data.userNicknameMaxLength)
-    form.communityNicknameMaxLength = Number(data.communityNicknameMaxLength)
     ElMessage.success('昵称配置已保存，立即生效')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '保存昵称配置失败')
@@ -56,8 +48,8 @@ onMounted(load)
     <section class="config-section">
       <div class="section-heading">
         <div>
-          <h3>用户与圈子昵称</h3>
-          <p>控制客户端昵称可设置的最大字符数。保存后新注册、资料编辑和圈子名称变更立即按新规则校验。</p>
+          <h3>用户昵称</h3>
+          <p>控制客户端昵称可设置的最大字符数。保存后新注册和资料编辑立即按新规则校验。</p>
         </div>
       </div>
 
@@ -71,16 +63,6 @@ onMounted(load)
             controls-position="right"
           />
           <div class="form-tip">可配置 1-12 个字符，默认 12 个字符。</div>
-        </el-form-item>
-        <el-form-item label="圈子昵称字符长度">
-          <el-input-number
-            v-model="form.communityNicknameMaxLength"
-            :min="2"
-            :max="30"
-            :step="1"
-            controls-position="right"
-          />
-          <div class="form-tip">可配置 2-30 个字符，默认 30 个字符；圈子名称仍要求至少 2 个字符。</div>
         </el-form-item>
       </el-form>
 

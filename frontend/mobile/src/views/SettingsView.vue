@@ -7,6 +7,7 @@ import { useUserStore } from '@/stores/user'
 import { smartBack } from '@/utils/navBack'
 import { isNativeApp } from '@/native'
 import UserAvatar from '@/components/UserAvatar.vue'
+import { MOMENTS_ENABLED } from '@/config/features'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -25,7 +26,7 @@ const settingGroups = computed<{ items: SettingItem[] }[]>(() => {
     {
       items: [
         { icon: 'shield', label: '账号与安全', path: '/settings/security' },
-        { icon: 'photo', label: '朋友圈', path: '/me/moments' },
+        ...(MOMENTS_ENABLED ? [{ icon: 'photo', label: '朋友圈', path: '/me/moments' }] : []),
         { icon: 'group', label: '朋友权限', path: '/settings/friends' },
       ],
     },
@@ -40,7 +41,7 @@ const settingGroups = computed<{ items: SettingItem[] }[]>(() => {
     },
     {
       items: [
-        { icon: 'info', label: '关于 Pulse', action: () => router.push('/about') },
+        { icon: 'info', label: '关于 Echo', action: () => router.push('/about') },
       ],
     },
   ]
@@ -98,7 +99,7 @@ async function handleLogout() {
           class="profile-avatar"
         />
         <div class="profile-info">
-          <div class="profile-name">{{ userStore.nickname || 'Pulse 用户' }}</div>
+          <div class="profile-name">{{ userStore.nickname || 'Echo 用户' }}</div>
           <div class="profile-id">ID: {{ userStore.userId || '—' }}</div>
         </div>
       </div>

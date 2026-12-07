@@ -17,10 +17,10 @@ def pulseKeyPassword = project.findProperty('PULSE_RELEASE_KEY_PASSWORD')
 def pulseSigningReady = pulseStoreFile && pulseStorePassword && pulseKeyAlias && pulseKeyPassword
 
 android {
-    namespace = "com.pulse.im"
+    namespace = "com.echo.im"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.pulse.im"
+        applicationId "com.echo.im"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode pulseVersionCode
@@ -69,7 +69,7 @@ android {
 }
 
 if (!pulseSigningReady) {
-    logger.lifecycle('Pulse release signing not configured: generating unsigned release artifacts.')
+    logger.lifecycle('Echo release signing not configured: generating unsigned release artifacts.')
 }
 
 repositories {

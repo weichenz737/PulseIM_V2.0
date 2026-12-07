@@ -1,5 +1,6 @@
 // Semantic aliases keep the same action identical across menus, lists and forms.
 export const iconAliases: Record<string, string> = {
+  inventory_2: 'package', thumb_up: 'thumbUp', chat_bubble_outline: 'message', play_arrow: 'play', hourglass_empty: 'clock',
   person_add: 'addFriend', group_add: 'addGroup', group: 'group', groups: 'group',
   groups_3: 'community', diversity_3: 'community',
   qr_code_scanner: 'scan', center_focus_weak: 'scan',
@@ -19,6 +20,10 @@ const video = '<rect x="3" y="5" width="12" height="14" rx="2"/><path d="m15 9 6
 const mic = '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/>'
 const slash = '<path d="m3 3 18 18"/>'
 export const iconPaths: Record<string, string> = {
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
+  package: '<path d="m12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8M7.5 5.5l9 5"/>',
+  play: '<path d="m8 4 12 8-12 8z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   person: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2z"/>',
   message: '<path d="M20 15a3 3 0 0 1-3 3H9l-5 3V7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"/>',
   thumbUp: '<path d="M7 10v11H3V10zM7 20h11a2 2 0 0 0 2-1.6l1.5-7A2 2 0 0 0 19.5 9H15l1-4a2 2 0 0 0-2-2l-7 8"/>',

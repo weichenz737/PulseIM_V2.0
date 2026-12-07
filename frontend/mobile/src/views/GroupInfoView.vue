@@ -146,7 +146,7 @@ async function copyGroupPulseId() {
   const value = detail.value?.pulseId || formatGroupPulseId(conversationId.value)
   try {
     await navigator.clipboard.writeText(value)
-    showToast('群 PulseID 已复制')
+    showToast('群 EchoID 已复制')
   } catch {
     showToast('当前环境不支持复制，请手动记录')
   }
@@ -602,8 +602,8 @@ async function onLeave() {
       @close="groupQrPreview = false"
     >
       <template #identity>
-        <button type="button" class="qr-group-id" aria-label="复制群 PulseID" @click="copyGroupPulseId">
-          <span>群 PulseID：{{ detail?.pulseId || formatGroupPulseId(conversationId) }}</span>
+        <button type="button" class="qr-group-id" aria-label="复制群 EchoID" @click="copyGroupPulseId">
+          <span>群 EchoID：{{ detail?.pulseId || formatGroupPulseId(conversationId) }}</span>
           <AppIcon name="content_copy"  aria-hidden="true" />
         </button>
       </template>

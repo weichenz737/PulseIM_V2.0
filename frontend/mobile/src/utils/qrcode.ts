@@ -73,8 +73,8 @@ export async function saveQrImageToDevice(dataUrl: string, filename: string): Pr
   try {
     const shareData: ShareData = {
       files: [file],
-      title: 'Pulse 二维码',
-      text: 'Pulse 二维码',
+      title: 'Echo 二维码',
+      text: 'Echo 二维码',
     }
     if (typeof navigator.share === 'function' && navigator.canShare?.(shareData)) {
       try {

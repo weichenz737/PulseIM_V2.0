@@ -116,7 +116,7 @@ async function handleSubmit() {
     <div class="login-card">
       <div class="login-brand">
         <span class="logo">P</span>
-        <h1>Pulse 管理后台</h1>
+        <h1>Echo 管理后台</h1>
         <p>团队即时通讯管理平台</p>
       </div>
 

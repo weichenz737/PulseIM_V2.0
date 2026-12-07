@@ -30,7 +30,7 @@ export function cachedDisplayImage<T extends ImageValue>(
     if (cache && revision) {
       try {
         const hit = await cache.match(request)
-        if (hit?.headers.get('X-Pulse-Revision') === revision) {
+        if (hit?.headers.get('X-Echo-Revision') === revision) {
           return (hit.headers.get('Content-Type')?.startsWith('text/plain') ? await hit.text() : await hit.blob()) as T
         }
       } catch { /* Regenerate when the stored response is unreadable. */ }
@@ -40,7 +40,7 @@ export function cachedDisplayImage<T extends ImageValue>(
       if (result.temporary) memory.delete(key)
       else if (cache && revision) await cache.put(request, new Response(result.value, { headers: {
         'Content-Type': typeof result.value === 'string' ? 'text/plain' : result.value.type,
-        'X-Pulse-Revision': revision,
+        'X-Echo-Revision': revision,
       } })).catch(() => {})
     }
     return result.value

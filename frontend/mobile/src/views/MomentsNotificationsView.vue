@@ -99,7 +99,7 @@ async function openItem(item: MomentInteractionItem) {
     </header>
 
     <main class="page-main">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="list-pull"
         pulling-text="下拉刷新"
@@ -135,7 +135,7 @@ async function openItem(item: MomentInteractionItem) {
             </div>
           </button>
         </div>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </main>
   </div>
 </template>

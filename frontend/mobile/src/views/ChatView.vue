@@ -7621,7 +7621,7 @@ function openContactCard(msg: ChatMessage) {
   const c = contactCardOf(msg)
   if (!c) return
   if (c.cardType === 'community' && c.communityId) {
-    router.push(`/communities/${c.communityId}`)
+    showToast('圈子功能已移除')
     return
   }
   if (c.cardType === 'group' && c.conversationId) {
@@ -7804,8 +7804,8 @@ function onMapSourceSelect(action: { name: string }) {
     const lat = location.latitude.toFixed(6)
     const lon = location.longitude.toFixed(6)
     const source = /iPhone|iPad|iPod/i.test(navigator.userAgent)
-      ? 'ios.PulseIM'
-      : 'andr.PulseIM'
+      ? 'ios.Echo'
+      : 'andr.Echo'
     const appQuery = new URLSearchParams({
       location: `${lat},${lon}`,
       title: name,
@@ -7817,7 +7817,7 @@ function onMapSourceSelect(action: { name: string }) {
       title: name,
       content: address,
       output: 'html',
-      src: 'webapp.PulseIM',
+      src: 'webapp.Echo',
     })
     openMapAppWithFallback(
       `baidumap://map/marker?${appQuery.toString()}`,
@@ -7832,7 +7832,7 @@ function onMapSourceSelect(action: { name: string }) {
 
   if (action.name === '高德地图') {
     const appQuery = new URLSearchParams({
-      sourceApplication: 'PulseIM',
+      sourceApplication: 'Echo',
       poiname: name,
       lat,
       lon,
@@ -7841,7 +7841,7 @@ function onMapSourceSelect(action: { name: string }) {
     const webQuery = new URLSearchParams({
       position: `${lon},${lat}`,
       name,
-      src: 'PulseIM',
+      src: 'Echo',
       coordinate: 'gaode',
       callnative: '0',
     })
@@ -7856,7 +7856,7 @@ function onMapSourceSelect(action: { name: string }) {
   }
 
   const marker = `coord:${lat},${lon};title:${name};addr:${address}`
-  const query = new URLSearchParams({ marker, referer: 'PulseIM' })
+  const query = new URLSearchParams({ marker, referer: 'Echo' })
   openMapAppWithFallback(
     `qqmap://map/marker?${query.toString()}`,
     `https://apis.map.qq.com/uri/v1/marker?${query.toString()}`,
@@ -12568,9 +12568,9 @@ function onDeleteModeSelect(action: { name?: string }) {
 .emoji-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--pulse-text-secondary); opacity: .3; }
 .emoji-dots i.active { opacity: 1; background: var(--pulse-primary); }
 .emoji-delete { position: absolute; right: 0; bottom: 20px; width: 12.5%; height: calc((100% - 29px) / 4); padding: 0; display: grid; place-items: center; border: 0; border-radius: 0; box-shadow: none; background: transparent; color: var(--pulse-text-secondary); }
-.emoji-backspace-icon { display: grid; place-items: center; background: transparent; font: 24px 'Pulse Backspace'; }
+.emoji-backspace-icon { display: grid; place-items: center; background: transparent; font: 24px 'Echo Backspace'; }
 .emoji-delete:disabled .emoji-backspace-icon { color: var(--pulse-text-secondary); opacity: .45; }
-@font-face { font-family: 'Pulse Backspace'; src: url('../assets/fonts/backspace.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'Echo Backspace'; src: url('../assets/fonts/backspace.ttf') format('truetype'); font-display: block; }
 @media (prefers-reduced-motion: reduce) {
   .chat-page, .composer-dock-enter-active, .composer-dock-leave-active { transition: none; }
 }

@@ -118,7 +118,7 @@ watch(() => route.name, () => { void load() })
         <div class="switch-row">
           <div>
             <strong>扫码登录</strong>
-            <span>控制使用手机 Pulse 扫码登录电脑网页端、Windows EXE。</span>
+            <span>控制使用手机 Echo 扫码登录电脑网页端、Windows EXE。</span>
           </div>
           <el-switch v-model="form.windowsQrLoginEnabled" />
         </div>

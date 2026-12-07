@@ -80,7 +80,7 @@ export async function measureStorageUsage(): Promise<StorageUsage> {
     local,
     media,
     // Do not use navigator.storage.usageDetails.caches here: it includes unrelated
-    // browser/app caches and cannot be safely cleared by PulseIM.
+    // browser/app caches and cannot be safely cleared by Echo.
     browserCache: 0,
     offline: breakdown.offline,
     chatImages: chat.image,

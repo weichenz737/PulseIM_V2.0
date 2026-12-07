@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.pulse.im',
-  appName: '脉冲',
+  appId: 'com.echo.im',
+  appName: '回声',
   webDir: 'dist',
   // 图片和文件经原生桥传输时，详细日志会复制整个 Base64 数据。
   loggingBehavior: process.env.PULSE_NATIVE_VERBOSE_LOGS === '1' ? 'debug' : 'none',

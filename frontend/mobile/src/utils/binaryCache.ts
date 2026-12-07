@@ -51,12 +51,12 @@ export async function openBinaryCache(name: string): Promise<BinaryCache> {
       if (!entry) return undefined
       const blob = entry instanceof Blob ? entry : entry.blob
       const headers = new Headers({ 'Content-Type': blob.type, 'Content-Length': String(blob.size) })
-      if (!(entry instanceof Blob)) headers.set('X-Pulse-Revision', entry.revision)
+      if (!(entry instanceof Blob)) headers.set('X-Echo-Revision', entry.revision)
       return new Response(blob, { headers })
     },
     async put(request, response) {
       const blob = await response.blob()
-      const revision = response.headers.get('X-Pulse-Revision')
+      const revision = response.headers.get('X-Echo-Revision')
       await transaction('readwrite', store => store.put(revision ? { blob, revision } : blob, request.url))
     },
     async delete(request) {

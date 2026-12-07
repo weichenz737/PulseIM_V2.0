@@ -1492,7 +1492,7 @@ onBeforeUnmount(() => {
                 <template v-else>
                   <div class="sub">用户 ID：{{ contactCardOf(detailRow)!.userId || '—' }}</div>
                   <div v-if="contactCardOf(detailRow)!.pulseId" class="sub">
-                    PulseID：{{ contactCardOf(detailRow)!.pulseId }}
+                    EchoID：{{ contactCardOf(detailRow)!.pulseId }}
                   </div>
                 </template>
               </div>

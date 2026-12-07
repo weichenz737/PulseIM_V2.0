@@ -92,7 +92,7 @@ function accountFlowQuery(): Record<string, string> {
 </script>
 
 <template>
-  <RegistrationLayout title="加入 Pulse" :step="1" @back="goLogin">
+  <RegistrationLayout title="加入 Echo" :step="1" @back="goLogin">
     <section class="avatar-section" aria-label="选择头像">
       <h2 class="avatar-title">设置头像</h2>
       <div class="avatar-row">

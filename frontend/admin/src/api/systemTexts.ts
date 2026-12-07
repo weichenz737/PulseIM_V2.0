@@ -1,6 +1,6 @@
 import http, { type ApiResult } from './http'
 
-export type SystemTextKey = 'privacy_policy' | 'service_terms' | 'community_join_agreement' | 'community_create_agreement' | 'account_deletion_agreement'
+export type SystemTextKey = 'privacy_policy' | 'service_terms' | 'account_deletion_agreement'
 
 export interface SystemText {
   key: SystemTextKey

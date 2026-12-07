@@ -5,7 +5,7 @@ import '../styles.css'
 
 async function startDesktop() {
   await initializeDesktopServerOrigin().catch((error) => {
-    console.error('[Pulse Desktop] server discovery failed', error)
+    console.error('[Echo Desktop] server discovery failed', error)
   })
   createApp(App).mount('#app')
 }

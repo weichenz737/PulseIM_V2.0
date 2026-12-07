@@ -35,7 +35,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 通过两条临时 SSH 连接迁移 PulseIM 的数据库、上传目录和 MinIO 对象。
+ * 通过两条临时 SSH 连接迁移 Echo 的数据库、上传目录和 MinIO 对象。
  *
  * <p>命令中的远程路径、容器名和数据库名全部固定；唯一动态值是服务端生成的
  * 十六进制临时任务号。源端数据不会被删除，目标端恢复前会保留一份回滚备份。</p>
@@ -66,7 +66,7 @@ public class SshLegacyDataMigrationService {
             [ -d /opt/pulseim/data/uploads ] || { echo '源服务器未找到 /opt/pulseim/data/uploads'; exit 23; }
             $D inspect pulse-api >/dev/null 2>&1 || { echo '源服务器未找到 pulse-api 容器'; exit 24; }
             DB_CONTAINER="$($D ps -a --format '{{.Names}}' | grep -E '^(pulse-postgres|customer-service-chat-postgres-1)$' | head -n 1 || true)"
-            [ -n "$DB_CONTAINER" ] || { echo '源服务器未找到受支持的 PulseIM PostgreSQL 容器'; exit 25; }
+            [ -n "$DB_CONTAINER" ] || { echo '源服务器未找到受支持的 Echo PostgreSQL 容器'; exit 25; }
             ENV="$($D inspect -f '{{range .Config.Env}}{{println .}}{{end}}' pulse-api)"
             DB_NAME="$(printf '%s\\n' "$ENV" | sed -n 's/^DB_NAME=//p' | head -n 1)"
             DB_USER="$(printf '%s\\n' "$ENV" | sed -n 's/^DB_USER=//p' | head -n 1)"
@@ -88,7 +88,7 @@ public class SshLegacyDataMigrationService {
             [ -d /opt/pulseim/data/uploads ] || { echo '目标服务器未找到 /opt/pulseim/data/uploads'; exit 28; }
             $D inspect pulse-api >/dev/null 2>&1 || { echo '目标服务器未找到 pulse-api 容器'; exit 29; }
             DB_CONTAINER="$($D ps -a --format '{{.Names}}' | grep -E '^(pulse-postgres|customer-service-chat-postgres-1)$' | head -n 1 || true)"
-            [ -n "$DB_CONTAINER" ] || { echo '目标服务器未找到受支持的 PulseIM PostgreSQL 容器'; exit 30; }
+            [ -n "$DB_CONTAINER" ] || { echo '目标服务器未找到受支持的 Echo PostgreSQL 容器'; exit 30; }
             ENV="$($D inspect -f '{{range .Config.Env}}{{println .}}{{end}}' pulse-api)"
             DB_NAME="$(printf '%s\\n' "$ENV" | sed -n 's/^DB_NAME=//p' | head -n 1)"
             DB_USER="$(printf '%s\\n' "$ENV" | sed -n 's/^DB_USER=//p' | head -n 1)"

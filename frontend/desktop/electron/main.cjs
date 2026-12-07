@@ -6,7 +6,7 @@ const path = require('node:path')
 const fsSync = require('node:fs')
 const fs = require('node:fs/promises')
 
-// The renderer opens the realtime WebSocket directly to the self-signed Pulse
+// The renderer opens the realtime WebSocket directly to the self-signed Echo
 // server. Electron's certificate-error event does not fire reliably for
 // WebSocket connections (electron#19748 / #37887), so without this switch the
 // WS never establishes and the client falls back to slow HTTP polling. API and
@@ -155,9 +155,9 @@ function toggleMainWindowMaximize() {
 function createTray() {
   if (tray) return
   tray = new Tray(createPulseTrayIcon())
-  tray.setToolTip('Pulse')
+  tray.setToolTip('Echo')
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '显示 Pulse', click: showMainWindow },
+    { label: '显示 Echo', click: showMainWindow },
     { type: 'separator' },
     { label: '退出', click: () => app.quit() },
   ]))
@@ -195,7 +195,7 @@ function configurePulseApiRequests() {
     }
     // A file:// renderer sends Origin: null. The API intentionally allows
     // only its web origins, so remove this meaningless local-shell header
-    // for the active Pulse server before the request reaches Spring Security.
+    // for the active Echo server before the request reaches Spring Security.
     Object.keys(details.requestHeaders).forEach((key) => {
       if (key.toLowerCase() === 'origin' && details.requestHeaders[key] === 'null') delete details.requestHeaders[key]
     })
@@ -250,12 +250,12 @@ function requestPulseApi(payload = {}) {
     try {
       parsed = new URL(String(payload.url || ''))
     } catch {
-      reject(new Error('Pulse API 地址无效'))
+      reject(new Error('Echo API 地址无效'))
       return
     }
 
     if (!pulseApiUrl(parsed.href)) {
-      reject(new Error('Pulse API 地址未被允许'))
+      reject(new Error('Echo API 地址未被允许'))
       return
     }
 
@@ -289,7 +289,7 @@ function requestPulseApi(payload = {}) {
       })
       response.on('end', () => {
         if (size > 16 * 1024 * 1024) {
-          reject(new Error('Pulse API 响应过大'))
+          reject(new Error('Echo API 响应过大'))
           return
         }
         const responseHeaders = {}
@@ -304,7 +304,7 @@ function requestPulseApi(payload = {}) {
       })
     })
 
-    request.setTimeout(30000, () => request.destroy(new Error('连接 Pulse 服务超时')))
+    request.setTimeout(30000, () => request.destroy(new Error('连接 Echo 服务超时')))
     request.on('socket', (socket) => {
       if (parsed.protocol !== 'https:') return
       socket.once('secureConnect', () => {
@@ -313,7 +313,7 @@ function requestPulseApi(payload = {}) {
           ? crypto.createHash('sha256').update(peer.raw).digest('hex').toUpperCase()
           : ''
         if (activePulseFingerprint && fingerprint !== activePulseFingerprint) {
-          request.destroy(new Error('Pulse 服务器证书校验失败'))
+          request.destroy(new Error('Echo 服务器证书校验失败'))
         } else if (!activePulseFingerprint && fingerprint) {
           // The origin itself was learned from the pinned bootstrap server.
           // Trust its first certificate for this process, then pin it for the
@@ -335,13 +335,13 @@ function requestPulseMedia(payload = {}) {
       parsed = new URL(String(payload.url || ''))
     } catch {
       logPulseMedia('invalid-url')
-      reject(new Error('Pulse 媒体地址无效'))
+      reject(new Error('Echo 媒体地址无效'))
       return
     }
 
     if (!isTrustedPulseRawFileUrl(parsed.href)) {
       logPulseMedia(`blocked-url path=${parsed.pathname}`)
-      reject(new Error('Pulse 媒体地址未被允许'))
+      reject(new Error('Echo 媒体地址未被允许'))
       return
     }
 
@@ -374,7 +374,7 @@ function requestPulseMedia(payload = {}) {
       response.on('end', () => {
         logPulseMedia(`complete bytes=${size} path=${parsed.pathname}`)
         if (size > 128 * 1024 * 1024) {
-          reject(new Error('Pulse 媒体响应过大'))
+          reject(new Error('Echo 媒体响应过大'))
           return
         }
         resolve({
@@ -394,7 +394,7 @@ function requestPulseMedia(payload = {}) {
     })
     // Office files may need LibreOffice conversion before the PDF response is
     // available. Keep this above the server-side conversion timeout.
-    request.setTimeout(120_000, () => request.destroy(new Error('连接 Pulse 文件服务超时')))
+    request.setTimeout(120_000, () => request.destroy(new Error('连接 Echo 文件服务超时')))
     request.on('socket', (socket) => {
       if (parsed.protocol !== 'https:') return
       socket.once('secureConnect', () => {
@@ -403,7 +403,7 @@ function requestPulseMedia(payload = {}) {
           ? crypto.createHash('sha256').update(peer.raw).digest('hex').toUpperCase()
           : ''
         if (activePulseFingerprint && fingerprint !== activePulseFingerprint) {
-          request.destroy(new Error('Pulse 服务器证书校验失败'))
+          request.destroy(new Error('Echo 服务器证书校验失败'))
         } else if (!activePulseFingerprint && fingerprint) {
           activePulseFingerprint = fingerprint
         }
@@ -433,7 +433,7 @@ async function createWindow() {
     minWidth: 1200,
     minHeight: 720,
     backgroundColor: '#f5f8fc',
-    title: 'Pulse',
+    title: 'Echo',
     ...(process.platform === 'win32' ? { icon: path.join(__dirname, 'pulse.ico') } : {}),
     show: false,
     ...(process.platform === 'win32'
@@ -505,10 +505,10 @@ async function createWindow() {
   mainWindow.once('ready-to-show', () => mainWindow?.show())
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame) return
-    console.error(`[Pulse] renderer failed to load (${errorCode}): ${errorDescription} — ${validatedURL}`)
+    console.error(`[Echo] renderer failed to load (${errorCode}): ${errorDescription} — ${validatedURL}`)
   })
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
-    console.error(`[Pulse] renderer process exited: ${details.reason || 'unknown'}`)
+    console.error(`[Echo] renderer process exited: ${details.reason || 'unknown'}`)
   })
   mainWindow.on('close', (event) => {
     if (isQuitting) return
@@ -528,8 +528,8 @@ async function createWindow() {
     // Keep a packaged client from presenting an unexplained blank window if
     // its renderer bundle is missing or cannot be loaded.
     const message = error instanceof Error ? error.message : String(error || 'unknown error')
-    console.error(`[Pulse] unable to open renderer: ${message}`)
-    await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><style>body{font-family:system-ui;padding:32px;color:#27364a;background:#f5f8fc}h1{font-size:20px}pre{white-space:pre-wrap;color:#a33}</style><h1>Pulse 无法打开</h1><p>请重新安装或重新打包桌面端。</p><pre>${message}</pre>`)}`)
+    console.error(`[Echo] unable to open renderer: ${message}`)
+    await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><style>body{font-family:system-ui;padding:32px;color:#27364a;background:#f5f8fc}h1{font-size:20px}pre{white-space:pre-wrap;color:#a33}</style><h1>Echo 无法打开</h1><p>请重新安装或重新打包桌面端。</p><pre>${message}</pre>`)}`)
     mainWindow.show()
   }
 }
@@ -557,7 +557,7 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.whenReady().then(async () => {
-    app.setAppUserModelId('com.pulseim.desktop')
+    app.setAppUserModelId('com.echo.im.desktop')
     Menu.setApplicationMenu(null)
     createTray()
     configurePulseApiRequests()
@@ -603,7 +603,7 @@ ipcMain.on('pulse:quit-ready', (event) => {
 ipcMain.handle('pulse:show-error', async (_event, message) => {
   await dialog.showMessageBox({
     type: 'error',
-    title: 'Pulse',
+    title: 'Echo',
     message: String(message || '发生未知错误'),
   })
 })
@@ -643,7 +643,7 @@ ipcMain.handle('pulse:toggle-maximize', (event) => {
 ipcMain.handle('pulse:show-notification', async (_event, payload = {}) => {
   if (!Notification.isSupported()) return { ok: false }
   const notification = new Notification({
-    title: String(payload.title || 'Pulse'),
+    title: String(payload.title || 'Echo'),
     body: String(payload.body || '你有一条新消息'),
     silent: Boolean(payload.silent),
   })
@@ -675,12 +675,12 @@ ipcMain.handle('pulse:set-badge', async (_event, value) => {
   if (mainWindow && !mainWindow.isDestroyed() && process.platform === 'win32') {
     mainWindow.setOverlayIcon(count > 0 ? createPulseBadgeIcon(count) : null, count > 0 ? `${count} 条未读消息` : '')
   }
-  if (tray) tray.setToolTip(count > 0 ? `Pulse（${count} 条未读）` : 'Pulse')
+  if (tray) tray.setToolTip(count > 0 ? `Echo（${count} 条未读）` : 'Echo')
   return { ok: true, count }
 })
 
 ipcMain.handle('pulse:choose-save-path', async (event, payload = {}) => {
-  const filename = String(payload.filename || 'Pulse媒体').trim() || 'Pulse媒体'
+  const filename = String(payload.filename || 'Echo媒体').trim() || 'Echo媒体'
   const extension = path.extname(filename).replace(/^\./, '').toLowerCase()
   const result = await dialog.showSaveDialog(
     mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,

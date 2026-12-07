@@ -27,7 +27,7 @@ import java.util.UUID;
  * 受限的 SSH 容器控制器。
  *
  * <p>凭据只在当前请求期间使用；远程命令全部是源码内固定的白名单命令，
- * 不接受管理员拼接 shell。清理操作只处理精确的 PulseIM 容器名，默认不碰
+ * 不接受管理员拼接 shell。清理操作只处理精确的 Echo 容器名，默认不碰
  * 数据库、Redis、上传文件、共享网络和其他容器。</p>
  */
 @Slf4j
@@ -54,7 +54,7 @@ public class SshContainerControlService {
             printf 'pulseim_containers='
             $D ps -a --format '{{.Names}}' | grep -E '^(pulse-api|pulse-im|pulse-mobile|pulse-admin|pulse-coturn|pulse-minio|pulse-nginx)$' | tr '\n' ',' | sed 's/,$//' || true
             echo
-            echo '目标服务器 SSH、Docker 和 PulseIM 项目目录预检通过'
+            echo '目标服务器 SSH、Docker 和 Echo 项目目录预检通过'
             """;
 
     private static final String CLEANUP_PREVIEW_COMMAND = DOCKER_SETUP + """
@@ -62,7 +62,7 @@ public class SshContainerControlService {
             printf 'containers='
             $D ps -a --format '{{.Names}}' | grep -E '^(pulse-api|pulse-im|pulse-mobile|pulse-admin|pulse-coturn|pulse-minio|pulse-nginx)$' | tr '\n' ',' | sed 's/,$//' || true
             echo
-            echo '将只处理上述精确匹配的 PulseIM 容器'
+            echo '将只处理上述精确匹配的 Echo 容器'
             echo '将保留数据库、Redis、上传文件、其他项目容器和 Docker 网络'
             """;
 
@@ -77,7 +77,7 @@ public class SshContainerControlService {
                 echo "removed container: $name"
               fi
             done
-            echo 'PulseIM 容器清理完成；数据库、Redis、上传文件和其他项目未处理'
+            echo 'Echo 容器清理完成；数据库、Redis、上传文件和其他项目未处理'
             """;
 
     public Map<String, Object> testConnection(ContainerSshRequest request) {
@@ -106,14 +106,14 @@ public class SshContainerControlService {
     }
 
     public Map<String, Object> cleanupPreview(ContainerSshRequest request) {
-        return runVerifiedCommand(request, CLEANUP_PREVIEW_COMMAND, "老服务器 PulseIM 清理预览");
+        return runVerifiedCommand(request, CLEANUP_PREVIEW_COMMAND, "老服务器 Echo 清理预览");
     }
 
     public Map<String, Object> cleanup(ContainerCleanupRequest request) {
         if (request == null || !CLEANUP_CONFIRMATION.equals(request.confirmText())) {
             throw new BizException("请输入准确的确认文字：" + CLEANUP_CONFIRMATION);
         }
-        return runVerifiedCommand(request.ssh(), CLEANUP_COMMAND, "老服务器 PulseIM 清理");
+        return runVerifiedCommand(request.ssh(), CLEANUP_COMMAND, "老服务器 Echo 清理");
     }
 
     private Map<String, Object> runVerifiedCommand(

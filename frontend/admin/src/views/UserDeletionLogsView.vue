@@ -43,7 +43,7 @@ onMounted(load)
     <el-card shadow="never" class="toolbar-card">
       <el-form :inline="true" @submit.prevent="search">
         <el-form-item label="关键词">
-          <el-input v-model="query.keyword" clearable placeholder="手机号、昵称或 PulseID" style="width: 240px" />
+          <el-input v-model="query.keyword" clearable placeholder="手机号、昵称或 EchoID" style="width: 240px" />
         </el-form-item>
         <el-form-item label="用户 ID">
           <el-input-number v-model="query.userId" :controls="false" :min="1" placeholder="全部用户" style="width: 160px" />
@@ -61,7 +61,7 @@ onMounted(load)
           <template #default="{ row }">
             <div class="title">{{ row.nickname || '—' }}</div>
             <div class="sub">用户 ID {{ row.userId }} · {{ row.phone || '未绑定手机号' }}</div>
-            <div class="sub">PulseID {{ row.pulseId || '—' }}</div>
+            <div class="sub">EchoID {{ row.pulseId || '—' }}</div>
           </template>
         </el-table-column>
         <el-table-column label="注销时余额" width="130">

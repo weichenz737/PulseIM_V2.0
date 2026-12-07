@@ -1,3 +1,4 @@
+import { MOMENTS_ENABLED } from '@/config/features'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import {
@@ -16,6 +17,7 @@ export const useDiscoverStore = defineStore('discover', () => {
   let refreshTask: Promise<void> | null = null
 
   async function refreshMoments() {
+    if (!MOMENTS_ENABLED) return
     try {
       const data = await fetchMomentsUpdates()
       momentsCount.value = data.count || 0
@@ -26,6 +28,7 @@ export const useDiscoverStore = defineStore('discover', () => {
   }
 
   async function refreshInteractions() {
+    if (!MOMENTS_ENABLED) return
     try {
       interactionUnread.value = await fetchMomentInteractionUnreadCount()
     } catch {
@@ -34,6 +37,7 @@ export const useDiscoverStore = defineStore('discover', () => {
   }
 
   async function refreshAll() {
+    if (!MOMENTS_ENABLED) return
     if (refreshTask) return refreshTask
     refreshTask = Promise.all([refreshMoments(), refreshInteractions()])
       .then(() => undefined)
@@ -53,6 +57,7 @@ export const useDiscoverStore = defineStore('discover', () => {
   }
 
   function startPolling() {
+    if (!MOMENTS_ENABLED) return
     if (started) return
     started = true
     void refreshAll()

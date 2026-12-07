@@ -310,7 +310,7 @@ async function submitFeedback() {
         <AppButton variant="primary" type="button" class="submit-btn" :disabled="!canSubmit" @click="submitFeedback">
           {{ submitting ? '提交中...' : '提交反馈' }}
         </AppButton>
-        <p class="privacy-note">反馈内容仅用于改进 PulseIM，我们会保护你的隐私。</p>
+        <p class="privacy-note">反馈内容仅用于改进 Echo，我们会保护你的隐私。</p>
       </section>
     </main>
   </div>

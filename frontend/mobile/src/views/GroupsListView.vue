@@ -132,7 +132,7 @@ function openGroupInfo(item: ConversationItem, e: Event) {
       </button>
     </div>
 
-    <van-pull-refresh
+    <AppPullRefresh
       v-model="refreshing"
       class="list-pull"
       pulling-text="下拉刷新"
@@ -193,7 +193,7 @@ function openGroupInfo(item: ConversationItem, e: Event) {
           </div>
         </li>
       </ul>
-    </van-pull-refresh>
+    </AppPullRefresh>
   </div>
 </template>
 

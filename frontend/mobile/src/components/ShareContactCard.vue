@@ -51,6 +51,7 @@ function toggle(id: string) {
 }
 
 async function submit() {
+  if (props.card.cardType === 'community') return showToast('圈子功能已移除')
   if (!selectedCount.value || sending.value) return showToast('请选择发送目标')
   try {
     await showConfirmDialog({

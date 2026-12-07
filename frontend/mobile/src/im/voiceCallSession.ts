@@ -591,7 +591,7 @@ export class VoiceCallSession {
       // 发送失败不挂断：信令会入队，重连后补发 / 上层 retry
       return ok
     } catch (err) {
-      console.warn('[Pulse Call] createAndSendOffer failed', err)
+      console.warn('[Echo Call] createAndSendOffer failed', err)
       // 勿立刻整通挂断：交给 offer 重试 / 接通超时；否则一次抖动就「无法接通」
       return false
     }
@@ -630,7 +630,7 @@ export class VoiceCallSession {
       })
       return ok
     } catch (err) {
-      console.warn('[Pulse Call] handleRemoteOffer failed', err)
+      console.warn('[Echo Call] handleRemoteOffer failed', err)
       // 保留 PC 给后续重试 offer；接通超时仍会兜底
       return false
     }
@@ -648,7 +648,7 @@ export class VoiceCallSession {
       await this.applyVideoSenderParams()
       return true
     } catch (err) {
-      console.warn('[Pulse Call] handleRemoteAnswer failed', err)
+      console.warn('[Echo Call] handleRemoteAnswer failed', err)
       return false
     }
   }

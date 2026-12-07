@@ -279,12 +279,9 @@ export async function resetUserPassword(id: number, password: string): Promise<v
 export async function deleteUser(
   id: number,
   transfers?: OwnerTransfer[],
-  deleteOwnedCommunities = false,
 ): Promise<void> {
   await http.delete(`/admin/users/${id}`, {
-    data: transfers?.length || deleteOwnedCommunities
-      ? { transfers, deleteOwnedCommunities }
-      : undefined,
+    data: transfers?.length ? { transfers } : undefined,
   })
 }
 
@@ -313,13 +310,6 @@ export interface OwnedGroup {
   candidates?: OwnedGroupCandidate[]
 }
 
-export interface OwnedCommunity {
-  communityId: number
-  name?: string
-  memberCount?: number
-  status?: string
-}
-
 export interface OwnerTransfer {
   conversationId: number
   newOwnerId: number
@@ -327,13 +317,6 @@ export interface OwnerTransfer {
 
 export async function fetchOwnedGroups(userId: number): Promise<OwnedGroup[]> {
   const { data } = await http.get<ApiResult<OwnedGroup[]>>(`/admin/users/${userId}/owned-groups`)
-  return data.data ?? []
-}
-
-export async function fetchOwnedCommunities(userId: number): Promise<OwnedCommunity[]> {
-  const { data } = await http.get<ApiResult<OwnedCommunity[]>>(
-    `/admin/users/${userId}/owned-communities`,
-  )
   return data.data ?? []
 }
 

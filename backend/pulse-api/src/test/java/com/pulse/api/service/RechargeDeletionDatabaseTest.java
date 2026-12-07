@@ -30,7 +30,7 @@ class RechargeDeletionDatabaseTest {
                 try(var c=QrReceiptDatabaseTest.connect(f.schema)) {
                     c.setAutoCommit(false);var admin=mock(AdminUserService.class,CALLS_REAL_METHODS);var users=mock(SysUserMapper.class);var user=new SysUser();user.setId(1L);when(users.selectById(1L)).thenReturn(user);
                     ReflectionTestUtils.setField(admin,"userMapper",users);ReflectionTestUtils.setField(admin,"jdbcTemplate",QrReceiptDatabaseTest.jdbc(c));
-                    try {admin.deleteUser(1L,List.of(),null,true);return "deleted";}catch(Exception e){return e.getMessage();}finally{c.rollback();}
+                    try {admin.deleteUser(1L,List.of(),null);return "deleted";}catch(Exception e){return e.getMessage();}finally{c.rollback();}
                 }
             });
             assertThatThrownBy(()->deleted.get(200,TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);

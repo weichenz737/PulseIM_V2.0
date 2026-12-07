@@ -105,7 +105,7 @@ async function saveQr(){
   const identity={userId:user.userId,nickname:user.nickname,pulseId:user.pulseId,avatar:user.avatar}
   try{
     const poster=await renderQrPoster(`pulse://wallet/receive/${identity.userId}`,identity,'payment')
-    const result=await saveQrImageToDevice(poster,`Pulse收款码-${identity.pulseId}.png`)
+    const result=await saveQrImageToDevice(poster,`Echo收款码-${identity.pulseId}.png`)
     const message=toastForSaveResult(result);if(message)showToast(message)
   }catch(e){showToast(e instanceof Error?e.message:'保存失败')}finally{savingQr.value=false}
 }
@@ -127,11 +127,11 @@ const filteredRequests=computed(()=>{if(route.query.type==='recharge'||(type.val
     <template v-else-if="mode==='receive'">
       <p class="wd-collect-intro">让好友扫一扫，向我转账</p>
       <section class="wd-card wd-receive wd-collect-card">
-        <div class="wd-profile"><UserAvatar :src="user.avatar" :name="user.nickname" :user-id="user.userId" :size="54" /><span><b>{{ user.nickname }}</b><small>Pulse ID: {{ user.pulseId || user.userId }}</small></span></div>
+        <div class="wd-profile"><UserAvatar :src="user.avatar" :name="user.nickname" :user-id="user.userId" :size="54" /><span><b>{{ user.nickname }}</b><small>Echo ID: {{ user.pulseId || user.userId }}</small></span></div>
         <div class="wd-qr wd-collect-qr" :aria-busy="!qr">
           <img v-if="qr" :src="qr" alt="我的收款码" /><span v-else role="status">正在生成收款码…</span>
         </div>
-        <p>使用 Pulse 扫一扫，向我转账</p>
+        <p>使用 Echo 扫一扫，向我转账</p>
         <div class="wd-receive-actions wd-collect-actions"><button class="wd-collect-wallet" @click="router.push('/wallet')"><AppIcon name="account_balance_wallet" />我的钱包</button><button :disabled="!qr || savingQr" @click="saveQr"><AppIcon name="download" />{{ savingQr?'保存中…':'保存收款码' }}</button></div>
       </section>
       <section class="wd-card wd-collect-receipts" aria-live="polite">
@@ -166,7 +166,7 @@ const filteredRequests=computed(()=>{if(route.query.type==='recharge'||(type.val
       </section>
     </template>
     <template v-else-if="mode==='pay'">
-      <section class="wd-card wd-form"><div v-if="recipient" class="wd-pay-person"><span class="wd-avatar"><AppIcon name="person" /></span><span><b>{{ recipient.nickname }}</b><small>Pulse ID: {{ recipient.pulse_id || recipient.id }}</small></span><span class="wd-tag">收款方</span></div>
+      <section class="wd-card wd-form"><div v-if="recipient" class="wd-pay-person"><span class="wd-avatar"><AppIcon name="person" /></span><span><b>{{ recipient.nickname }}</b><small>Echo ID: {{ recipient.pulse_id || recipient.id }}</small></span><span class="wd-tag">收款方</span></div>
       <template v-if="stage===1"><label>转账金额<input v-model="amount" class="wd-money-input" inputmode="decimal" placeholder="¥ 0.00" /></label><label>转账备注（选填）<input v-model="remark" maxlength="128" placeholder="请输入备注，便于双方查看" /></label><label>付款钱包<span class="wd-channel-select"><span class="wd-icon"><AppIcon name="account_balance_wallet" /></span><span>我的钱包<small style="display:block">可用余额 {{ yuan(balance) }}</small></span></span></label><button class="wd-primary" :disabled="!recipient" @click="next">下一步</button></template>
       <template v-else><div class="wd-confirm-amount"><p>转账金额</p><strong>{{ yuan(cents) }}</strong></div><div class="wd-detail-fields"><div><span>付款钱包</span><b>我的钱包</b></div><div><span>可用余额</span><b>{{ yuan(balance) }}</b></div></div><button type="button" class="wd-text-button" :disabled="busy" @click="prepareQrPayment">请输入支付密码</button><button class="wd-primary" :disabled="busy" @click="prepareQrPayment">{{ busy?'转账中…':'确认转账' }}</button></template></section>
     </template>

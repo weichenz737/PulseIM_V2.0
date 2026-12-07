@@ -11,7 +11,7 @@ import org.springframework.util.StringUtils;
 import java.security.SecureRandom;
 
 /**
- * 生成不可顺序枚举的用户 ID / PulseID。
+ * 生成不可顺序枚举的用户 ID / EchoID。
  */
 @Component
 @RequiredArgsConstructor
@@ -34,7 +34,7 @@ public class UserIdentityAllocator {
         throw new BizException("生成用户 ID 失败，请重试");
     }
 
-    /** 随机 7 位 PulseID：1000000 ~ 9999999 */
+    /** 随机 7 位 EchoID：1000000 ~ 9999999 */
     public String allocatePulseId() {
         for (int i = 0; i < MAX_TRY; i++) {
             String pulseId = String.format("%07d", 1_000_000 + random.nextInt(9_000_000));
@@ -44,10 +44,10 @@ public class UserIdentityAllocator {
                 return pulseId;
             }
         }
-        throw new BizException("生成 PulseID 失败，请重试");
+        throw new BizException("生成 EchoID 失败，请重试");
     }
 
-    /** 补齐缺失的 PulseID（不再用自增 id 推导，避免可枚举） */
+    /** 补齐缺失的 EchoID（不再用自增 id 推导，避免可枚举） */
     public void ensurePulseId(SysUser user) {
         if (user == null || user.getId() == null) {
             return;

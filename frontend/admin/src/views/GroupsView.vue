@@ -391,7 +391,7 @@ onMounted(loadGroups)
           <el-input
             v-model="query.keyword"
             clearable
-            placeholder="群名称 / 群公告 / 群 PulseID"
+            placeholder="群名称 / 群公告 / 群 EchoID"
             style="width: 240px"
             @keyup.enter="handleSearch"
           />
@@ -433,7 +433,7 @@ onMounted(loadGroups)
               </AdminAvatar>
               <div class="group-meta">
                 <div class="title">{{ row.title || '未命名群聊' }}</div>
-                <div class="sub">PulseID {{ row.pulseId || '—' }} · ID {{ row.id }}</div>
+                <div class="sub">EchoID {{ row.pulseId || '—' }} · ID {{ row.id }}</div>
               </div>
             </div>
           </template>
@@ -508,7 +508,7 @@ onMounted(loadGroups)
             clearable
             :remote-method="(kw: string) => searchUsers(kw, 'owner')"
             :loading="ownerSearching"
-            placeholder="搜索用户昵称 / 手机 / PulseID"
+            placeholder="搜索用户昵称 / 手机 / EchoID"
             style="width: 100%"
             @change="onOwnerChange"
           >
@@ -567,7 +567,7 @@ onMounted(loadGroups)
             </AdminAvatar>
             <div class="detail-header-meta">
               <div class="detail-name">{{ detail.title || '未命名群聊' }}</div>
-              <div class="detail-sub">PulseID {{ detail.pulseId || '—' }} · 群 ID {{ detail.id }} · 成员 {{ detail.memberCount ?? 0 }} 人</div>
+              <div class="detail-sub">EchoID {{ detail.pulseId || '—' }} · 群 ID {{ detail.id }} · 成员 {{ detail.memberCount ?? 0 }} 人</div>
               <div class="detail-tags">
                 <el-tag :type="detail.muteAll ? 'warning' : 'info'" size="small" effect="plain">
                   {{ detail.muteAll ? '全员禁言' : '正常发言' }}
@@ -661,7 +661,7 @@ onMounted(loadGroups)
             <el-table-column prop="phone" label="手机号" width="120">
               <template #default="{ row }">{{ row.phone || '—' }}</template>
             </el-table-column>
-            <el-table-column label="PulseID" width="100">
+            <el-table-column label="EchoID" width="100">
               <template #default="{ row }">{{ row.pulseId || '—' }}</template>
             </el-table-column>
             <el-table-column label="角色" width="90">

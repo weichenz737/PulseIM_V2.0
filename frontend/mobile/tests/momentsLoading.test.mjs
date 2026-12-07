@@ -25,6 +25,7 @@ function environment() {
   })
   const files = {
     getStableChatFileUrl: (id, variant) => stable.get(id + ':' + variant) || '', markChatCacheInUse() {},
+    getCachedChatFile: async (_kind, id, variant) => stable.get(id + ':' + variant) || '',
     cacheChatFile: async (_kind, id, variant) => {
       const key = id + ':' + variant
       if (stable.has(key)) return stable.get(key)

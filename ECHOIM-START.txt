@@ -62,8 +62,21 @@ VITE_ECHOIM_SERVER_ORIGIN 为 EchoIM 服务地址，然后重新构建。
 
 说明
 
-应用名称、Bundle ID、Android 包名及数据库业务表名沿用源代码，供后续改造。
+应用英文名称为 Echo，中文名称为回声。Android/iOS 应用标识为 com.echo.im，
+Android 本地调试包为 com.echo.im.debug；数据库业务表名保留原有结构。
 .local/packages 中的 30020 APK/IPA 为原版参考包，仍连接原线上服务，
 不是重新打包的 EchoIM 应用；不要将它们当作新项目安装包分发。
 Android SDK 和 Xcode 沿用当前 Mac 已安装的工具，原私钥和签名身份不另行复制。
 本目录没有自动创建或推送新的 GitHub 仓库。
+
+回声 Android 本地开发
+
+  bash tools/echoim.sh build-android
+  bash tools/echoim.sh install-android
+
+构建使用 Mac 本机缓存目录，避免移动硬盘上的 Gradle 文件操作错误。
+测试包位于 .local/packages/Echo-debug.apk，安装命令会安装到已连接且已授权的手机，
+并通过 adb reverse 将手机的 127.0.0.1:28082 转发到这台 Mac 的 Echo 服务。
+断开 USB 后需要重新连接并再次运行 install-android 建立转发。
+2026-12-05 已停用独立数据库中继承的 Pulse 旧 APK 更新配置，原配置备份位于
+.local/snapshot/app-version-before-echo.json。发布 Echo 正式包后再配置更新。

@@ -157,7 +157,7 @@ onUnmounted(() => {
           </svg>
           <div class="ring-center"><strong>{{ loading ? '计算中…' : formattedPulse }}</strong><span>{{ deviceTotal ? `占手机存储 ${pulsePercent.toFixed(1)}%` : '等待设备存储信息' }}</span></div>
         </div>
-        <div class="ring-legend"><span><i class="legend-dot pulse" />PulseIM 已用空间</span><span><i class="legend-dot other" />手机已用空间</span><span><i class="legend-dot free" />手机可用空间</span></div>
+        <div class="ring-legend"><span><i class="legend-dot pulse" />Echo 已用空间</span><span><i class="legend-dot other" />手机已用空间</span><span><i class="legend-dot free" />手机可用空间</span></div>
         <div class="device-summary"><span>设备总容量 {{ formattedDeviceTotal }}</span><span>可用 {{ formattedAvailable }}</span></div>
       </section>
 

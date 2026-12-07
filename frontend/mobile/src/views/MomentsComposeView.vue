@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, onActivated } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { onBeforeRouteLeave } from 'vue-router'
 import { showToast, showLoadingToast, closeToast, showConfirmDialog } from 'vant'
 import { showImagePreview } from '@/utils/imagePreview'
 import { checkDynamicContent, publishMoment } from '@/api/moments'
-import { publishPost as publishCommunityPost } from '@/api/community'
 import { fileDownloadUrl, normalizeUploadContentType, uploadChatFile } from '@/api/file'
 import { fetchContacts, type ContactItem } from '@/api/contact'
 import { getMapConfig } from '@/api/map'
@@ -25,9 +24,6 @@ const MAX_MEDIA = 9
 const DRAFT_KEY = 'pulse_moment_draft'
 
 const router = useRouter()
-const route = useRoute()
-const communityId = computed(() => Number(route.params.id) || 0)
-const isCommunity = computed(() => communityId.value > 0 && route.path.startsWith('/communities/'))
 const content = ref('')
 const media = ref<DraftMedia[]>([])
 const publishing = ref(false)
@@ -326,7 +322,7 @@ async function goBack() {
     leaveAfterPublish.value = true
     dismissComposerKeyboard()
     markRouteTransitionBack()
-    const destination = isCommunity.value ? `/communities/${communityId.value}` : '/moments'
+    const destination = '/moments'
     await router.replace(destination)
   } finally {
     backNavigationInFlight = false
@@ -655,20 +651,6 @@ async function handlePublish() {
       mediaTypes.push(item.kind)
     }
     showLoadingToast({ message: '发布中...', forbidClick: true })
-    if (isCommunity.value) {
-      await publishCommunityPost(communityId.value, {
-        content: text,
-        images: urls,
-        originalImages: originalUrls,
-        mediaTypes,
-        mediaFileIds,
-        video: undefined,
-        locationName: selectedLocation.value?.name,
-        locationAddress: selectedLocation.value?.address,
-        latitude: selectedLocation.value?.latitude,
-        longitude: selectedLocation.value?.longitude,
-      })
-    } else {
       await publishMoment({
         content: text,
         images: urls,
@@ -683,12 +665,11 @@ async function handlePublish() {
         latitude: selectedLocation.value?.latitude,
         longitude: selectedLocation.value?.longitude,
       })
-    }
     closeToast()
     showToast('发布成功')
     clearDraft()
     leaveAfterPublish.value = true
-    await router.replace(isCommunity.value ? `/communities/${communityId.value}` : '/moments')
+    await router.replace('/moments')
   } catch (e) {
     closeToast()
     const message = e instanceof Error ? e.message : '发布失败'
@@ -802,7 +783,7 @@ async function handlePublish() {
           <AppIcon name="chevron_right" class="option-arrow" />
         </div>
 
-        <template v-if="!isCommunity">
+        <template>
           <div class="option-item" @click="openVisibility">
             <div class="option-left">
               <div class="option-icon-wrap">
@@ -848,7 +829,7 @@ async function handlePublish() {
         </template>
       </section>
 
-      <div v-if="!isCommunity" class="tip-card">
+      <div class="tip-card">
         <div class="tip-header">
           <AppIcon class="material-symbols-outlined tip-icon" name="auto_awesome" />
           <p class="tip-title">发布小贴士</p>

@@ -16,7 +16,7 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class SystemTextService {
-    private static final Set<String> KEYS = Set.of("privacy_policy", "service_terms", "community_join_agreement", "community_create_agreement", "account_deletion_agreement");
+    private static final Set<String> KEYS = Set.of("privacy_policy", "service_terms", "account_deletion_agreement");
     private final JdbcTemplate jdbcTemplate;
 
     public Map<String, Object> get(String key) {
@@ -70,9 +70,8 @@ public class SystemTextService {
         return switch (key) {
             case "privacy_policy" -> "隐私政策";
             case "service_terms" -> "服务条款";
-            case "community_create_agreement" -> "圈子创建协议";
             case "account_deletion_agreement" -> "账号注销协议";
-            default -> "圈子加入协议";
+            default -> throw new BizException("不支持的系统文本类型");
         };
     }
 }

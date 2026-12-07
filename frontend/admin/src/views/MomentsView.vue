@@ -362,7 +362,7 @@ onMounted(loadMoments)
               <div class="nickname">{{ detail.nickname || '—' }}</div>
               <div class="sub">
                 {{ detail.phone || '—' }}
-                <template v-if="detail.pulseId"> · PulseID {{ detail.pulseId }}</template>
+                <template v-if="detail.pulseId"> · EchoID {{ detail.pulseId }}</template>
               </div>
             </div>
           </div>

@@ -82,7 +82,7 @@ public class AdminMessageController {
     @GetMapping({
             "/messages/files/{fileId}",
             "/moments/files/{fileId}",
-            "/communities/content/files/{fileId}"
+            "/shipments/files/{fileId}"
     })
     public void messageFile(
             @PathVariable String fileId,

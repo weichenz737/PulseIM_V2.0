@@ -8,7 +8,7 @@ import ts from 'typescript'
 const code = ts.transpile(fs.readFileSync(new URL('../src/utils/fileCache.ts', import.meta.url), 'utf8'), {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
 })
-function setup() {
+function setup({ downloadBlob } = {}) {
   const storage = new Map([['pulse_user_profile', JSON.stringify({ userId: 'sender' })]])
   const files = new Map()
   let downloads = 0
@@ -28,13 +28,13 @@ function setup() {
       if (name === './binaryCache') return { openBinaryCache: async () => cache }
       if (name === '@/api/http') return { refreshTokenIfNeeded: async () => 'test-token' }
       if (name.includes('resumableDownload')) return {
-        fetchResumableBlob: async () => { downloads++; return new Blob(['remote'], { type: 'video/mp4' }) },
+        fetchResumableBlob: async () => { downloads++; return downloadBlob || new Blob(['remote'], { type: 'video/mp4' }) },
         clearResumableDownloadParts: async () => {}, getResumableDownloadUsage: async () => ({ total: 0 }),
       }
       throw Error(name)
     },
   })
-  return { ...exports, downloads: () => downloads }
+  return { ...exports, rawCache: cache, downloads: () => downloads }
 }
 
 test('a sent video is available immediately and never downloaded to reopen it', async () => {
@@ -77,4 +77,28 @@ test('repeated video-ready events share one background download', async () => {
   await Promise.all([first, second])
   assert.equal(cache.downloads(), 1)
   assert((await cache.getCachedChatFile('video', 'received', 'preview')).startsWith('blob:'))
+})
+
+
+test('media business errors are never cached as a poster or playable video', async () => {
+  const error = new Blob(['{"code":400,"message":"processing"}'], { type: 'application/json' })
+  const cache = setup({ downloadBlob: error })
+  await assert.rejects(cache.cacheChatFile('video', 'pending', 'thumb', 'https://example.test/thumb'))
+  assert.equal(cache.getStableChatFileUrl('pending', 'thumb'), '')
+  assert.equal((await cache.rawCache.keys()).length, 0)
+  await assert.rejects(cache.storeChatFileBlob('image', 'image', 'preview', error))
+  // A real JSON document is still a valid file attachment.
+  assert.ok((await cache.storeChatFileBlob('file', 'document', 'original', error)).startsWith('blob:'))
+})
+
+test('an old JSON poster cache entry is evicted and can download again', async () => {
+  const cache = setup({ downloadBlob: new Blob(['jpeg'], { type: 'image/jpeg' }) })
+  const old = await cache.storeChatFileBlob('video', 'poster', 'thumb', new Blob(['jpeg'], { type: 'image/jpeg' }))
+  const [request] = await cache.rawCache.keys()
+  await cache.rawCache.put(request, new Response('{"code":400}', { headers: { 'Content-Type': 'application/json' } }))
+  assert.equal(await cache.getCachedChatFile('video', 'poster', 'thumb'), '')
+  assert.equal(cache.getStableChatFileUrl('poster', 'thumb'), '')
+  const fresh = await cache.cacheChatFile('video', 'poster', 'thumb', 'https://example.test/thumb')
+  assert.notEqual(fresh, old)
+  assert.equal(cache.downloads(), 1)
 })

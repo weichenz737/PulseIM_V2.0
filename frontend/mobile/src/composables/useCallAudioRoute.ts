@@ -26,7 +26,7 @@ export function useCallAudioRoute() {
         await callAudio.setRoute({ speaker })
       }
     }).catch(error => {
-      console.warn('[Pulse Call] Audio routing failed', error)
+      console.warn('[Echo Call] Audio routing failed', error)
       if (current === revision && speaker !== null) showToast('无法切换声音输出，请重试')
     })
   }

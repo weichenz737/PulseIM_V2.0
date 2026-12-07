@@ -20,7 +20,7 @@ onMounted(() => {
       <div id="desktop-login-root">
         <div class="desktop-bootstrap-loading" role="status" aria-live="polite">
           <div class="desktop-bootstrap-mark"><span></span><span></span><span></span></div>
-          <strong>正在打开 Pulse</strong>
+          <strong>正在打开 Echo</strong>
           <span>正在加载桌面空间…</span>
         </div>
       </div>

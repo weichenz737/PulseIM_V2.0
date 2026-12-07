@@ -25,8 +25,7 @@ public class AdminNicknameConfigController {
     @PutMapping
     public R<Map<String, Object>> update(@RequestBody Map<String, Object> body) {
         return R.ok(nicknameConfigService.update(
-                integer(body, "userNicknameMaxLength"),
-                integer(body, "communityNicknameMaxLength")
+                integer(body, "userNicknameMaxLength")
         ));
     }
 

@@ -221,7 +221,7 @@ async function onDelete(type: string, id: string, label: string): Promise<void> 
     </header>
 
     <main class="page-main">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="list-pull"
         pulling-text="下拉刷新"
@@ -357,7 +357,7 @@ async function onDelete(type: string, id: string, label: string): Promise<void> 
             </template>
           </van-swipe-cell>
         </div>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </main>
   </div>
 </template>

@@ -86,7 +86,7 @@ export function loadPersonalRingtone(): Promise<MyRingtoneState> {
   const version = ++revision
   const task = fetchMyRingtone().then(async state => {
     // Browsing the list should remain possible even if the effective sound cannot download.
-    await applyPersonalTone(owner, version, state).catch(error => console.warn('[Pulse Call] Ringtone sync failed', error))
+    await applyPersonalTone(owner, version, state).catch(error => console.warn('[Echo Call] Ringtone sync failed', error))
     return state
   }).finally(() => { if (loadingTone?.task === task) loadingTone = undefined })
   loadingTone = { owner, task }
@@ -817,7 +817,7 @@ export function startOutgoingRingback(preferred?: string): boolean {
   }).catch(error => {
     if (generation !== playGen) return
     playing = nativeRingback = false
-    console.warn('[Pulse Call] Ringback playback failed', error)
+    console.warn('[Echo Call] Ringback playback failed', error)
   })
   return true
 }

@@ -60,9 +60,9 @@ function onSelect(action: { name: string }) {
   if (action.name === '百度地图') {
     const lat = location.latitude.toFixed(6)
     const lon = location.longitude.toFixed(6)
-    const source = /iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'ios.PulseIM' : 'andr.PulseIM'
+    const source = /iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'ios.Echo' : 'andr.Echo'
     const appQuery = new URLSearchParams({ location: `${lat},${lon}`, title: name, content: address, src: source })
-    const webQuery = new URLSearchParams({ location: `${lat},${lon}`, title: name, content: address, output: 'html', src: 'webapp.PulseIM' })
+    const webQuery = new URLSearchParams({ location: `${lat},${lon}`, title: name, content: address, output: 'html', src: 'webapp.Echo' })
     openMapAppWithFallback(
       `baidumap://map/marker?${appQuery.toString()}`,
       `https://api.map.baidu.com/marker?${webQuery.toString()}`,
@@ -74,8 +74,8 @@ function onSelect(action: { name: string }) {
   const lat = point.latitude.toFixed(6)
   const lon = point.longitude.toFixed(6)
   if (action.name === '高德地图') {
-    const appQuery = new URLSearchParams({ sourceApplication: 'PulseIM', poiname: name, lat, lon, dev: '0' })
-    const webQuery = new URLSearchParams({ position: `${lon},${lat}`, name, src: 'PulseIM', coordinate: 'gaode', callnative: '0' })
+    const appQuery = new URLSearchParams({ sourceApplication: 'Echo', poiname: name, lat, lon, dev: '0' })
+    const webQuery = new URLSearchParams({ position: `${lon},${lat}`, name, src: 'Echo', coordinate: 'gaode', callnative: '0' })
     const scheme = /iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'iosamap://viewMap' : 'androidamap://viewMap'
     openMapAppWithFallback(
       `${scheme}?${appQuery.toString()}`,
@@ -85,7 +85,7 @@ function onSelect(action: { name: string }) {
   }
 
   const marker = `coord:${lat},${lon};title:${name};addr:${address}`
-  const query = new URLSearchParams({ marker, referer: 'PulseIM' })
+  const query = new URLSearchParams({ marker, referer: 'Echo' })
   openMapAppWithFallback(
     `qqmap://map/marker?${query.toString()}`,
     `https://apis.map.qq.com/uri/v1/marker?${query.toString()}`,

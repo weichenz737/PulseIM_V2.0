@@ -264,7 +264,7 @@ watch(
           <el-input
             v-model="query.keyword"
             clearable
-            placeholder="手机号 / 昵称 / PulseID / IP"
+            placeholder="手机号 / 昵称 / EchoID / IP"
             style="width: 240px"
             @keyup.enter="handleSearch"
           />
@@ -336,7 +336,7 @@ watch(
               <div class="nickname">{{ row.nickname || '—' }}</div>
               <div class="sub">
                 {{ row.phone || '—' }}
-                <template v-if="row.pulseId"> · PulseID {{ row.pulseId }}</template>
+                <template v-if="row.pulseId"> · EchoID {{ row.pulseId }}</template>
               </div>
             </div>
           </template>

@@ -21,7 +21,7 @@ function wrapName(ctx: CanvasRenderingContext2D, name: string): string[] {
     line += char
   }
   if (line) lines.push(line)
-  return lines.length ? lines : ['Pulse 用户']
+  return lines.length ? lines : ['Echo 用户']
 }
 export async function renderQrPoster(payload: string, identity: QrPosterIdentity, kind: 'payment' | 'profile'): Promise<string> {
   if (!payload || !identity.pulseId) throw new Error('用户资料尚未加载，请稍后重试')
@@ -34,7 +34,7 @@ async function drawPoster(payload: string, identity: QrPosterIdentity, kind: 'pa
   if (!ctx) throw new Error('当前设备无法生成二维码图片')
   canvas.width = 1080
   ctx.font = `600 56px ${font}`
-  const name = identity.nickname.trim() || 'Pulse 用户'
+  const name = identity.nickname.trim() || 'Echo 用户'
   // Keep long names complete; extend the image rather than truncate identity.
   const lines = wrapName(ctx, name), extra = Math.max(0, lines.length - 1) * 66
   canvas.height = 1440 + extra
@@ -44,9 +44,9 @@ async function drawPoster(payload: string, identity: QrPosterIdentity, kind: 'pa
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#0785ff'
   await document.fonts.load('64px vant-icon')
   ctx.font = `650 56px ${font}`
-  const brandLeft = (1080 - 80 - ctx.measureText('Pulse').width) / 2
+  const brandLeft = (1080 - 80 - ctx.measureText('Echo').width) / 2
   ctx.font = '64px vant-icon'; ctx.fillText(String.fromCharCode(kind === 'payment' ? 0xe6c4 : 0xe6c2), brandLeft + 32, 80)
-  ctx.font = `650 56px ${font}`; ctx.textAlign = 'left'; ctx.fillText('Pulse', brandLeft + 80, 80)
+  ctx.font = `650 56px ${font}`; ctx.textAlign = 'left'; ctx.fillText('Echo', brandLeft + 80, 80)
   ctx.textAlign = 'center'; ctx.font = `700 62px ${font}`
   ctx.fillText(kind === 'payment' ? '我的收款码' : '我的二维码', 540, 184)
   ctx.beginPath(); ctx.roundRect(114, 250, 852, 1050 + extra, 56)
@@ -72,14 +72,14 @@ async function drawPoster(payload: string, identity: QrPosterIdentity, kind: 'pa
   }
   ctx.restore(); ctx.fillStyle = '#101b2e'; ctx.font = `700 56px ${font}`
   lines.forEach((line, i) => ctx.fillText(line, 540, 484 + i * 66))
-  ctx.fillStyle = '#627788'; ctx.font = `38px ${font}`; ctx.fillText(`Pulse ID: ${identity.pulseId}`, 540, 538 + extra)
+  ctx.fillStyle = '#627788'; ctx.font = `38px ${font}`; ctx.fillText(`Echo ID: ${identity.pulseId}`, 540, 538 + extra)
   const modules = QRCode.create(payload, { errorCorrectionLevel: 'M' }).modules.size + 8
   const scale = Math.max(1, Math.round(500 / (modules - 8)))
   const side = modules * scale
   const qr = await loadImage(await QRCode.toDataURL(payload, { width: side, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#101217', light: '#ffffff' } }))
   ctx.imageSmoothingEnabled = false; ctx.drawImage(qr, Math.floor((1080-side)/2), 640 - 4 * scale + extra, side, side)
   ctx.fillStyle = '#344d65'; ctx.font = `36px ${font}`
-  ctx.fillText(kind === 'payment' ? '使用 Pulse 扫一扫，向我转账' : '使用 Pulse 扫一扫，添加我为好友', 540, 1250 + extra)
+  ctx.fillText(kind === 'payment' ? '使用 Echo 扫一扫，向我转账' : '使用 Echo 扫一扫，添加我为好友', 540, 1250 + extra)
   ctx.fillStyle = '#5f788d'; ctx.font = `32px ${font}`
   ctx.fillText(kind === 'payment' ? '扫码付款前，请核对收款人信息。' : '扫码即可查看我的个人资料。', 540, 1360 + extra)
   return { value: canvas.toDataURL('image/png'), temporary: !avatar }

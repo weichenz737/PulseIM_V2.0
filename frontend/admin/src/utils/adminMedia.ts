@@ -1,7 +1,7 @@
 import { adminMediaUrl, fetchAdminMediaBlob } from '@/api/files'
 
 export type AdminMediaVariant = 'thumb' | 'preview' | 'original'
-export type AdminMediaScope = 'moments' | 'communities/content' | 'messages'
+export type AdminMediaScope = 'moments' | 'communities/content' | 'messages' | 'shipments'
 
 export interface AdminMediaItem {
   source: string

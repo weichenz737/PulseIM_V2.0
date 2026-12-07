@@ -6,7 +6,7 @@ import { imagePreviewState } from '@/utils/imagePreview'
 
 const session = computed(() => imagePreviewState.session)
 const options = computed<Partial<ImagePreviewOptions>>(() => {
-  const { onClose: _close, onChange: _change, ...rest } = session.value?.options || {}
+  const { onClose: _close, onChange: _change, prefetchAdjacent: _prefetch, ...rest } = session.value?.options || {}
   return rest
 })
 function onPopstate() {

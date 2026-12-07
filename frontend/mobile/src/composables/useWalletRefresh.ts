@@ -20,7 +20,7 @@ export function useWalletRefresh(refresh: () => Promise<void>) {
       while (dirty && active && !disposed) {
         dirty = false
         try { await refresh() }
-        catch (error) { console.warn('[Pulse Wallet] Refresh failed', error) }
+        catch (error) { console.warn('[Echo Wallet] Refresh failed', error) }
       }
     } finally { running = false }
   }

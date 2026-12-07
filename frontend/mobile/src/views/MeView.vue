@@ -9,6 +9,7 @@ import { userQrPayload } from '@/utils/qrcode'
 import { isNativeApp, nativeClipboard } from '@/native'
 import QrPreviewModal from '@/components/QrPreviewModal.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
+import { MOMENTS_ENABLED } from '@/config/features'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -148,7 +149,7 @@ interface SettingItem {
 
 const displayPulseId = computed(() => userStore.pulseId?.trim() || '—')
 const displayNickname = computed(() => {
-  const name = userStore.nickname || 'Pulse 用户'
+  const name = userStore.nickname || 'Echo 用户'
   const characters = Array.from(name)
   return characters.length > 12 ? `${characters.slice(0, 12).join('')}...` : name
 })
@@ -197,16 +198,15 @@ const qrPayload = computed(() =>
 const settingGroups: { items: SettingItem[] }[] = [
   {
     items: [
-      { icon: 'groups_3', label: '我的圈子', action: () => router.push('/communities') },
       { icon: 'account_balance_wallet', label: '我的钱包', action: () => router.push('/wallet') },
       { icon: 'bookmark', label: '我的收藏', action: () => router.push('/favorites') },
-      { icon: 'photo', label: '朋友圈', action: () => router.push('/me/moments') },
+      ...(MOMENTS_ENABLED ? [{ icon: 'photo', label: '朋友圈', action: () => router.push('/me/moments') }] : []),
     ],
   },
   {
     items: [
       { icon: 'tune', label: '通用', action: () => router.push('/settings/general') },
-      { icon: 'info', label: '关于 Pulse', action: () => router.push('/about') },
+      { icon: 'info', label: '关于 Echo', action: () => router.push('/about') },
     ],
   },
 ]
@@ -273,7 +273,7 @@ async function copyPulseId() {
     clearCopyFeedback()
     idCopied.value = true
     copyFeedbackTimer = setTimeout(() => { idCopied.value = false }, 1200)
-    showToast('PulseID 已复制')
+    showToast('EchoID 已复制')
   } catch {
     showToast('当前环境不支持复制，请手动记录')
   }
@@ -326,7 +326,7 @@ async function handleLogout() {
     </header>
 
     <main class="main-content">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="list-pull"
         pulling-text="下拉刷新"
@@ -348,12 +348,12 @@ async function handleLogout() {
           <div class="profile-name">{{ displayNickname }}</div>
           <div class="profile-id-row">
             <div class="profile-id" :class="{ 'is-pressed': idPressed, 'is-copied': idCopied }"
-              role="button" tabindex="0" aria-label="长按复制 PulseID"
+              role="button" tabindex="0" aria-label="长按复制 EchoID"
               @pointerdown.stop="beginIdPress" @pointermove="moveIdPress"
               @pointerup="cancelIdPress" @pointercancel="cancelIdPress" @pointerleave="cancelIdPress"
               @contextmenu.prevent @click.stop
               @keydown.enter.prevent.stop="copyPulseId" @keydown.space.prevent.stop="copyPulseId"
-            >PulseID: {{ displayPulseId }}</div>
+            >EchoID: {{ displayPulseId }}</div>
           </div>
           <div class="profile-meta" :class="{ 'is-placeholder': !region }" :aria-hidden="!region">
             {{ region }}
@@ -426,8 +426,8 @@ async function handleLogout() {
         </button>
       </section>
 
-      <p class="brand-footer">Pulse Communications</p>
-      </van-pull-refresh>
+      <p class="brand-footer">Echo Communications</p>
+      </AppPullRefresh>
     </main>
 
     <QrPreviewModal

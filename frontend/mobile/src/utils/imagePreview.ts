@@ -6,6 +6,7 @@ import { cacheChatFile, getCachedChatFile, getStableChatFileUrl, storeChatFileBl
 
 type PreviewOptions = ImagePreviewOptions & {
   onLongPress?: (event: { index: number }) => void
+  prefetchAdjacent?: boolean
 }
 interface PreviewSession {
   options: PreviewOptions
@@ -48,6 +49,17 @@ export function showImagePreview(input: string[] | PreviewOptions, startPosition
     try {
       const fileId = extractChatFileId(key.url)
       let url = getStableChatFileUrl(key.id, key.variant) || await getCachedChatFile('image', key.id, key.variant)
+      if (!url && key.variant === 'original') {
+        // Display an already loaded local preview while the requested original
+        // is read/downloaded. Never hand a protected remote URL to <img>.
+        for (const variant of ['preview', 'thumb'] as const) {
+          const local = getStableChatFileUrl(key.id, variant) || await getCachedChatFile('image', key.id, variant)
+          if (local) {
+            if (!closed && source === options.images[index]) images[index] = local
+            break
+          }
+        }
+      }
       if (!url) {
         if (fileId) {
           url = await cacheChatFile('image', fileId, key.variant, key.url)
@@ -73,8 +85,10 @@ export function showImagePreview(input: string[] | PreviewOptions, startPosition
 
   function loadAround(index: number) {
     void load(index)
-    void load(index + 1)
-    void load(index - 1)
+    if (options.prefetchAdjacent !== false) {
+      void load(index + 1)
+      void load(index - 1)
+    }
   }
 
   const session: PreviewSession = shallowReactive({
@@ -104,7 +118,9 @@ export function showImagePreview(input: string[] | PreviewOptions, startPosition
     sources.forEach((source, index) => {
       const key = imageCacheKey(source)
       if (completed.get(index) !== source) {
-        images[index] = key ? getStableChatFileUrl(key.id, key.variant) || source : source
+        images[index] = key
+          ? getStableChatFileUrl(key.id, key.variant) || getStableChatFileUrl(key.id, 'preview') || getStableChatFileUrl(key.id, 'thumb') || ''
+          : source
       }
     })
     images.length = sources.length

@@ -73,7 +73,7 @@ async function update() {
   updateStatus.value = '正在启动下载，请稍候…'
   const url = absoluteApiUrl(data.apkUrl)
   try {
-    const result = await downloadAndInstall(url, data.apkName || `Pulse-${data.versionName}.apk`)
+    const result = await downloadAndInstall(url, data.apkName || `Echo-${data.versionName}.apk`)
     requestedDownloadId.value = result.downloadId
     showToast('正在下载，完成后将打开安装页面')
   } catch {
@@ -106,10 +106,10 @@ onUnmounted(() => {
   <div class="about-page">
     <header class="pulse-page-nav page-header">
       <button class="icon-btn" type="button" @click="smartBack(router, '/app/me')" aria-label="返回"><IconBack /></button>
-      <h1>关于 Pulse</h1><span class="space" />
+      <h1>关于 Echo</h1><span class="space" />
     </header>
     <main class="content">
-      <div class="logo">P</div><h2>Pulse</h2>
+      <div class="logo">E</div><h2>Echo · 回声</h2>
       <p v-if="currentName">当前版本：v{{ currentName }}</p>
       <section v-if="isAndroid" class="version-card">
         <template v-if="loading">正在检查新版本…</template>

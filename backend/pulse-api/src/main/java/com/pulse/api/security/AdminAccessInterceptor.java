@@ -237,27 +237,9 @@ public class AdminAccessInterceptor implements HandlerInterceptor {
         if (path.startsWith("/api/admin/call-logs")) {
             return AdminPermissionCodes.CALL_LOGS;
         }
+        if (path.equals("/api/admin/shipments") || path.startsWith("/api/admin/shipments/")) return AdminPermissionCodes.SHIPMENTS;
         if (path.startsWith("/api/admin/moments")) {
             return AdminPermissionCodes.MOMENTS;
-        }
-        // 圈子管理：真实接口共用 /communities 前缀，子模块必须先于父模块匹配。
-        if (matchesPath(path, "/api/admin/communities/content")
-                || matchesPath(path, "/api/admin/community-content")) {
-            return AdminPermissionCodes.COMMUNITY_CONTENT;
-        }
-        if (matchesPath(path, "/api/admin/communities/reports")
-                || matchesPath(path, "/api/admin/communities/report-reasons")
-                || matchesPath(path, "/api/admin/community-reports")) {
-            return AdminPermissionCodes.COMMUNITY_REPORTS;
-        }
-        if (matchesPath(path, "/api/admin/communities/member-removal-reasons")) {
-            return AdminPermissionCodes.COMMUNITIES;
-        }
-        if (matchesPath(path, "/api/admin/communities/topics")) {
-            return AdminPermissionCodes.COMMUNITY_TOPICS;
-        }
-        if (isCommunityCorePath(path)) {
-            return AdminPermissionCodes.COMMUNITIES;
         }
         if (path.startsWith("/api/admin/admins") || path.startsWith("/api/admin/permissions")) {
             return AdminPermissionCodes.ADMINS;
@@ -313,29 +295,5 @@ public class AdminAccessInterceptor implements HandlerInterceptor {
         return null;
     }
 
-    private static boolean matchesPath(String path, String basePath) {
-        return path.equals(basePath) || path.startsWith(basePath + "/");
-    }
 
-    /**
-     * The parent permission covers only the community list/review, revenue config and stats pages.
-     * Keeping this list explicit prevents future community submodules from silently inheriting it.
-     */
-    private static boolean isCommunityCorePath(String path) {
-        if (matchesPath(path, "/api/admin/circle/dashboard")) {
-            return true;
-        }
-        if (path.equals("/api/admin/communities")
-                || path.equals("/api/admin/communities/config")
-                || path.equals("/api/admin/communities/stats")
-                || path.equals("/api/admin/communities/orders")
-                || path.equals("/api/admin/communities/incomes")
-                || path.equals("/api/admin/communities/audit-logs")
-                || matchesPath(path, "/api/admin/communities/profile-reviews")) {
-            return true;
-        }
-        return path.matches("/api/admin/communities/\\d+")
-                || path.matches("/api/admin/communities/\\d+/status")
-                || path.matches("/api/admin/communities/\\d+/owner");
-    }
 }

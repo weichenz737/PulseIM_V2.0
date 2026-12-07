@@ -14,10 +14,7 @@ import java.util.Map;
 public class NicknameConfigService {
     public static final int USER_MIN_LENGTH = 1;
     public static final int USER_MAX_LENGTH = 12;
-    public static final int COMMUNITY_MIN_LENGTH = 2;
-    public static final int COMMUNITY_MAX_LENGTH = 30;
     private static final int DEFAULT_USER_LENGTH = 12;
-    private static final int DEFAULT_COMMUNITY_LENGTH = 30;
 
     private final JdbcTemplate jdbcTemplate;
     private final SensitiveWordService sensitiveWordService;
@@ -30,20 +27,16 @@ public class NicknameConfigService {
         return readConfig();
     }
 
-    public Map<String, Object> update(Integer userNicknameMaxLength, Integer communityNicknameMaxLength) {
+    public Map<String, Object> update(Integer userNicknameMaxLength) {
         int userLength = userNicknameMaxLength == null
                 ? Math.min(USER_MAX_LENGTH, readLength("user_nickname_max_length", DEFAULT_USER_LENGTH))
                 : userNicknameMaxLength;
-        int communityLength = communityNicknameMaxLength == null
-                ? readLength("community_nickname_max_length", DEFAULT_COMMUNITY_LENGTH)
-                : communityNicknameMaxLength;
         validateUserLength(userLength);
-        validateCommunityLength(communityLength);
         jdbcTemplate.update("""
                 UPDATE sys_nickname_config
-                SET user_nickname_max_length=?, community_nickname_max_length=?, updated_at=NOW()
+                SET user_nickname_max_length=?, updated_at=NOW()
                 WHERE id=1
-                """, userLength, communityLength);
+                """, userLength);
         return readConfig();
     }
 
@@ -57,21 +50,11 @@ public class NicknameConfigService {
         return nickname;
     }
 
-    public String normalizeCommunityNickname(String raw) {
-        String nickname = normalize(raw, "圈子昵称");
-        int maxLength = readLength("community_nickname_max_length", DEFAULT_COMMUNITY_LENGTH);
-        if (nickname.length() < COMMUNITY_MIN_LENGTH || nickname.length() > maxLength) {
-            throw new BizException("圈子昵称须为" + COMMUNITY_MIN_LENGTH + "-" + maxLength + "个字符");
-        }
-        sensitiveWordService.assertCleanNickname(nickname);
-        return nickname;
-    }
 
     private Map<String, Object> readConfig() {
         Map<String, Object> row = jdbcTemplate.queryForMap("SELECT * FROM sys_nickname_config WHERE id=1");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("userNicknameMaxLength", Math.min(USER_MAX_LENGTH, ((Number) row.get("user_nickname_max_length")).intValue()));
-        result.put("communityNicknameMaxLength", ((Number) row.get("community_nickname_max_length")).intValue());
         result.put("updatedAt", row.get("updated_at"));
         return result;
     }
@@ -95,9 +78,4 @@ public class NicknameConfigService {
         }
     }
 
-    private static void validateCommunityLength(int length) {
-        if (length < COMMUNITY_MIN_LENGTH || length > COMMUNITY_MAX_LENGTH) {
-            throw new BizException("圈子昵称长度须为" + COMMUNITY_MIN_LENGTH + "-" + COMMUNITY_MAX_LENGTH + "个字符");
-        }
-    }
 }

@@ -11,7 +11,6 @@ import com.pulse.api.vo.AdminFavoriteVO;
 import com.pulse.api.vo.AdminFriendDeleteLogVO;
 import com.pulse.api.vo.AdminFriendVO;
 import com.pulse.api.vo.AdminOwnedGroupVO;
-import com.pulse.api.vo.AdminOwnedCommunityVO;
 import com.pulse.api.vo.AdminUserVO;
 import com.pulse.api.vo.PrivacySettingsVO;
 import com.pulse.common.result.R;
@@ -131,11 +130,6 @@ public class AdminUserController {
         return R.ok(adminUserService.listOwnedGroups(id));
     }
 
-    /** 该用户拥有的社区圈子，删除用户前由后台明确确认是否一并删除。 */
-    @GetMapping("/users/{id}/owned-communities")
-    public R<List<AdminOwnedCommunityVO>> ownedCommunities(@PathVariable Long id) {
-        return R.ok(adminUserService.listOwnedCommunities(id));
-    }
 
     /** 该用户拉黑的人（黑名单） */
     @GetMapping("/users/{id}/blocked-users")
@@ -167,8 +161,7 @@ public class AdminUserController {
             @RequestBody(required = false) AdminUserDtos.DeleteUserReq body
     ) {
         List<AdminUserDtos.OwnerTransfer> transfers = body == null ? null : body.getTransfers();
-        Boolean deleteOwnedCommunities = body == null ? null : body.getDeleteOwnedCommunities();
-        adminUserService.deleteUser(id, transfers, AuthContext.currentUserId(), deleteOwnedCommunities);
+        adminUserService.deleteUser(id, transfers, AuthContext.currentUserId());
         return R.ok();
     }
 

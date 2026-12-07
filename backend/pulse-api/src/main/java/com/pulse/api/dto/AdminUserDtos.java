@@ -72,8 +72,6 @@ public final class AdminUserDtos {
     @Data
     public static class DeleteUserReq {
         private java.util.List<OwnerTransfer> transfers;
-        /** 管理员明确确认同时删除该用户拥有的社区圈子。 */
-        private Boolean deleteOwnedCommunities;
     }
 
     @Data

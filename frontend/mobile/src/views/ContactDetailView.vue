@@ -30,6 +30,7 @@ import { useVoiceCallStore } from '@/stores/voiceCall'
 import { unlockCallRingtoneAudio, prepareCallRingtoneForMic } from '@/utils/callRingtone'
 import ShareContactCard from '@/components/ShareContactCard.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
+import { MOMENTS_ENABLED } from '@/config/features'
 
 async function previewFriendAvatar() {
   const current = profile.value
@@ -103,7 +104,7 @@ const profileSourceText = computed(() => {
   const source = String(route.query.source || '').toLowerCase()
   if (source === 'phone') return '通过手机号搜索'
   if (source === 'group') return '来自群聊'
-  if (source === 'pulse_id' || source === 'id') return '通过 PulseID 搜索'
+  if (source === 'pulse_id' || source === 'id') return '通过 EchoID 搜索'
   if (source === 'qrcode' || source === 'qr') return '通过二维码添加'
   if (source === 'card') return '通过名片添加'
   return profile.value?.friendAddSource ? `通过${friendSourceLabel(profile.value.friendAddSource)}认识` : ''
@@ -203,6 +204,7 @@ const canOpenMoments = computed(() => {
 })
 
 async function loadPeerMoments() {
+  if (!MOMENTS_ENABLED) { peerMoments.value = []; clearLocalMomentPreviewUrls(); return }
   if ((!isBlocked.value && !isBlockedByPeer.value && !profile.value?.hideHisMoments) || isSelf.value) {
     try {
       clearLocalMomentPreviewUrls()
@@ -277,7 +279,7 @@ async function copyPulseId() {
   if (!value) return
   try {
     await navigator.clipboard.writeText(value)
-    showToast('PulseID 已复制')
+    showToast('EchoID 已复制')
   } catch {
     showToast('当前环境不支持复制，请手动记录')
   }
@@ -289,7 +291,7 @@ function openMore() {
     return
   }
   if (!canManageFriendSettings.value) {
-    showToast('添加好友后可设置备注与朋友圈权限')
+    showToast(MOMENTS_ENABLED ? '添加好友后可设置备注与朋友圈权限' : '添加好友后可设置备注')
     return
   }
   syncFriendPrefsFromProfile()
@@ -424,7 +426,7 @@ function openAddDialog() {
     showToast('你已被对方拉黑')
     return
   }
-  verifyMessage.value = `我是${userStore.nickname || 'Pulse用户'}`
+  verifyMessage.value = `我是${userStore.nickname || 'Echo用户'}`
   remarkName.value = ''
   addVisible.value = true
 }
@@ -691,8 +693,8 @@ async function onUnblockUser() {
                 >{{ profile.tag }}</span>
               </div>
               <div v-if="showPulseId" class="profile-meta">
-                <span class="meta-primary">PulseID: {{ profile.pulseId || profile.userId }}</span>
-                <button type="button" class="meta-copy" aria-label="复制 PulseID" @click.stop="copyPulseId">
+                <span class="meta-primary">EchoID: {{ profile.pulseId || profile.userId }}</span>
+                <button type="button" class="meta-copy" aria-label="复制 EchoID" @click.stop="copyPulseId">
                   <AppIcon name="content_copy" />
                 </button>
               </div>
@@ -721,7 +723,7 @@ async function onUnblockUser() {
           <p v-if="!hasRemark && !profile.phone && !profileSourceText && !profile.region && !profile.gender && !profile.birthday && commonGroupCount === 0" class="detail-empty">暂无更多资料</p>
         </div>
 
-        <div class="info-list">
+        <div v-if="MOMENTS_ENABLED" class="info-list">
           <div
             v-if="isSelf || (isFriend && !isBlocked)"
             class="info-card moments-card"
@@ -851,7 +853,7 @@ async function onUnblockUser() {
           </div>
           <AppIcon name="chevron_right" v-if="!isDefaultFriend" class="more-chevron" />
         </button>
-        <div class="more-item switch-item">
+        <div v-if="MOMENTS_ENABLED" class="more-item switch-item">
           <div class="more-item-text">
             <span class="more-label">不看他的朋友圈</span>
             <span class="more-sub">开启后对方动态不再出现在你的朋友圈</span>
@@ -868,7 +870,7 @@ async function onUnblockUser() {
             <span class="pulse-switch-knob" />
           </button>
         </div>
-        <div class="more-item switch-item">
+        <div v-if="MOMENTS_ENABLED" class="more-item switch-item">
           <div class="more-item-text">
             <span class="more-label">不让他看我的朋友圈</span>
             <span class="more-sub">开启后对方无法查看你的朋友圈</span>

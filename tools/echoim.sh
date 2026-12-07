@@ -34,6 +34,7 @@ tools() {
 }
 
 dependencies() {
+  local frontend
   for frontend in mobile admin desktop; do
     if [ ! -d "$root/frontend/$frontend/node_modules" ]; then
       tar -xzf "$root/.local/runtime/dependencies/$frontend-node_modules.tar.gz" -C "$root/frontend/$frontend"
@@ -84,6 +85,37 @@ restore_database() {
   touch "$root/.local/data/.postgres-restored"
 }
 
+build_android() {
+  tools
+  dependencies
+  (cd "$root/frontend/mobile" && npm run cap:sync:android)
+  # Keep Gradle intermediates off the removable drive (ExFAT file operations
+  # can fail during resource packaging). The source of truth stays in the repo.
+  local android_cache="$cache/android-dev" relative gradle_bin="${ECHOIM_GRADLE_BIN:-}"
+  mkdir -p "$android_cache/android"
+  rsync -a --delete --exclude build --exclude .gradle --exclude '._*' \
+    "$root/frontend/mobile/android/" "$android_cache/android/"
+  while IFS= read -r relative; do
+    mkdir -p "$android_cache/$relative"
+    rsync -a --delete --exclude build --exclude '._*' \
+      "$root/frontend/mobile/$relative/" "$android_cache/$relative/"
+  done < <(node -e 'const fs=require("node:fs"); const text=fs.readFileSync(process.argv[1],"utf8"); for(const m of text.matchAll(/new File\('\''\.\.\/(node_modules\/[^'\'']+)'\''\)/g)) console.log(m[1])' "$root/frontend/mobile/android/capacitor.settings.gradle")
+  if [ -z "$gradle_bin" ]; then
+    for relative in "$HOME"/.gradle/wrapper/dists/gradle-8.14.3-all/*/gradle-8.14.3/bin/gradle; do
+      if [ -x "$relative" ]; then gradle_bin="$relative"; break; fi
+    done
+  fi
+  if [ ! -x "$gradle_bin" ]; then
+    echo '未找到 Gradle 8.14.3，请通过 ECHOIM_GRADLE_BIN 指定可执行文件。' >&2
+    return 1
+  fi
+  export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+  "$gradle_bin" -p "$android_cache/android" --console=plain :app:assembleDebug
+  mkdir -p "$root/.local/packages"
+  cp "$android_cache/android/app/build/outputs/apk/debug/app-debug.apk" "$root/.local/packages/Echo-debug.apk"
+  echo "回声测试包：$root/.local/packages/Echo-debug.apk"
+}
+
 case "${1:-help}" in
   setup)
     tools
@@ -107,12 +139,24 @@ case "${1:-help}" in
   status) require_docker; "${compose[@]}" ps ;;
   logs) require_docker; "${compose[@]}" logs --tail 80 "${2:-api}" ;;
   restart-backend) require_docker; "${compose[@]}" restart api im ;;
+  build-android) build_android ;;
+  install-android)
+    adb="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+    if [ ! -f "$root/.local/packages/Echo-debug.apk" ]; then build_android; fi
+    devices=$("$adb" devices | awk 'NR>1 && $2=="device" {print $1}')
+    if [ -z "$devices" ]; then echo '未找到已授权的 Android 手机。' >&2; exit 1; fi
+    for device in $devices; do
+      "$adb" -s "$device" reverse tcp:28082 tcp:28082
+      "$adb" -s "$device" install -r "$root/.local/packages/Echo-debug.apk"
+      "$adb" -s "$device" shell am start -n com.echo.im.debug/com.echo.im.MainActivity
+    done
+    ;;
   build-backend)
     tools
     mkdir -p "$cache/backend"
     rsync -a --delete --exclude target --exclude uploads --exclude '._*' "$root/backend/" "$cache/backend/"
     cd "$cache/backend"
-    mvn -B -Dmaven.repo.local="$cache/m2/repository" verify
+    mvn -B -Dmaven.repo.local="$cache/m2/repository" clean verify
     for module in pulse-api pulse-im-server; do
       mkdir -p "$root/backend/$module/target"
       cp "$cache/backend/$module/target/$module-1.0.0-SNAPSHOT.jar" "$root/backend/$module/target/"
@@ -129,6 +173,6 @@ case "${1:-help}" in
     exec node "$vite" --host 127.0.0.1 --port "$port" --strictPort
     ;;
   *)
-    echo 'bash tools/echoim.sh {setup|prepare|start|stop|status|logs [service]|build-backend|restart-backend|dev-mobile|dev-admin|dev-desktop}'
+    echo 'bash tools/echoim.sh {setup|prepare|start|stop|status|logs [service]|build-backend|restart-backend|build-android|install-android|dev-mobile|dev-admin|dev-desktop}'
     ;;
 esac

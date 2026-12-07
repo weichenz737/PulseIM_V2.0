@@ -216,7 +216,7 @@ async function executeDataMigration() {
   }
   try {
     await ElMessageBox.confirm(
-      '将把源服务器的 PulseIM PostgreSQL 数据库、上传目录和 MinIO 对象复制到目标服务器，并覆盖目标 PulseIM 数据库及同名对象。目标端会先保留数据库回滚备份；确认继续？',
+      '将把源服务器的 Echo PostgreSQL 数据库、上传目录和 MinIO 对象复制到目标服务器，并覆盖目标 Echo 数据库及同名对象。目标端会先保留数据库回滚备份；确认继续？',
       '执行旧数据迁移',
       { confirmButtonText: '开始迁移', cancelButtonText: '取消', type: 'warning' },
     )
@@ -244,7 +244,7 @@ async function activateMigration() {
   if (!config.value || !['PREPARED', 'READY'].includes(config.value.migrationStatus)) return
   try {
     await ElMessageBox.confirm(
-      '请确认新服务器上的 PulseIM 已启动，API 和 WebSocket 健康检查均已通过。确认后，新版 APK/EXE 下次启动会自动切换到新服务器；老服务器项目不会被删除。继续？',
+      '请确认新服务器上的 Echo 已启动，API 和 WebSocket 健康检查均已通过。确认后，新版 APK/EXE 下次启动会自动切换到新服务器；老服务器项目不会被删除。继续？',
       '切换客户端服务器',
       { confirmButtonText: '确认切换', cancelButtonText: '取消', type: 'warning' },
     )
@@ -303,8 +303,8 @@ async function executeCleanup() {
   }
   try {
     await ElMessageBox.confirm(
-      '将停止并删除老服务器上精确匹配的 PulseIM 应用容器。数据库、Redis、上传文件、其他项目和 Docker 网络不会处理。确认继续？',
-      '清理老服务器 PulseIM',
+      '将停止并删除老服务器上精确匹配的 Echo 应用容器。数据库、Redis、上传文件、其他项目和 Docker 网络不会处理。确认继续？',
+      '清理老服务器 Echo',
       { confirmButtonText: '确认清理', cancelButtonText: '取消', type: 'error' },
     )
   } catch {
@@ -316,7 +316,7 @@ async function executeCleanup() {
       ssh: requestOf(oldSshForm),
       confirmText: cleanupConfirmText.value,
     })
-    ElMessage.success('老服务器 PulseIM 容器清理完成')
+    ElMessage.success('老服务器 Echo 容器清理完成')
   } catch (error) {
     cleanupResult.value = null
     ElMessage.error(error instanceof Error ? error.message : '老服务器项目清理失败')
@@ -470,7 +470,7 @@ onMounted(load)
         <el-tag type="warning">已开启</el-tag>
       </div>
       <el-alert title="执行前请安排维护窗口" type="warning" :closable="false" show-icon>
-        迁移会覆盖目标端 PulseIM 数据库、恢复上传目录，并通过 SSH 隧道复制两端 pulse-api 配置的 MinIO 桶。目标端缺少的桶会自动创建，同名对象会覆盖并在最后按对象数量和总字节数校验。源数据不会删除；目标端 pulse-api 必须处于停止状态。
+        迁移会覆盖目标端 Echo 数据库、恢复上传目录，并通过 SSH 隧道复制两端 pulse-api 配置的 MinIO 桶。目标端缺少的桶会自动创建，同名对象会覆盖并在最后按对象数量和总字节数校验。源数据不会删除；目标端 pulse-api 必须处于停止状态。
       </el-alert>
       <div class="migration-endpoint-grid">
         <div><strong>源服务器</strong><span>{{ oldSshForm.host || '未填写' }}:{{ oldSshForm.port }}</span></div>
@@ -522,9 +522,9 @@ MinIO 校验结果：{{ dataMigrationResult.minio ? JSON.stringify(dataMigration
 
       <div class="steps">
         <div class="step-card"><span class="step-number">1</span><div><strong>登记目标</strong><p>保存新服务器 IP 和端口。</p></div></div>
-        <div class="step-card"><span class="step-number">2</span><div><strong>SSH 预检</strong><p>检查 Docker 权限和 PulseIM 容器。</p></div></div>
+        <div class="step-card"><span class="step-number">2</span><div><strong>SSH 预检</strong><p>检查 Docker 权限和 Echo 容器。</p></div></div>
         <div class="step-card"><span class="step-number">3</span><div><strong>{{ config?.migrateLegacyData ? '迁移旧数据并验证' : '迁移应用并验证' }}</strong><p>{{ config?.migrateLegacyData ? '按计划迁移数据库和文件，再检查 API 与 WebSocket。' : '不复制旧数据库和文件，检查目标应用与 API。' }}</p></div></div>
-        <div class="step-card"><span class="step-number">4</span><div><strong>清理旧项目</strong><p>确认完成后仅处理 PulseIM 应用容器。</p></div></div>
+        <div class="step-card"><span class="step-number">4</span><div><strong>清理旧项目</strong><p>确认完成后仅处理 Echo 应用容器。</p></div></div>
       </div>
 
       <div v-if="config" class="status-panel">
@@ -556,8 +556,8 @@ MinIO 校验结果：{{ dataMigrationResult.minio ? JSON.stringify(dataMigration
     <section class="config-section danger-section">
       <div class="section-heading">
         <div>
-          <h3>老服务器 PulseIM 清理</h3>
-          <p>只清理老服务器上精确匹配的 PulseIM 应用容器，不关闭服务器，不影响其他项目。</p>
+          <h3>老服务器 Echo 清理</h3>
+          <p>只清理老服务器上精确匹配的 Echo 应用容器，不关闭服务器，不影响其他项目。</p>
         </div>
         <el-tag type="danger">高风险</el-tag>
       </div>
@@ -616,7 +616,7 @@ MinIO 校验结果：{{ dataMigrationResult.minio ? JSON.stringify(dataMigration
             <el-input v-model="cleanupConfirmText" :disabled="!cleanupPreviewResult?.success" :placeholder="CLEANUP_CONFIRMATION" />
           </el-form-item>
           <el-button type="danger" :loading="cleaning" :disabled="!cleanupPreviewResult?.success || cleanupConfirmText !== CLEANUP_CONFIRMATION" @click="executeCleanup">
-            确认只清理 PulseIM 应用容器
+            确认只清理 Echo 应用容器
           </el-button>
         </el-form>
       </div>

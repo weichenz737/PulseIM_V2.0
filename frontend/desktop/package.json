@@ -1,8 +1,8 @@
 {
-  "name": "pulse-desktop",
+  "name": "echo-desktop",
   "version": "1.5.42",
   "private": true,
-  "description": "Pulse desktop web and Windows/macOS client",
+  "description": "Echo（回声）desktop web and Windows/macOS client",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {

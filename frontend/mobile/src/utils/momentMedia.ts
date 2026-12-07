@@ -1,18 +1,22 @@
 import { fileDownloadUrl } from '@/api/file'
-import { cacheChatFile, getStableChatFileUrl, markChatCacheInUse } from './fileCache'
+import { cacheChatFile, getCachedChatFile, getStableChatFileUrl, markChatCacheInUse } from './fileCache'
 
 export type MomentMediaKind = 'image' | 'video'
 export type MomentMediaVariant = 'thumb' | 'preview' | 'original'
 export type MomentMediaLoadedCallback = (variant: MomentMediaVariant) => void
+
+function reusableVariants(kind: MomentMediaKind, preferred: MomentMediaVariant): MomentMediaVariant[] {
+  if (kind === 'video') return [preferred]
+  if (preferred === 'original') return ['original']
+  return preferred === 'thumb' ? ['thumb', 'preview', 'original'] : ['preview', 'thumb', 'original']
+}
 
 export function getStableMomentMedia(
   fileId: string,
   kind: MomentMediaKind,
   preferred: MomentMediaVariant,
 ): { url: string; variant: MomentMediaVariant } | null {
-  const variants: MomentMediaVariant[] = kind === 'image'
-    ? preferred === 'original' ? ['original'] : [preferred, preferred === 'preview' ? 'thumb' : 'original', 'original']
-    : preferred === 'thumb' ? ['thumb'] : [preferred]
+  const variants = reusableVariants(kind, preferred)
   for (const variant of variants) {
     const url = getStableChatFileUrl(fileId, variant)
     if (url) return { url, variant }
@@ -36,9 +40,16 @@ export async function loadMomentMedia(
 ): Promise<string> {
   const id = String(fileId || '').trim()
   if (!id) return ''
-  const variants: MomentMediaVariant[] = kind === 'image'
-    ? preferred === 'original' ? ['original'] : [preferred, preferred === 'preview' ? 'thumb' : 'original', 'original']
-    : preferred === 'thumb' ? ['thumb'] : [preferred]
+  const variants = reusableVariants(kind, preferred)
+  // Search every acceptable local rendition before making any network request.
+  // A cached original/preview can satisfy a list cover without downloading a
+  // second copy at another resolution, including after restarting the app.
+  const stable = getStableMomentMedia(id, kind, preferred)
+  if (stable) { onLoaded?.(stable.variant); return stable.url }
+  for (const variant of variants) {
+    const local = await getCachedChatFile(kind, id, variant)
+    if (local) { onLoaded?.(variant); return local }
+  }
   const ordered = variants.map((variant) => ({
     variant,
     url: variant === preferred && fallbackUrl ? fallbackUrl : fileDownloadUrl(id, variant),

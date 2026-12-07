@@ -214,6 +214,11 @@ public class ChatFileStorageService {
         // 动态媒体也使用同一份 im_file。它不一定有 im_message 引用，
         // 但只能由动态的可见范围/圈子成员权限打开，不能因为 URL 被猜到
         // 就绕过朋友圈和圈子权限。
+        Long shipmentReferences = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shipment_post p WHERE p.published AND
+                    (p.publisher_avatar_file_id=? OR EXISTS(SELECT 1 FROM shipment_media m WHERE m.post_id=p.id AND m.file_id=?))
+                """, Long.class, file.getFileId(), file.getFileId());
+        if (shipmentReferences != null && shipmentReferences > 0) return file;
         if (hasVisibleMomentReference(file.getFileId(), userId)
                 || hasVisibleCoverReference(file.getFileId())
                 || hasVisibleCommunityReference(file.getFileId(), userId)
@@ -256,6 +261,8 @@ public class ChatFileStorageService {
                   AND NOT EXISTS (
                     SELECT 1 FROM moment_comment mc WHERE mc.image_file_id = f.file_id
                   )
+                  AND NOT EXISTS (SELECT 1 FROM shipment_media sm WHERE sm.file_id=f.file_id)
+                  AND NOT EXISTS (SELECT 1 FROM shipment_post sp WHERE sp.publisher_avatar_file_id=f.file_id)
                    AND NOT EXISTS (
                        SELECT 1 FROM community_post cp
                     WHERE (',' || COALESCE(cp.media_file_ids, '') || ',') LIKE '%,' || f.file_id || ',%'
@@ -305,6 +312,8 @@ public class ChatFileStorageService {
                         OR POSITION(f.file_id IN COALESCE(p.original_images, '')) > 0
                    )
                   AND NOT EXISTS (SELECT 1 FROM moment_comment mc WHERE mc.image_file_id = f.file_id)
+                  AND NOT EXISTS (SELECT 1 FROM shipment_media sm WHERE sm.file_id=f.file_id)
+                  AND NOT EXISTS (SELECT 1 FROM shipment_post sp WHERE sp.publisher_avatar_file_id=f.file_id)
             AND NOT EXISTS (
                 SELECT 1 FROM community_post cp
                     WHERE (',' || COALESCE(cp.media_file_ids, '') || ',') LIKE '%,' || f.file_id || ',%'

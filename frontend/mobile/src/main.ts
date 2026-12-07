@@ -13,7 +13,6 @@ import {
   ImagePreview,
   Overlay,
   Calendar,
-  PullRefresh,
   Picker,
   DatePicker,
   Area,
@@ -37,6 +36,7 @@ import IconBack from './components/IconBack.vue'
 import IconMore from './components/IconMore.vue'
 import AppIcon from './components/AppIcon.vue'
 import { installInputFocusGuard } from './utils/inputFocusGuard'
+import AppPullRefresh from './components/AppPullRefresh.vue'
 import AppBottomSheet from './components/AppBottomSheet.vue'
 import AppActionSheet from './components/AppActionSheet.vue'
 
@@ -389,11 +389,12 @@ app.component('AppButton', AppButton)
 app.component('IconBack', IconBack)
 app.component('IconMore', IconMore)
 app.component('AppIcon', AppIcon)
+app.component('AppPullRefresh', AppPullRefresh)
 app.component('AppBottomSheet', AppBottomSheet)
 const pinia = createPinia()
 
 function reportRuntimeError(source: string, reason: unknown) {
-  console.error(`[Pulse Runtime] ${source}`, reason)
+  console.error(`[Echo Runtime] ${source}`, reason)
   window.dispatchEvent(
     new CustomEvent('pulse:runtime-error', {
       detail: {
@@ -429,7 +430,6 @@ app.use(Popup)
 app.use(ImagePreview)
 app.use(Overlay)
 app.use(Calendar)
-app.use(PullRefresh)
 app.use(Picker)
 app.use(DatePicker)
 app.use(Area)

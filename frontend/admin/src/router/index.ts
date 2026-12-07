@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getToken } from '@/api/http'
+import { MOMENTS_ENABLED } from '@/config/features'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -175,25 +176,13 @@ const router = createRouter({
           component: () => import('@/views/MoneyRecordsView.vue'),
           meta: { permission: 'messages', kind: 'transfer', conversationType: 2 },
         },
+        { path: 'shipments', name: 'Shipments', component: () => import('@/views/ShipmentsView.vue'), meta: { permission: 'shipments' } },
         {
           path: 'moments',
           name: 'Moments',
           component: () => import('@/views/MomentsView.vue'),
           meta: { permission: 'moments' },
         },
-        { path: 'communities', name: 'Communities', component: () => import('@/views/CommunitiesView.vue'), meta: { permission: 'communities' } },
-        { path: 'community-orders', name: 'CommunityOrders', component: () => import('@/views/CommunityFinanceView.vue'), meta: { permission: 'communities', financeTab: 'orders' } },
-        { path: 'community-income', name: 'CommunityIncome', component: () => import('@/views/CommunityFinanceView.vue'), meta: { permission: 'communities', financeTab: 'income' } },
-        { path: 'community-profile-reviews', name: 'CommunityProfileReviews', component: () => import('@/views/CommunityProfileReviewsView.vue'), meta: { permission: 'communities' } },
-        { path: 'community-dissolve-logs', name: 'CommunityDissolveLogs', component: () => import('@/views/CommunityAuditLogsView.vue'), meta: { permission: 'communities', logType: 'DISSOLVE' } },
-        { path: 'community-owner-transfer-logs', name: 'CommunityOwnerTransferLogs', component: () => import('@/views/CommunityAuditLogsView.vue'), meta: { permission: 'communities', logType: 'TRANSFER' } },
-        { path: 'community-member-events', name: 'CommunityMemberEvents', component: () => import('@/views/CommunityAuditLogsView.vue'), meta: { permission: 'communities', logType: 'MEMBER' } },
-        { path: 'community-topics', name: 'CommunityTopics', component: () => import('@/views/CommunityTopicsView.vue'), meta: { permission: 'community_topics' } },
-        { path: 'community-revenue', name: 'CommunityRevenue', component: () => import('@/views/CommunityRevenueView.vue'), meta: { permission: 'communities' } },
-        { path: 'community-content', name: 'CommunityContent', component: () => import('@/views/CommunityContentView.vue'), meta: { permission: 'community_content' } },
-        { path: 'community-reports', name: 'CommunityReports', component: () => import('@/views/CommunityReportsView.vue'), meta: { permission: 'community_reports' } },
-        { path: 'community-member-removal-reasons', name: 'CommunityMemberRemovalReasons', component: () => import('@/views/CommunityReportsView.vue'), meta: { permission: 'communities' } },
-        { path: 'community-stats', name: 'CommunityStats', component: () => import('@/views/CommunityStatsView.vue'), meta: { permission: 'communities' } },
         {
           path: 'admins',
           name: 'Admins',
@@ -207,21 +196,9 @@ const router = createRouter({
           meta: { permission: 'system_texts' },
         },
         {
-          path: 'community-agreements',
-          name: 'CommunityAgreements',
-          component: () => import('@/views/CommunityAgreementsView.vue'),
-          meta: { permission: 'system_texts' },
-        },
-        {
           path: 'account-deletion-agreement',
           name: 'AccountDeletionAgreement',
           component: () => import('@/views/AccountDeletionAgreementView.vue'),
-          meta: { permission: 'system_texts' },
-        },
-        {
-          path: 'community-join-agreement',
-          name: 'CommunityJoinAgreement',
-          redirect: '/community-agreements',
           meta: { permission: 'system_texts' },
         },
         {
@@ -320,10 +297,20 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to, _from, next) => {
+  if (!to.matched.length) {
+    next({ name: 'Dashboard', replace: true })
+    return
+  }
+
   const token = getToken()
 
   if (to.meta.requiresAuth && !token) {
     next({ name: 'AdminLogin', query: { redirect: to.fullPath } })
+    return
+  }
+
+  if (!MOMENTS_ENABLED && to.name === 'Moments') {
+    next({ name: 'Dashboard', replace: true })
     return
   }
 

@@ -28,7 +28,6 @@ import com.pulse.api.vo.AdminBlockedUserVO;
 import com.pulse.api.vo.AdminFavoriteVO;
 import com.pulse.api.vo.AdminFriendDeleteLogVO;
 import com.pulse.api.vo.AdminFriendVO;
-import com.pulse.api.vo.AdminOwnedCommunityVO;
 import com.pulse.api.vo.AdminOwnedGroupVO;
 import com.pulse.api.vo.AdminUserVO;
 import com.pulse.api.vo.CommonGroupVO;
@@ -121,7 +120,7 @@ public class AdminUserService {
             qw.eq(SysUser::getStatus, status);
         }
         if (StringUtils.hasText(keyword)) {
-            // Split multi-word input so "昵称 PulseID" still finds the same user,
+            // Split multi-word input so "昵称 EchoID" still finds the same user,
             // and use ILIKE for case-insensitive matching across the supported identifiers.
             String normalizedKeyword = keyword.trim().replaceAll("[，,；;]+", " ");
             for (String rawToken : normalizedKeyword.split("\\s+")) {
@@ -860,36 +859,16 @@ public class AdminUserService {
         return buildOwnedGroups(userId);
     }
 
-    public List<AdminOwnedCommunityVO> listOwnedCommunities(Long userId) {
-        requireUser(userId);
-        return jdbcTemplate.query("""
-                SELECT id, name, member_count, status
-                  FROM community
-                 WHERE owner_id=?
-                 ORDER BY id DESC
-                """, (rs, rowNum) -> AdminOwnedCommunityVO.builder()
-                .communityId(rs.getLong("id"))
-                .name(rs.getString("name"))
-                .memberCount(rs.getInt("member_count"))
-                .status(rs.getString("status"))
-                .build(), userId);
-    }
 
     /**
      * 删除用户。若其担任群主且群内还有其他成员，必须通过 transfers 指定每个群的新群主。
      * 仅群主一人的群将自动解散。
      */
     @Transactional
-    public void deleteUser(Long id, List<AdminUserDtos.OwnerTransfer> transfers, Long operatorAdminId) {
-        deleteUser(id, transfers, operatorAdminId, null);
-    }
-
-    @Transactional
     public void deleteUser(
             Long id,
             List<AdminUserDtos.OwnerTransfer> transfers,
-            Long operatorAdminId,
-            Boolean deleteOwnedCommunities
+            Long operatorAdminId
     ) {
         SysUser user = requireUser(id);
         jdbcTemplate.queryForObject("SELECT id FROM sys_user WHERE id=? FOR UPDATE", Long.class, id);
@@ -901,14 +880,6 @@ public class AdminUserService {
         Long pendingRecharges = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM wallet_recharge WHERE user_id=? AND status='PENDING'", Long.class, id);
         if (pendingRecharges != null && pendingRecharges > 0) throw new BizException("该用户有待处理充值申请，请先处理资金事项后再删除账号");
-        boolean deleteCommunities = Boolean.TRUE.equals(deleteOwnedCommunities);
-        List<AdminOwnedCommunityVO> ownedCommunities = listOwnedCommunities(id);
-        if (!ownedCommunities.isEmpty() && !deleteCommunities) {
-            String names = ownedCommunities.stream()
-                    .map(c -> StringUtils.hasText(c.getName()) ? c.getName() : ("圈子#" + c.getCommunityId()))
-                    .collect(Collectors.joining("、"));
-            throw new BizException("该用户是以下圈子的圈主，请先确认是否删除圈子：" + names);
-        }
         List<AdminOwnedGroupVO> owned = buildOwnedGroups(id);
         Map<Long, Long> transferMap = new HashMap<>();
         if (transfers != null) {
@@ -945,7 +916,7 @@ public class AdminUserService {
             applyOwnerTransfer(g.getConversationId(), id, newOwnerId, user, operatorAdminId, operatorNickname);
         }
 
-        deleteUserRelatedData(id, deleteCommunities);
+        deleteUserRelatedData(id);
 
         userMapper.deleteById(id);
         redis.delete(RedisKeys.online(id));
@@ -961,10 +932,9 @@ public class AdminUserService {
      * 只有管理员明确确认时，用户自己创建的社区才会连同内容、订单和收益记录一并删除；
      * 用户只是成员的社区则只清理该用户的成员、内容和互动记录。
      */
-    private void deleteUserRelatedData(Long userId, boolean deleteCommunities) {
-        if (deleteCommunities) {
-            deleteOwnedCommunities(userId);
-        }
+    private void deleteUserRelatedData(Long userId) {
+        // Clean references in archived circle tables when deleting an account.
+        deleteOwnedCommunities(userId);
         deleteCommunityUserData(userId);
         deleteWalletUserData(userId);
         deleteLegacyUserData(userId);
@@ -1181,25 +1151,23 @@ public class AdminUserService {
             }
             List<AdminOwnedGroupVO> owned = buildOwnedGroups(id);
             boolean needsTransfer = owned.stream().anyMatch(g -> !Boolean.TRUE.equals(g.getMustDissolve()));
-            List<AdminOwnedCommunityVO> communities = listOwnedCommunities(id);
-            if (needsTransfer || !communities.isEmpty()) {
+            if (needsTransfer) {
                 String name = StringUtils.hasText(u.getNickname()) ? u.getNickname() : u.getPhone();
                 List<String> reasons = new ArrayList<>();
                 if (needsTransfer) reasons.add("群主关系");
-                if (!communities.isEmpty()) reasons.add("圈主关系");
                 blocked.add(name + "（" + String.join("、", reasons) + "）");
             }
         }
         if (!blocked.isEmpty()) {
             throw new BizException("以下用户存在需要单独确认的关联关系，无法批量删除：" + String.join("、", blocked)
-                    + "。请逐个删除，并处理圈子删除确认或群主转让。");
+                    + "。请逐个删除，并处理群主转让。");
         }
         int n = 0;
         for (Long id : clean) {
             if (userMapper.selectById(id) == null) {
                 continue;
             }
-            deleteUser(id, null, null, null);
+            deleteUser(id, null, null);
             n++;
         }
         return n;
@@ -1598,7 +1566,7 @@ public class AdminUserService {
         }
         return switch (source.trim().toLowerCase()) {
             case "phone" -> "手机号";
-            case "pulse_id", "id", "pulseid" -> "PulseID";
+            case "pulse_id", "id", "pulseid" -> "EchoID";
             case "group" -> "群聊";
             case "qrcode", "qr" -> "二维码";
             case "card" -> "名片";

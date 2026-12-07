@@ -235,7 +235,7 @@ public class AdminDashboardService {
                          WHERE COALESCE(p.removed,FALSE)=FALSE AND l.created_at >= d AND l.created_at < d + INTERVAL '1 day') AS likes,
                         (SELECT COUNT(*) FROM moment_comment c JOIN moment_post p ON p.id=c.post_id
                          WHERE COALESCE(p.removed,FALSE)=FALSE AND c.created_at >= d AND c.created_at < d + INTERVAL '1 day') AS comment,
-                       (SELECT COUNT(*) FROM community_report r WHERE r.created_at >= d AND r.created_at < d + INTERVAL '1 day') AS report
+                       0 AS report
                 FROM generate_series(?::date, ?::date, INTERVAL '1 day') d
                 ORDER BY d
                 """, date(start), date(end));
@@ -256,7 +256,7 @@ public class AdminDashboardService {
         Timestamp from = timestamp(start);
         Timestamp to = timestamp(end.plusDays(1));
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("report", count("SELECT COUNT(*) FROM community_report WHERE created_at >= ? AND created_at < ?", from, to));
+        result.put("report", 0L);
         result.put("sensitiveWord", sensitiveWordHits(from, to));
         result.put("blocked", count("SELECT COUNT(*) FROM sys_user WHERE status = 0"));
         result.put("abnormalLogin", count("SELECT COUNT(*) FROM sys_user_login_log WHERE success = FALSE AND created_at >= ? AND created_at < ?", from, to));

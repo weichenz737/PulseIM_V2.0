@@ -363,7 +363,7 @@ function openConversationHits(c: SearchConversationHit) {
         </section>
 
         <div class="footer-end">
-          <div class="brand">Pulse</div>
+          <div class="brand">Echo</div>
           <div class="end-text">没有更多搜索结果了</div>
         </div>
       </template>

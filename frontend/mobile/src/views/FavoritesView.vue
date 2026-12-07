@@ -14,11 +14,6 @@ import {
 } from '@/api/message'
 import { fileDownloadUrl, resolveFileUrl } from '@/api/file'
 import { cacheChatFile, getStableChatFileUrl } from '@/utils/fileCache'
-import {
-  fetchCommunityFavorites,
-  removeCommunityFavorite,
-  type CommunityFavoriteItem,
-} from '@/api/communityFavorites'
 
 const router = useRouter()
 const route = useRoute()
@@ -30,9 +25,7 @@ const loading = ref(true)
 const refreshing = ref(false)
 const managing = ref(false)
 const removingSelected = ref(false)
-type FavoriteListItem =
-  | { kind: 'message'; key: string; favorite: FavoriteItem }
-  | { kind: 'community'; key: string; favorite: CommunityFavoriteItem }
+type FavoriteListItem = { kind: 'message'; key: string; favorite: FavoriteItem }
 
 const list = ref<FavoriteListItem[]>([])
 const localFavoriteMediaUrls = ref<Record<string, string>>({})
@@ -124,14 +117,7 @@ function favoriteMediaUrl(item: FavoriteListItem, index: number): string {
 
 async function warmFavoriteMedia(): Promise<void> {
   await Promise.all(list.value.flatMap((item) => {
-    const favorite = item.favorite
     const tasks: Promise<void>[] = []
-    if (item.kind === 'community') {
-      ;(favorite.mediaFileIds || []).forEach((fileId, index) => {
-        const kind = favorite.mediaTypes?.[index] === 'video' ? 'video' : 'image'
-        tasks.push(warmFavoriteEntry(item, fileId, index, kind, favorite.images?.[index] || fileDownloadUrl(fileId, kind === 'video' ? 'thumb' : 'preview')))
-      })
-    } else {
       const messageFavorite = item.favorite
       if (messageFavorite.msgType === 1 || messageFavorite.msgType === 2) {
         const fileId = parseFilePayload(messageFavorite.content)?.fileId || messageFavorite.fileId
@@ -140,7 +126,6 @@ async function warmFavoriteMedia(): Promise<void> {
           tasks.push(warmFavoriteEntry(item, fileId, -1, kind, fileDownloadUrl(fileId, kind === 'video' ? 'thumb' : 'preview')))
         }
       }
-    }
     return tasks
   }))
 }
@@ -167,48 +152,19 @@ function onNativeBack(event: Event) {
 }
 
 async function fetchAllFavorites(): Promise<FavoriteListItem[]> {
-  const [messages, communities] = await Promise.allSettled([
-    fetchFavorites(),
-    fetchCommunityFavorites(),
-  ])
-  if (messages.status === 'rejected' && communities.status === 'rejected') {
-    throw messages.reason
-  }
-  if (messages.status === 'rejected' || communities.status === 'rejected') {
-    showToast('部分收藏加载失败')
-  }
-  const items: FavoriteListItem[] = [
-    ...(messages.status === 'fulfilled'
-      ? messages.value.map((favorite) => ({
-          kind: 'message' as const,
-          key: `message-${favorite.id}`,
-          favorite,
-        }))
-      : []),
-    ...(communities.status === 'fulfilled'
-      ? communities.value.map((favorite) => ({
-          kind: 'community' as const,
-          key: `community-${favorite.id}`,
-          favorite,
-        }))
-      : []),
-  ]
-  return items.sort((a, b) => favoriteTime(b) - favoriteTime(a))
+  const favorites = await fetchFavorites()
+  return favorites.map((favorite): FavoriteListItem => ({
+    kind: 'message', key: `message-${favorite.id}`, favorite,
+  })).sort((a, b) => favoriteTime(b) - favoriteTime(a))
 }
 
 function favoriteTime(item: FavoriteListItem): number {
-  const iso = item.kind === 'community'
-    ? item.favorite.favoritedAt || item.favorite.createdAt
-    : item.favorite.createdAt
+  const iso = item.favorite.createdAt
   const time = iso ? new Date(iso).getTime() : 0
   return Number.isNaN(time) ? 0 : time
 }
 
 function openDetail(item: FavoriteListItem) {
-  if (item.kind === 'community') {
-    void router.push(`/favorites/community/${item.favorite.id}`)
-    return
-  }
   if (sendTo.value) {
     void sendFavorite(item.favorite)
     return
@@ -302,13 +258,6 @@ function isVideoItem(item: FavoriteItem): boolean {
 }
 
 function previewText(item: FavoriteListItem): string {
-  if (item.kind === 'community') {
-    if (item.favorite.content.trim()) return item.favorite.content
-    if (item.favorite.images.length) {
-      return item.favorite.mediaTypes[0] === 'video' ? '[视频]' : '[图片]'
-    }
-    return '[圈子动态]'
-  }
   if (item.favorite.msgType === 10 && item.favorite.images?.length && !item.favorite.content.trim()) {
     return '[图片]'
   }
@@ -316,12 +265,11 @@ function previewText(item: FavoriteListItem): string {
 }
 
 async function onRemove(item: FavoriteListItem) {
-  const isCommunity = item.kind === 'community'
   try {
     await showConfirmDialog({
-      title: isCommunity ? '取消收藏' : '删除收藏',
-      message: isCommunity ? '确定取消收藏这条圈子动态吗？' : '确定删除这条收藏吗？',
-      confirmButtonText: isCommunity ? '取消收藏' : '删除',
+      title: '删除收藏',
+      message: '确定删除这条收藏吗？',
+      confirmButtonText: '删除',
       confirmButtonColor: '#ee0a24',
     })
   } catch {
@@ -330,15 +278,14 @@ async function onRemove(item: FavoriteListItem) {
   try {
     await removeFavoriteRequest(item)
     list.value = list.value.filter((x) => x.key !== item.key)
-    showToast(isCommunity ? '已取消收藏' : '已删除')
+    showToast('已删除')
   } catch (e) {
-    showToast(e instanceof Error ? e.message : isCommunity ? '取消收藏失败' : '删除失败')
+    showToast(e instanceof Error ? e.message : '删除失败')
   }
 }
 
 async function removeFavoriteRequest(item: FavoriteListItem) {
-  if (item.kind === 'community') await removeCommunityFavorite(item.favorite.id)
-  else await deleteFavorite(item.favorite.id)
+  await deleteFavorite(item.favorite.id)
 }
 
 async function removeSelected() {
@@ -401,7 +348,7 @@ async function removeSelected() {
     </header>
 
     <div ref="scrollBodyRef" class="scroll-body">
-      <van-pull-refresh
+      <AppPullRefresh
         v-model="refreshing"
         class="list-pull"
         pulling-text="下拉刷新"
@@ -430,20 +377,14 @@ async function removeSelected() {
               </span>
               <div class="fav-top">
                 <span class="fav-from">
-                  {{ item.kind === 'community' ? item.favorite.nickname : item.favorite.fromNickname || '消息' }}
-                  <span v-if="item.kind === 'community'" class="fav-kind">圈子动态</span>
+                  {{ item.favorite.fromNickname || '消息' }}
                 </span>
-                <span class="fav-time">{{ formatTime(item.kind === 'community' ? item.favorite.favoritedAt || item.favorite.createdAt : item.favorite.createdAt) }}</span>
+                <span class="fav-time">{{ formatTime(item.favorite.createdAt) }}</span>
               </div>
 
               <div class="fav-body">
-                <div v-if="item.kind === 'community' && item.favorite.images[0]" class="fav-thumb-wrap" :class="{ video: item.favorite.mediaTypes[0] === 'video' }">
-                  <img v-if="item.favorite.mediaTypes[0] === 'video' && favoriteMediaUrl(item, 0)" :src="favoriteMediaUrl(item, 0)" alt="视频封面" class="fav-thumb" />
-                  <img v-else-if="favoriteMediaUrl(item, 0)" :src="favoriteMediaUrl(item, 0)" alt="" class="fav-thumb" />
-                  <AppIcon v-if="item.favorite.mediaTypes[0] === 'video'" class="material-symbols-outlined play-badge" name="play_circle" />
-                </div>
                 <div
-                  v-else-if="item.kind === 'message' && item.favorite.msgType === 10 && item.favorite.images?.length"
+                  v-if="item.kind === 'message' && item.favorite.msgType === 10 && item.favorite.images?.length"
                   class="fav-thumb-wrap"
                   :class="{ video: item.favorite.mediaTypes?.[0] === 'video' }"
                 >
@@ -477,17 +418,17 @@ async function removeSelected() {
               </div>
 
               <div class="fav-source">
-                来自 {{ item.kind === 'community' ? `圈子 · ${item.favorite.communityName}` : item.favorite.sourceTitle || '聊天' }}
+                来自 {{ item.favorite.sourceTitle || '聊天' }}
               </div>
             </button>
             <template v-if="!sendTo && !managing" #right>
               <button v-if="item.kind === 'message'" type="button" class="swipe-fwd" @click.stop="openForward(item)">转发</button>
-              <button type="button" class="swipe-del" @click.stop="onRemove(item)">{{ item.kind === 'community' ? '取消收藏' : '删除' }}</button>
+              <button type="button" class="swipe-del" @click.stop="onRemove(item)">删除</button>
             </template>
           </van-swipe-cell>
           <div class="pull-filler" aria-hidden="true" />
         </div>
-      </van-pull-refresh>
+      </AppPullRefresh>
     </div>
     <div v-if="managing" class="manage-toolbar">
       <span class="manage-count">已选 {{ selectedCount }} 项</span>

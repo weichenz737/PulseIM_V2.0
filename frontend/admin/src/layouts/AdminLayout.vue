@@ -8,6 +8,7 @@ import { useAdminStore } from '@/stores/admin'
 import { changeAdminPassword } from '@/api/auth'
 import { resolveAvatarUrl, uploadAdminAvatar } from '@/api/files'
 import AdminAvatar from '@/components/AdminAvatar.vue'
+import { MOMENTS_ENABLED } from '@/config/features'
 
 const route = useRoute()
 const router = useRouter()
@@ -51,7 +52,7 @@ const passwordRules: FormRules = {
 }
 
 const pageTitle = computed(() => {
-  if (route.name === 'CommunityMemberRemovalReasons') return '移除原因配置'
+  if (route.name === 'Shipments') return '出货管理'
   if (route.name === 'Dashboard') return '控制台'
   if (route.name === 'Users') return '用户列表'
   if (route.name === 'DefaultFriend') return '用户默认好友'
@@ -79,22 +80,9 @@ const pageTitle = computed(() => {
   if (route.name === 'PrivateTransfers') return '单聊转账记录'
   if (route.name === 'GroupTransfers') return '群聊转账记录'
   if (route.name === 'Moments') return '动态列表'
-  if (route.name === 'Communities') return '圈子管理'
-  if (route.name === 'CommunityOrders') return '圈子订单'
-  if (route.name === 'CommunityIncome') return '圈主收益明细'
-  if (route.name === 'CommunityProfileReviews') return '圈子资料变更审核'
-  if (route.name === 'CommunityDissolveLogs') return '圈子解散记录'
-  if (route.name === 'CommunityOwnerTransferLogs') return '圈主转移记录'
-  if (route.name === 'CommunityMemberEvents') return '圈子成员出入记录'
-  if (route.name === 'CommunityTopics') return '圈子主题管理'
-  if (route.name === 'CommunityRevenue') return '圈子收益配置'
-  if (route.name === 'CommunityContent') return '圈子内容审核'
-  if (route.name === 'CommunityReports') return '圈子举报管理'
-  if (route.name === 'CommunityStats') return '圈子数据统计'
   if (route.name === 'Admins') return '管理员列表'
   if (route.name === 'SystemTexts') return '文本配置'
   if (route.name === 'AccountDeletionAgreement') return '注销协议'
-  if (route.name === 'CommunityAgreements' || route.name === 'CommunityJoinAgreement') return '圈子协议'
   if (route.name === 'MapConfig') return '地图配置'
   if (route.name === 'AmountConfig') return '金额配置'
   if (route.name === 'ClientLoginMethods') return '客户端登录方式'
@@ -109,7 +97,7 @@ const pageTitle = computed(() => {
   if (route.name === 'UserFeedback') return '用户反馈'
   if (route.name === 'AdminLoginLogs') return '管理员登录日志'
   if (route.name === 'AdminOperationLogs') return '管理员操作日志'
-  return 'Pulse 管理后台'
+  return 'Echo 管理后台'
 })
 
 function can(code: string) {
@@ -143,10 +131,7 @@ const showGroupMgmt = computed(
 const showChatMgmt = computed(
   () => can('messages') || can('call_logs'),
 )
-const showMomentMgmt = computed(() => can('moments'))
-const showCommunityMgmt = computed(
-  () => can('communities') || can('community_topics') || can('community_content') || can('community_reports'),
-)
+const showMomentMgmt = computed(() => MOMENTS_ENABLED && can('moments'))
 const showAdminMgmt = computed(() => can('admins'))
 const showSystemMgmt = computed(
   () =>
@@ -275,7 +260,7 @@ function refreshCurrentPage() {
       <div class="aside-scroll">
         <div class="brand" :class="{ 'is-collapsed': asideCollapsed }">
           <span class="brand-logo">P</span>
-          <span class="brand-text">Pulse Admin</span>
+          <span class="brand-text">Echo Admin</span>
           <button
             type="button"
             class="aside-toggle"
@@ -434,6 +419,7 @@ function refreshCurrentPage() {
             <span>群聊转账记录</span>
           </el-menu-item>
         </el-sub-menu>
+        <el-menu-item v-if="can('shipments')" index="/shipments"><el-icon><Tickets /></el-icon><span>出货管理</span></el-menu-item>
         <el-sub-menu v-if="showMomentMgmt" index="moment-mgmt">
           <template #title>
             <el-icon><Picture /></el-icon>
@@ -443,22 +429,6 @@ function refreshCurrentPage() {
             <el-icon><List /></el-icon>
             <span>动态列表</span>
           </el-menu-item>
-        </el-sub-menu>
-        <el-sub-menu v-if="showCommunityMgmt" index="community-mgmt">
-          <el-menu-item v-if="can('communities')" index="/community-member-removal-reasons"><el-icon><Remove /></el-icon><span>移除原因配置</span></el-menu-item>
-          <template #title><el-icon><Connection /></el-icon><span>圈子管理</span></template>
-          <el-menu-item v-if="can('communities')" index="/communities"><el-icon><List /></el-icon><span>圈子审核与列表</span></el-menu-item>
-          <el-menu-item v-if="can('communities')" index="/community-orders"><el-icon><Tickets /></el-icon><span>圈子订单</span></el-menu-item>
-          <el-menu-item v-if="can('communities')" index="/community-income"><el-icon><Money /></el-icon><span>圈主收益明细</span></el-menu-item>
-          <el-menu-item v-if="can('communities')" index="/community-profile-reviews"><el-icon><Edit /></el-icon><span>圈子资料变更审核</span></el-menu-item>
-          <el-menu-item v-if="can('communities')" index="/community-dissolve-logs"><el-icon><Delete /></el-icon><span>圈子解散记录</span></el-menu-item>
-          <el-menu-item v-if="can('communities')" index="/community-owner-transfer-logs"><el-icon><Switch /></el-icon><span>圈主转移记录</span></el-menu-item>
-          <el-menu-item v-if="can('communities')" index="/community-member-events"><el-icon><Tickets /></el-icon><span>圈子成员出入记录</span></el-menu-item>
-          <el-menu-item v-if="can('community_topics')" index="/community-topics"><el-icon><CollectionTag /></el-icon><span>圈子主题管理</span></el-menu-item>
-          <el-menu-item v-if="can('communities')" index="/community-revenue"><el-icon><Money /></el-icon><span>收益配置</span></el-menu-item>
-          <el-menu-item v-if="can('community_content')" index="/community-content"><el-icon><Document /></el-icon><span>内容审核</span></el-menu-item>
-          <el-menu-item v-if="can('community_reports')" index="/community-reports"><el-icon><Warning /></el-icon><span>举报管理</span></el-menu-item>
-          <el-menu-item v-if="can('communities')" index="/community-stats"><el-icon><DataAnalysis /></el-icon><span>数据统计</span></el-menu-item>
         </el-sub-menu>
         <el-sub-menu v-if="showAdminMgmt" index="admin-mgmt">
           <template #title>
@@ -478,10 +448,6 @@ function refreshCurrentPage() {
           <el-menu-item v-if="can('system_texts')" index="/system-texts">
             <el-icon><Document /></el-icon>
             <span>文本配置</span>
-          </el-menu-item>
-          <el-menu-item v-if="can('system_texts')" index="/community-agreements">
-            <el-icon><DocumentChecked /></el-icon>
-            <span>圈子协议</span>
           </el-menu-item>
           <el-menu-item v-if="can('system_texts')" index="/account-deletion-agreement">
             <el-icon><DocumentChecked /></el-icon>
