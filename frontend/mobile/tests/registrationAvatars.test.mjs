@@ -59,6 +59,7 @@ test('reopening a default avatar reuses prepared bytes and the same preview URL'
   await first
   const a = await env.defaultAvatarUrl('user-one')
   assert.equal(a, await env.defaultAvatarUrl('user-one'))
+  assert.equal(env.getPreparedDefaultAvatarUrl('user-one'), a)
 })
 
 
@@ -70,4 +71,15 @@ test('every built-in registration choice is saved by its stable API URL without 
   assert.equal(s.draws.length,0)
   assert.equal(s.registrationAvatarServerUrl('data:image/png;base64,custom'),undefined)
   assert.equal(s.registrationAvatarServerUrl('/unrelated-image.png'),undefined)
+})
+
+
+test('failed built-in avatar requests retain the selected portrait instead of choosing another user fallback', () => {
+  const e = environment()
+  for (let i = 1; i <= 9; i++) {
+    assert.equal(e.fallbackAvatarForUser('42', `http://server/api/v1/auth/avatars/preset-${i}?v=2`), e.registrationAvatars[i - 1])
+  }
+  assert.equal(e.fallbackAvatarForUser('42', '/api/v1/auth/avatars/default'), e.defaultRegistrationAvatar)
+  assert.equal(e.fallbackAvatarForUser('42', ''), e.defaultAvatarForUser('42'))
+  assert.equal(e.fallbackAvatarForUser('42', '/missing-custom.png'), e.defaultAvatarForUser('42'))
 })

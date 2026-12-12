@@ -6,7 +6,7 @@ import {
   isCacheableAvatarUrl,
   loadCachedUserAvatar,
 } from '@/stores/avatarCache'
-import { defaultAvatarForUser, registrationAvatarStyle } from '@/utils/registrationAvatars'
+import { defaultAvatarUrl, getPreparedDefaultAvatarUrl } from '@/utils/registrationAvatars'
 import { useUserStore } from '@/stores/user'
 
 defineOptions({ inheritAttrs: false })
@@ -41,8 +41,8 @@ let loadSequence = 0
 const resolved = computed(() => props.name === '文件传输助手'
   ? new URL('pulse-flow-logo.png', window.location.origin + '/').href
   : resolveAvatarUrl(props.src || ''))
-const defaultStyle = computed(() => registrationAvatarStyle(defaultAvatarForUser(props.userId)))
-const showImg = computed(() => !!displaySrc.value && !broken.value)
+const fallbackSrc = ref('')
+const imageSrc = computed(() => !broken.value && displaySrc.value ? displaySrc.value : fallbackSrc.value)
 const initial = computed(() => (props.initialName || props.name || '?').trim().slice(0, 1) || '?')
 const passthroughAttrs = computed(() => {
   const { class: _class, style: _style, ...rest } = attrs
@@ -64,14 +64,21 @@ async function hydrate() {
   const ownerId = String(userStore.userId || '').trim()
 
   broken.value = false
+  displaySrc.value = ''
+  fallbackSrc.value = props.kind === 'user' ? getPreparedDefaultAvatarUrl(targetId, source) : ''
+  // Prepare local artwork in parallel: a fallback must never delay a cached photo.
+  if (props.kind === 'user') {
+    void defaultAvatarUrl(targetId, source).then(fallback => {
+      if (sequence === loadSequence) fallbackSrc.value = fallback
+    }).catch(() => {})
+  }
   if (!source) {
     displaySrc.value = ''
     return
   }
 
-  // Keep the previous image visible while a changed source is being hydrated.
-  // Both protected downloads and legacy raw avatar endpoints are fetched once
-  // into the account/avatar cache so remounts do not flash or hit the network.
+  // Public API images also use native downloads and stable Blob URLs, so an
+  // HTTPS WebView does not need to load an HTTP portrait directly.
   if (!targetId || !isCacheableAvatarUrl(source)) {
     displaySrc.value = source
     return
@@ -79,13 +86,17 @@ async function hydrate() {
 
   const cached = getCachedUserAvatar(ownerId, targetId, source, props.kind)
   if (cached) {
+    broken.value = false
     displaySrc.value = cached
     return
   }
 
   const loaded = await loadCachedUserAvatar(ownerId, targetId, source, props.kind)
   if (sequence !== loadSequence) return
-  if (loaded) displaySrc.value = loaded
+  if (loaded) {
+    broken.value = false
+    displaySrc.value = loaded
+  }
 }
 
 watch(
@@ -97,15 +108,21 @@ watch(
 )
 
 function onError() {
-  broken.value = true
+  if (!broken.value && displaySrc.value && displaySrc.value !== fallbackSrc.value) {
+    broken.value = true
+  } else {
+    displaySrc.value = ''
+    fallbackSrc.value = ''
+    broken.value = true
+  }
 }
 </script>
 
 <template>
   <img
-    v-if="showImg"
+    v-if="imageSrc"
     v-bind="passthroughAttrs"
-    :src="displaySrc"
+    :src="imageSrc"
     :alt="name"
     :class="['user-avatar', attrs.class]"
     :style="[boxStyle, attrs.style]"
@@ -113,19 +130,14 @@ function onError() {
     decoding="async"
     @error="onError"
   />
-  <div v-else-if="kind === 'user' && !resolved"
-    v-bind="passthroughAttrs"
-    :class="['user-avatar', attrs.class]"
-    :style="[boxStyle, defaultStyle, attrs.style]"
-    role="img" :aria-label="name"
-  />
   <div
     v-else
     v-bind="passthroughAttrs"
-    class="user-avatar initials"
-    :class="attrs.class"
+    class="user-avatar"
+    :class="[attrs.class, { initials: kind === 'group' }]"
     :style="[boxStyle, attrs.style]"
-  >{{ initial }}</div>
+    role="img" :aria-label="name"
+  >{{ kind === 'group' ? initial : '' }}</div>
 </template>
 
 <style scoped>
@@ -133,8 +145,8 @@ function onError() {
   display: block;
   object-fit: cover;
   flex-shrink: 0;
-  background: var(--pulse-surface-high);
-  border: 1px solid rgba(65, 71, 85, 0.2);
+  background: transparent;
+  border: 0;
 }
 
 .user-avatar.initials {

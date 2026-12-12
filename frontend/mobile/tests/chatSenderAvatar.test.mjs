@@ -18,7 +18,7 @@ const snippet = ast.statements.filter(node => {
 }).map(node => node.getText(ast)).join('\n')
 
 function setup() {
-  const exports = {}, saved = new Map(), blobs = new Map(), loads = [], defaults = []
+  const exports = {}, saved = new Map(), blobs = new Map(), accountAvatars = new Map(), loads = [], defaults = []
   const userStore = { userId: 'owner', token: '', avatar: '' }
   const messages = ref([]), groupMembers = ref([])
   const cacheKey = (owner, target) => `${owner}:${target}`
@@ -32,12 +32,17 @@ function setup() {
     getCachedAvatar: (owner, target) => saved.get(cacheKey(owner, target)) || '',
     setCachedAvatarBatch: (owner, entries) => entries.forEach(({ targetId, avatar }) => saved.set(cacheKey(owner, targetId), avatar)),
     getCachedChatAvatar: (owner, target, source) => blobs.get(`${owner}:${target}:${source}`) || '',
+    getCachedUserAvatar: (owner, target, source) => owner === target
+      ? accountAvatars.get(`${owner}:${source}`) || ''
+      : blobs.get(`${owner}:${target}:${source}`) || '',
+    loadCachedUserAvatar: (owner, target, source) => new Promise(resolve => loads.push({ owner, target, source, resolve })),
     loadCachedChatAvatar: (owner, target, source) => new Promise(resolve => loads.push({ owner, target, source, resolve })),
-    isProtectedAvatarUrl: source => source.includes('/download'),
+    isCacheableAvatarUrl: source => source.includes('/download') || source.includes('/auth/avatars/'),
     defaultAvatarUrl: async target => { defaults.push(target); return 'animal.png' },
+    getPreparedDefaultAvatarUrl: target => accountAvatars.get(`default:${target}`) || '',
     window: { location: { origin: 'https://test.example' } }, URL,
   })
-  return { ...exports, userStore, messages, groupMembers, saved, blobs, loads, defaults }
+  return { ...exports, userStore, messages, groupMembers, saved, blobs, accountAvatars, loads, defaults }
 }
 const cc = (avatar, id = 'one') => ({ id, fromUserId: 'CC', fromAvatarUrl: avatar })
 
@@ -89,4 +94,33 @@ test('protected photos wait for authenticated bytes and reuse the same URL for f
   assert.equal(e.msgAvatarSrc(cc('/files/cc/download', 'two')), 'blob:cc-photo')
   assert.equal(e.loads.length, 1)
   assert.equal(e.defaults.length, 0)
+})
+
+
+test('the very first outgoing message synchronously reuses the profile avatar already shown in Me', () => {
+  const e = setup()
+  e.userStore.avatar = '/api/v1/auth/avatars/support?v=20261207'
+  e.accountAvatars.set(`owner:${e.userStore.avatar}`, 'blob:already-visible-account-photo')
+  assert.equal(e.msgAvatarSrc({id:'first-outgoing',fromUserId:'owner'}), 'blob:already-visible-account-photo')
+  assert.equal(e.loads.length, 0, 'a first message must not start a separate avatar download')
+  assert.equal(e.defaults.length, 0)
+})
+
+
+test('an account with no uploaded photo reuses its prepared Me portrait for its first outgoing message', () => {
+  const e = setup()
+  e.accountAvatars.set('default:owner', 'blob:prepared-default-profile')
+  assert.equal(e.msgAvatarSrc({id:'first-default',fromUserId:'owner'}), 'blob:prepared-default-profile')
+  assert.equal(e.loads.length, 0)
+})
+
+test('a built-in account photo never triggers a raw WebView image while its native bytes load', async () => {
+  const e = setup()
+  e.userStore.avatar = '/api/v1/auth/avatars/preset-3?v=2'
+  const msg = { id: 'first-native', fromUserId: 'owner' }
+  assert.equal(e.msgAvatarSrc(msg), '')
+  assert.equal(e.loads.length, 1)
+  e.loads[0].resolve('blob:native-account-photo')
+  await Promise.resolve()
+  assert.equal(e.msgAvatarSrc(msg), 'blob:native-account-photo')
 })

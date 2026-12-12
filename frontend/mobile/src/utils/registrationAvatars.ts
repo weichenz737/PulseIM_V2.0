@@ -41,8 +41,17 @@ export function defaultAvatarForUser(userId?: string): RegistrationAvatar {
   return registrationAvatars[(hash >>> 0) % registrationAvatars.length]
 }
 
+/** Preserve a user's selected built-in portrait when its network image is unavailable. */
+export function fallbackAvatarForUser(userId?: string, source = ''): RegistrationAvatar {
+  const selected = source.match(/\/v1\/auth\/avatars\/preset-([1-9])(?:[?#]|$)/)
+  if (selected) return registrationAvatars[Number(selected[1]) - 1]!
+  if (/\/v1\/auth\/avatars\/default(?:[?#]|$)/.test(source)) return defaultRegistrationAvatar
+  return defaultAvatarForUser(userId)
+}
+
 const prepared = new Map<string, Promise<File>>()
 const previewUrls = new Map<string, Promise<string>>()
+const preparedPreviewUrls = new Map<string, string>()
 
 /** Crop the supplied sheet at runtime, preserving the nine original drawings. */
 export function registrationAvatarFile(avatar: RegistrationAvatar): Promise<File> {
@@ -79,17 +88,26 @@ async function createAvatarFile(avatar: RegistrationAvatar): Promise<File> {
   return new File([blob], `avatar-${avatar.id}.png`, { type: 'image/png' })
 }
 
-export function defaultAvatarUrl(userId?: string): Promise<string> {
-  const avatar = defaultAvatarForUser(userId)
+export function defaultAvatarUrl(userId?: string, source = ''): Promise<string> {
+  const avatar = fallbackAvatarForUser(userId, source)
   let task = previewUrls.get(avatar.id)
   if (!task) {
-    task = registrationAvatarFile(avatar).then(file => URL.createObjectURL(file))
+    task = registrationAvatarFile(avatar).then(file => {
+      const url = URL.createObjectURL(file)
+      preparedPreviewUrls.set(avatar.id, url)
+      return url
+    })
     previewUrls.set(avatar.id, task)
     void task.catch(() => previewUrls.delete(avatar.id))
   }
   return task
 }
 
+
+/** Read the same already-rendered default portrait without a first-message async gap. */
+export function getPreparedDefaultAvatarUrl(userId?: string, source = ''): string {
+  return preparedPreviewUrls.get(fallbackAvatarForUser(userId, source).id) || ''
+}
 
 /** Built-in artwork already exists on the API; registration must not depend on object storage. */
 export function registrationAvatarServerUrl(selection?: string): string | undefined {

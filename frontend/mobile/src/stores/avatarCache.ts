@@ -118,13 +118,22 @@ export function isProtectedAvatarUrl(source: string): boolean {
   }
 }
 
+/** Public avatar bytes also need Blob rendering in an HTTPS native WebView. */
+export function isPublicAvatarUrl(source: string): boolean {
+  try {
+    const path = new URL(source, window.location.origin).pathname
+    return /\/v1\/auth\/avatars\/(?:default|app|support|preset-[1-9]|groups\/[^/]+)$/.test(path)
+      || /\/v1\/files\/[^/]+\/avatar$/.test(path)
+  } catch { return false }
+}
+
 /** Avatar endpoints are safe to cache as bytes and render from a stable Blob URL. */
 export function isCacheableAvatarUrl(source: string): boolean {
   const url = String(source || '').trim()
   if (!url) return false
   try {
     const pathname = new URL(url, window.location.origin).pathname
-    return isProtectedAvatarUrl(url) || /^\/(?:api\/)?v1\/files\/raw\/[^/]+$/.test(pathname)
+    return isPublicAvatarUrl(url) || isProtectedAvatarUrl(url) || /^\/(?:api\/)?v1\/files\/raw\/[^/]+$/.test(pathname)
   } catch {
     return false
   }
@@ -170,9 +179,9 @@ export async function loadCachedAccountAvatar(
       const request = accountAvatarRequest(id, url)
       let response = await cache.match(request)
       if (!response) {
-        const authToken = token || await refreshTokenIfNeeded() || getToken() || ''
+        const authToken = isPublicAvatarUrl(url) ? '' : token || await refreshTokenIfNeeded() || getToken() || ''
         const headers: HeadersInit = authToken ? { Authorization: `Bearer ${authToken}` } : {}
-        const fetched = await fetchBinaryResponse(url, { credentials: 'include', headers })
+        const fetched = await fetchBinaryResponse(url, { credentials: isPublicAvatarUrl(url) ? 'omit' : 'include', headers })
         if (!fetched.ok) return ''
         response = fetched.clone()
         await cache.put(request, fetched)
@@ -276,9 +285,9 @@ export async function loadCachedChatAvatar(
       const request = chatAvatarRequest(key)
       let response = await cache.match(request)
       if (!response) {
-        const token = await refreshTokenIfNeeded() || getToken()
+        const token = isPublicAvatarUrl(url) ? '' : await refreshTokenIfNeeded() || getToken()
         const fetched = await fetchBinaryResponse(url, {
-          credentials: 'include',
+          credentials: isPublicAvatarUrl(url) ? 'omit' : 'include',
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         })
         if (!fetched.ok) return ''

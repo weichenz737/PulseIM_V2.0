@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useGroupCallStore, type GroupCallMember } from '@/stores/groupCall'
 import { useCallFloatWindow } from '@/composables/useCallFloatWindow'
 import CallSwipeActions from '@/components/CallSwipeActions.vue'
-import { resolveAvatarUrl } from '@/api/file'
+import UserAvatar from '@/components/UserAvatar.vue'
 
 const call = useGroupCallStore()
 const {
@@ -24,7 +24,6 @@ const localVideo = ref<HTMLVideoElement | null>(null)
 const floatLocalVideo = ref<HTMLVideoElement | null>(null)
 const showInvite = ref(false)
 const selected = ref<string[]>([])
-const callAvatarUrl = (url?: string) => resolveAvatarUrl(url || '')
 
 const duration = computed(
   () =>
@@ -252,7 +251,7 @@ function bindRemoteAudio(el: unknown, stream?: MediaStream) {
           muted
           playsinline
         />
-        <img v-else-if="callAvatarUrl(floatPeer?.avatarUrl)" :src="callAvatarUrl(floatPeer?.avatarUrl)" class="float-avatar" alt="" />
+        <UserAvatar v-else-if="floatPeer" :src="floatPeer.avatarUrl || ''" :user-id="floatPeer.userId" :name="floatPeer.nickname" size="100%" :round="false" class="float-avatar" />
         <span v-else class="float-avatar initials">{{ (groupTitle || '群').slice(0, 1) }}</span>
         <span class="float-time">{{ statusLine }} · {{ memberCountText }}</span>
       </template>
@@ -328,8 +327,7 @@ function bindRemoteAudio(el: unknown, stream?: MediaStream) {
               muted
               playsinline
             />
-            <img v-else-if="callAvatarUrl(p.avatarUrl)" :src="callAvatarUrl(p.avatarUrl)" class="avatar" alt="" />
-            <span v-else class="avatar">{{ p.nickname.slice(0, 1) }}</span>
+            <UserAvatar v-else :src="p.avatarUrl || ''" :user-id="p.userId" :name="p.nickname" :size="isVideo ? '100%' : 72" :round="!isVideo" :style="isVideo ? { borderRadius: '0' } : undefined" class="avatar" />
             <div class="tile-meta">
               <small>{{ p.nickname }}</small>
               <em>{{ memberStateText(p.state) }}</em>
@@ -397,8 +395,7 @@ function bindRemoteAudio(el: unknown, stream?: MediaStream) {
         class="candidate"
         @click="toggle(m.userId)"
       >
-        <img v-if="callAvatarUrl(m.avatarUrl)" :src="callAvatarUrl(m.avatarUrl)" alt="" />
-        <span v-else class="fallback">{{ m.nickname.slice(0, 1) }}</span>
+        <UserAvatar :src="m.avatarUrl || ''" :user-id="m.userId" :name="m.nickname" :size="44" />
         <span>{{ m.nickname }}</span>
         <span class="check" :class="{ checked: selected.includes(m.userId) }">✓</span>
       </button>

@@ -60,7 +60,10 @@ public class PulseBadge extends Plugin {
         Integer raw = call.getInt("count", 0);
         int count = Math.max(0, Math.min(999, raw == null ? 0 : raw));
         try {
-            applyLauncherBadge(count);
+            // Recheck at the native boundary: the Activity may pause after JS
+            // queued this bridge call. Background counts belong to the poller.
+            if (call.getBoolean("force", false) || !PulseKeepAliveService.hasAccount(ctx())
+                    || PulseKeepAliveService.isVisible(ctx())) applyLauncherBadge(count);
         } catch (Exception ignored) {
             // Badges are best-effort; a vendor quirk must never break messaging.
         }

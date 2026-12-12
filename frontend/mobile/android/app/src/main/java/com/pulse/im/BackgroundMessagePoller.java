@@ -23,6 +23,7 @@ final class BackgroundMessagePoller {
     private ScheduledFuture<?> nextPoll;
     private ScheduledFuture<?> nextCallPoll;
     private long messageScheduleVersion, callScheduleVersion;
+    private long lastMessageFailureLog;
     private final Context context;
     private final SharedPreferences prefs;
     interface CallPublisher { void post(JSONObject data) throws Exception; }
@@ -88,7 +89,8 @@ final class BackgroundMessagePoller {
                 connection.setRequestProperty("Content-Type", "application/json");
                 try (var out = connection.getOutputStream()) { out.write("{}".getBytes(StandardCharsets.UTF_8)); }
             }
-            if (connection.getResponseCode() != 200) throw new java.io.IOException("API unavailable");
+            int status = connection.getResponseCode();
+            if (status != 200) throw new java.io.IOException("API HTTP " + status);
             try (var in = connection.getInputStream()) {
                 var bytes = new java.io.ByteArrayOutputStream();
                 byte[] buffer = new byte[8192];
@@ -143,7 +145,15 @@ final class BackgroundMessagePoller {
                 if (!shouldPoll() || !sameSession(prefs, session.origin, session.user, session.token)) return;
                 publish(rows, prefs, session.user);
             }
-        } catch (Exception ignored) { /* Retry on the next check; keep the previous unread state. */ }
+        } catch (Exception error) {
+            // Rate-limited diagnostics, without account IDs, tokens or message contents.
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (lastMessageFailureLog == 0 || now - lastMessageFailureLog >= 60000) {
+                lastMessageFailureLog = now;
+                android.util.Log.w("PulseMessaging", "Unread check failed: " + error.getClass().getSimpleName()
+                    + (error instanceof java.io.IOException ? " (" + error.getMessage() + ")" : ""));
+            }
+        }
         finally { messagePolling.set(false); }
     }
 
@@ -240,7 +250,11 @@ final class BackgroundMessagePoller {
             total += unread;
             JSONObject old = previous.optJSONObject(id);
             if (old == null || unread > old.optInt("unread") || !stamp.equals(old.optString("stamp"))) {
-                show(row, user, prefs.getBoolean("preview", true), prefs.getBoolean("sound", true), prefs.getBoolean("vibrate", true));
+                if (!show(row, user, prefs.getBoolean("preview", true), prefs.getBoolean("sound", true), prefs.getBoolean("vibrate", true))) {
+                    // A permission/channel failure is not successful delivery. Retry after
+                    // access is restored instead of permanently recording the message as shown.
+                    if (old == null) next.remove(id); else next.put(id, old);
+                }
             }
         }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -263,18 +277,19 @@ final class BackgroundMessagePoller {
         return value.isEmpty() ? fallback : value;
     }
 
-    private void show(JSONObject row, String user, boolean preview, boolean sound, boolean vibrate) {
+    private boolean show(JSONObject row, String user, boolean preview, boolean sound, boolean vibrate) {
         String channel = "pulse_native_messages_" + sound + "_" + vibrate;
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager == null) return;
+        if (manager == null || !manager.areNotificationsEnabled()) return false;
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel c = new NotificationChannel(channel, "后台消息通知", NotificationManager.IMPORTANCE_HIGH);
             c.setShowBadge(true); c.enableVibration(vibrate);
             if (!sound) c.setSound(null, null);
             manager.createNotificationChannel(c);
+            if (manager.getNotificationChannel(channel).getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
         }
         Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-        if (launch == null) return;
+        if (launch == null) return false;
         String conversationId = row.optString("id");
         int id = notificationId(conversationId);
         try {
@@ -284,7 +299,7 @@ final class BackgroundMessagePoller {
             if (preview) extra.put("title", text(row, "title", "聊天"));
             launch.setAction(Intent.ACTION_MAIN).putExtra(LocalNotificationManager.NOTIFICATION_INTENT_KEY, id)
                 .putExtra(LocalNotificationManager.NOTIFICATION_OBJ_INTENT_KEY, new JSONObject().put("id", id).put("extra", extra).toString());
-        } catch (JSONException e) { return; }
+        } catch (JSONException e) { return false; }
         PendingIntent pending = PendingIntent.getActivity(context, id, launch, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String body = preview ? text(row, "lastMsgPreview", "你收到一条新消息") : "你收到了 " + row.optInt("unreadCount") + " 条消息";
         // Avoid exposing internal structured message payloads in the notification shade.
@@ -295,6 +310,7 @@ final class BackgroundMessagePoller {
             .setGroup(PulseBadge.UNREAD_GROUP).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setNumber(row.optInt("unreadCount")).setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults((sound ? Notification.DEFAULT_SOUND : 0) | (vibrate ? Notification.DEFAULT_VIBRATE : 0)).build();
-        try { manager.notify(id, notification); } catch (SecurityException ignored) { /* Permission not granted. */ }
+        try { manager.notify(id, notification); return true; }
+        catch (SecurityException ignored) { return false; }
     }
 }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import UserAvatar from '@/components/UserAvatar.vue'
+import { isAppVisible } from '@/native/app'
 import { accountIdentity } from '@/im/accountIdentity'
 import { localMessageMap, deleteLocalMessages, markLocalRead, beginReadingConversation, localContext, readLocalMeta, type LocalMessageChangeDetail } from '@/localMessages/repository'
 import { rememberConversationFromServer, restoreOlderServerMessages } from '@/localMessages/sync'
@@ -81,7 +83,7 @@ import { onWsMessage, sendTypingStatus } from '@/im/ws'
 import { retryQueuedMessage } from '@/im/messageOutbox'
 import { useUserStore, parseUserIdFromToken } from '@/stores/user'
 import { usePresenceStore } from '@/stores/presence'
-import { defaultAvatarUrl } from '@/utils/registrationAvatars'
+import { defaultAvatarUrl, getPreparedDefaultAvatarUrl } from '@/utils/registrationAvatars'
 import { isAndroid, isIOS, isNativeApp, nativeClipboard, nativeKeyboard, nativeMediaGallery } from '@/native'
 import type { NativeMediaAsset } from '@/native/mediaGallery'
 import { smartBack } from '@/utils/navBack'
@@ -98,9 +100,9 @@ import {
 } from '@/stores/chatWarmCache'
 import {
   getCachedAvatar,
-  getCachedChatAvatar,
-  isProtectedAvatarUrl,
-  loadCachedChatAvatar,
+  getCachedUserAvatar,
+  isCacheableAvatarUrl,
+  loadCachedUserAvatar,
   removeCachedAvatar,
   setCachedAvatar,
   setCachedAvatarBatch,
@@ -1220,6 +1222,7 @@ const showMentionPopup = ref(false)
 const pendingMentions = ref<Array<{ userId: string; nickname: string }>>([])
 const pendingAtAll = ref(false)
 let mentionAvatarTimer: ReturnType<typeof setTimeout> | null = null
+let avatarMentionTriggered = false
 let suppressAvatarClick = false
 
 const showGroupReadSheet = ref(false)
@@ -1814,6 +1817,7 @@ function flushReadMark() {
     readMarkTimer = null
   }
   if (readMarkInFlight) return
+  if (!chatViewMounted || !isAppVisible()) return
   const cid = conversationId.value
   if (!cid || cid.startsWith('tmp_') || !navigator.onLine) return
   const targetId = pendingReadMarkId
@@ -1868,6 +1872,7 @@ function flushReadMark() {
 }
 
 function markReadNow(immediate = false) {
+  if (!chatViewMounted || !isAppVisible()) return
   const cid = conversationId.value
   if (!cid || cid.startsWith('tmp_')) return
   // The conversation is visibly open, so remove its source immediately. The
@@ -1957,17 +1962,13 @@ function onComposerInput(event: Event) {
 }
 
 function beginAvatarMention(msg: ChatMessage) {
+  cancelAvatarMention()
+  avatarMentionTriggered = false
+  suppressAvatarClick = false
   if (!isGroup.value || isMine(msg) || multiMode.value) return
-  if (mentionAvatarTimer) clearTimeout(mentionAvatarTimer)
   mentionAvatarTimer = setTimeout(() => {
     mentionAvatarTimer = null
-    const member = groupMembers.value.find(
-      (item) => String(item.userId) === String(msg.fromUserId || ''),
-    )
-    if (!member) return
-    suppressAvatarClick = true
-    pickMentionMember(member)
-    nextTick(() => composerRef.value?.focus())
+    onSenderAvatarContextMenu(msg)
   }, 500)
 }
 
@@ -1985,11 +1986,14 @@ function onSenderAvatarClick(msg: ChatMessage) {
 }
 
 function onSenderAvatarContextMenu(msg: ChatMessage) {
-  if (!isGroup.value || isMine(msg) || multiMode.value) return
+  if (!isGroup.value || isMine(msg) || multiMode.value || avatarMentionTriggered) return
   const member = groupMembers.value.find(
     (item) => String(item.userId) === String(msg.fromUserId || ''),
   )
   if (!member) return
+  cancelAvatarMention()
+  avatarMentionTriggered = true
+  suppressAvatarClick = true
   pickMentionMember(member)
   nextTick(() => composerRef.value?.focus())
 }
@@ -2479,9 +2483,14 @@ function flushPendingRealtimeMessages() {
 }
 
 let stopReadingConversation = () => {}
+function onReadingVisibilityChanged() {
+  if (chatViewMounted && isAppVisible()) void refreshLatest().then(() => markReadNow(true))
+}
 let removeReadingRouteHook: (() => void) | undefined
 onMounted(async () => {
   chatViewMounted = true
+  window.addEventListener('pulse:app-visibility', onReadingVisibilityChanged)
+  document.addEventListener('visibilitychange', onReadingVisibilityChanged)
   stopReadingConversation = beginReadingConversation(conversationId.value)
   removeReadingRouteHook = router.afterEach((to, from, failure) => {
     if (!failure && from.path === route.path && to.path !== route.path) stopReadingConversation()
@@ -2727,6 +2736,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  cancelAvatarMention()
   bottomScrollEpoch += 1
   bottomScroll.cancel()
   cancelJumpToLatest()
@@ -2740,6 +2750,8 @@ onUnmounted(() => {
   composerPanelPointerId = null
   removeComposerClickGuard?.()
   chatViewMounted = false
+  window.removeEventListener('pulse:app-visibility', onReadingVisibilityChanged)
+  document.removeEventListener('visibilitychange', onReadingVisibilityChanged)
   if (localRefreshTimer) clearTimeout(localRefreshTimer)
   dockScrollFollowing = false
   if (dockScrollFrame) cancelAnimationFrame(dockScrollFrame)
@@ -2775,8 +2787,7 @@ onUnmounted(() => {
   observedImageBubbles.clear()
   nearbyImageIds.clear()
   mediaPreviewHistoryActive = false
-  // 离开会话再清一次，避免停留期间新消息把未读加回去
-  markReadNow(true)
+  // Only a visible chat may acknowledge messages; an outgoing view can still receive a late sync.
   pendingRealtimeMessages.splice(0)
   unsubWs?.()
   if (pollTimer) {
@@ -8114,18 +8125,27 @@ function warmChatAvatar(source: string, targetId: string, kind: 'user' | 'group'
   if (!ownerId || !target || !url || url.startsWith('data:') || url.startsWith('blob:')) return
   const key = chatAvatarCacheKey(url, target, kind)
   if (cachedAvatarObjectUrls[key] || avatarWarmInFlight.has(key)) return
-  const stable = getCachedChatAvatar(ownerId, target, url, kind)
+  const stable = getCachedUserAvatar(ownerId, target, url, kind)
   if (stable) {
     cachedAvatarObjectUrls[key] = stable
     return
   }
   avatarWarmInFlight.add(key)
-  void loadCachedChatAvatar(ownerId, target, url, kind)
+  void loadCachedUserAvatar(ownerId, target, url, kind)
     .then((cached) => {
       if (cached) cachedAvatarObjectUrls[key] = cached
     })
     .finally(() => avatarWarmInFlight.delete(key))
 }
+
+// Prepare the signed-in account's photo before the first outgoing bubble exists.
+watch([() => userStore.userId, () => userStore.avatar], () => {
+  const ownerId = chatAvatarOwnerId()
+  if (userStore.avatar) warmChatAvatar(userStore.avatar, ownerId, 'user')
+  else if (ownerId) void defaultAvatarUrl(ownerId)
+    .then(url => { cachedAvatarObjectUrls[`self-default:${ownerId}`] = url })
+    .catch(() => {})
+}, { immediate: true })
 
 function onAvatarImgError(e: Event) {
   const el = e.target as HTMLImageElement | null
@@ -8142,41 +8162,42 @@ function onAvatarImgError(e: Event) {
   brokenAvatarUrls.value = next
 }
 function displayAvatar(url: string, targetId = '', kind: 'user' | 'group' = 'user', allowDefault = true): string {
-  const u = resolveAvatarUrl(url)
-  if (!u) {
+  const fallback = () => {
     if (!allowDefault || kind !== 'user' || !targetId) return ''
-    const key = `default:${targetId}`
+    const key = `default:${targetId}:${url}`
     if (!cachedAvatarObjectUrls[key] && !avatarWarmInFlight.has(key)) {
       avatarWarmInFlight.add(key)
-      void defaultAvatarUrl(targetId).then((src) => { cachedAvatarObjectUrls[key] = src })
+      void defaultAvatarUrl(targetId, url).then((src) => { cachedAvatarObjectUrls[key] = src })
         .catch(() => undefined).finally(() => avatarWarmInFlight.delete(key))
     }
     return cachedAvatarObjectUrls[key] || ''
   }
+  const u = resolveAvatarUrl(url)
+  if (!u) return fallback()
   const ownerId = chatAvatarOwnerId()
   const target = String(targetId || '').trim()
   const key = ownerId && target ? chatAvatarCacheKey(u, target, kind) : ''
-  const cached = key ? cachedAvatarObjectUrls[key] || getCachedChatAvatar(ownerId, target, u, kind) : ''
+  const cached = key ? cachedAvatarObjectUrls[key] || getCachedUserAvatar(ownerId, target, u, kind) : ''
   if (cached) {
     if (!brokenAvatarUrls.value.has(cached)) {
       if (cachedAvatarObjectUrls[key] !== cached) cachedAvatarObjectUrls[key] = cached
       return cached
     }
-    return ''
+    return fallback()
   }
   // Start the authenticated cache read before consulting the raw image's
   // broken-url set. A raw <img> can fail with 401 while the same URL is
   // perfectly usable when fetched with the current Bearer token.
   if (target) warmChatAvatar(u, target, kind)
-  // Protected URLs need the authenticated cache fetch; a raw img request
-  // would briefly fail before the cached Blob URL becomes available.
-  if (isProtectedAvatarUrl(u)) return ''
-  if (brokenAvatarUrls.value.has(u)) return ''
+  // API portraits use the same Blob rendering as the profile/list avatar,
+  // avoiding both unauthenticated downloads and native mixed-content failures.
+  if (isCacheableAvatarUrl(u)) return fallback()
+  if (brokenAvatarUrls.value.has(u)) return fallback()
   try {
     const abs = new URL(u, window.location.origin).href
-    if (brokenAvatarUrls.value.has(abs)) return ''
+    if (brokenAvatarUrls.value.has(abs)) return fallback()
     const path = new URL(u, window.location.origin).pathname
-    if (path && brokenAvatarUrls.value.has(path)) return ''
+    if (path && brokenAvatarUrls.value.has(path)) return fallback()
   } catch {
     /* ignore */
   }
@@ -8184,7 +8205,6 @@ function displayAvatar(url: string, targetId = '', kind: 'user' | 'group' = 'use
 }
 
 function peerAvatarSrc(): string {
-  if (isFileTransferAssistant.value) return new URL('pulse-flow-logo.png', window.location.origin + '/').href
   if (isFileTransferAssistant.value) return new URL('pulse-flow-logo.png', window.location.origin + '/').href
   return displayAvatar(
     peerAvatar.value,
@@ -8200,6 +8220,9 @@ function msgAvatarSrc(msg: ChatMessage): string {
     : (!isGroup.value && peerUserId.value && String(msg.fromUserId || '') === peerUserId.value)
       ? peerUserId.value
       : String(msg.fromUserId || '')
+  if (isMine(msg) && !senderAvatar(msg)) {
+    return getPreparedDefaultAvatarUrl(targetId) || cachedAvatarObjectUrls[`self-default:${targetId}`] || ''
+  }
   // Missing sender metadata is temporary. Keep the fixed-size initials
   // placeholder rather than inventing an animal avatar for this message.
   return displayAvatar(senderAvatar(msg), targetId, 'user', false)
@@ -8557,7 +8580,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                     class="msg-avatar"
                     @error="onAvatarImgError"
                   />
-                  <div v-else class="msg-avatar initials">{{ senderAvatarName(msg).slice(0, 1) }}</div>
+                  <div v-else class="msg-avatar" :class="{ initials: !isMine(msg) }">{{ isMine(msg) ? '' : senderAvatarName(msg).slice(0, 1) }}</div>
                 </template>
               </button>
               <button
@@ -8611,10 +8634,14 @@ function onDeleteModeSelect(action: { name?: string }) {
             type="button"
             class="msg-avatar-btn"
             @click.stop="onSenderAvatarClick(msg)"
-            @touchstart.stop="beginAvatarMention(msg)"
-            @touchend.stop="cancelAvatarMention"
-            @touchcancel.stop="cancelAvatarMention"
-            @touchmove.stop="cancelAvatarMention"
+            @pointerdown.stop="beginAvatarMention(msg)"
+            @pointerup.stop="cancelAvatarMention"
+            @pointercancel.stop="cancelAvatarMention"
+            @pointermove.stop="cancelAvatarMention"
+            @touchstart.stop
+            @touchend.stop
+            @touchcancel.stop
+            @touchmove.stop
             @contextmenu.prevent.stop="onSenderAvatarContextMenu(msg)"
           >
             <template v-for="avatarSrc in [msgAvatarSrc(msg)]" :key="msg.id + '-av'">
@@ -8625,7 +8652,7 @@ function onDeleteModeSelect(action: { name?: string }) {
                 class="msg-avatar"
                 @error="onAvatarImgError"
               />
-              <div v-else class="msg-avatar initials">{{ senderAvatarName(msg).slice(0, 1) }}</div>
+              <div v-else class="msg-avatar" :class="{ initials: !isMine(msg) }">{{ isMine(msg) ? '' : senderAvatarName(msg).slice(0, 1) }}</div>
             </template>
           </button>
           <div class="message-col" :class="{ mine: isMine(msg) }">
@@ -9279,8 +9306,7 @@ function onDeleteModeSelect(action: { name?: string }) {
             class="mention-item"
             @click="pickMentionMember(m)"
           >
-            <img v-if="m.avatarUrl" :src="m.avatarUrl" alt="" class="mention-avatar" />
-            <div v-else class="mention-avatar initials">{{ (m.nickname || '?').slice(0, 1) }}</div>
+            <UserAvatar :src="m.avatarUrl || ''" :user-id="String(m.userId)" :name="m.nickname || '用户'" :size="40" :round="false" class="mention-avatar" />
             <div class="mention-meta">
               <span class="mention-name">{{ m.nickname || '用户' }}</span>
               <span v-if="m.owner || m.role === 'owner'" class="mention-sub">群主</span>

@@ -1,6 +1,6 @@
 import { localContext, markLocalUnread, applyBurnState } from '@/localMessages/repository'
 import { accountIdentity } from '@/im/accountIdentity'
-import { currentLocalUser, localConversations, rememberLocalConversation, setLocalConversationPin, markLocalRead, hideLocalConversation, clearLocalConversation } from '@/localMessages/repository'
+import { currentLocalUser, localConversations, findLocalPrivateConversation, rememberLocalConversation, setLocalConversationPin, markLocalRead, hideLocalConversation, clearLocalConversation } from '@/localMessages/repository'
 import http, { getToken, type ApiResult } from './http'
 import { resolveAvatarUrl } from './file'
 import { formatCallPreview } from '@/utils/callPreview'
@@ -172,12 +172,19 @@ export async function fetchMyGroups(): Promise<ConversationItem[]> {
 /** 打开/创建私聊，返回会话（会同步出现在消息首页） */
 export async function openPrivateConversation(peerUserId: string): Promise<ConversationItem> {
   const owner = currentLocalUser()
+  const existing = await findLocalPrivateConversation(peerUserId, owner).catch(() => null)
+  if (currentLocalUser() !== owner) throw new Error('账号已切换')
+  if (existing) return existing
   const { data } = await http.post<ApiResult<BackendConversationVO>>('/v1/conversations/private', {
     peerUserId: Number(peerUserId),
   })
   const item = mapItem(data.data)
   if (currentLocalUser() !== owner) throw new Error('账号已切换')
-  await rememberLocalConversation(item, owner)
+  // The server id is ready for navigation; an incoming-message write queue
+  // must not keep the profile page covered by an "opening" toast.
+  void rememberLocalConversation(item, owner).catch(error => {
+    console.warn('[Pulse Conversation] Metadata persistence failed', error)
+  })
   return item
 }
 

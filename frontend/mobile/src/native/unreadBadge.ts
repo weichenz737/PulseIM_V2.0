@@ -1,6 +1,6 @@
 import { isCallNotification } from './callNotification'
 import type { Channel } from '@capacitor/local-notifications'
-import { getAppState } from '@/native/app'
+import { getAppState, isAppVisible } from '@/native/app'
 import { isAndroid, isNativeApp, isIOS } from './platform'
 import { usesIosRemotePush } from './iosPush'
 import { setLauncherBadgeCount } from './badge'
@@ -35,6 +35,7 @@ let noPreviewCount = 0
 let channelsReady: Promise<void> | null = null
 let summaryTimer: number | null = null
 const postedMessageIds: number[] = []
+let unreadSyncRevision = 0
 
 function isAndroidMessage(id: number) {
   return (id >= MESSAGE_NOTIFICATION_BASE && id < MESSAGE_NOTIFICATION_BASE + MESSAGE_NOTIFICATION_SPAN)
@@ -155,6 +156,7 @@ export async function notifyIncomingMessage(options: {
   body?: string
 }): Promise<void> {
   if (!isNativeApp) return
+  unreadSyncRevision += 1
   let active = typeof document === 'undefined' || document.visibilityState === 'visible'
   try { active = (await getAppState()).isActive } catch { /* Use document state as fallback. */ }
   // Android's native worker owns background alerts; APNs owns suspended iOS delivery.
@@ -231,9 +233,18 @@ export async function notifyIncomingMessage(options: {
  * 2. 归零时清空通知栏全部消息通知（消息详情通知由 notifyIncomingMessage 逐条发布）
  */
 export async function syncUnreadNotifications(total: number): Promise<void> {
+  const revision = ++unreadSyncRevision
   const count = Math.max(0, Math.floor(Number(total) || 0))
+  // The native poller owns counts while Android is backgrounded. A suspended
+  // WebView may report a stale zero and would cancel its new notification/group.
+  if (isAndroid) {
+    let active = isAppVisible()
+    try { active = (await getAppState()).isActive && isAppVisible() } catch { /* Use cached native visibility. */ }
+    if (!active || revision !== unreadSyncRevision) return
+  }
   await setLauncherBadgeCount(count)
   if (!isNativeApp) return
+  if (revision !== unreadSyncRevision || (isAndroid && !isAppVisible())) return
   // 有未读时不清空通知栏，否则刚弹出的消息通知会被立即删掉。
   if (count > 0) return
 
@@ -245,6 +256,7 @@ export async function syncUnreadNotifications(total: number): Promise<void> {
   await cancelNotifications([{ id: UNREAD_SUMMARY_ID }]).catch(() => {})
   await cancelNotifications([{ id: NO_PREVIEW_NOTIFICATION_ID }]).catch(() => {})
   const entries = await getDeliveredNotifications().catch(() => [])
+  if (revision !== unreadSyncRevision || (isAndroid && !isAppVisible())) return
   const messages = entries.filter(({ id }) => isAndroid ? isAndroidMessage(id) : !isCallNotification(id))
   if (messages.length) await removeDeliveredNotifications(messages).catch(() => {})
   postedMessageIds.length = 0
@@ -252,7 +264,8 @@ export async function syncUnreadNotifications(total: number): Promise<void> {
 
 /** 登出/会话失效时清空桌面角标与通知栏（App 内未读数由调用方一并清零）。 */
 export async function resetUnreadNotifications(): Promise<void> {
-  await setLauncherBadgeCount(0)
+  unreadSyncRevision += 1
+  await setLauncherBadgeCount(0, true)
   if (!isNativeApp) return
   if (summaryTimer !== null) {
     window.clearTimeout(summaryTimer)

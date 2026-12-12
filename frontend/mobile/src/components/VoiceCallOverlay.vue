@@ -4,7 +4,7 @@ import { ref, watch, computed, nextTick, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useVoiceCallStore } from '@/stores/voiceCall'
 import { useCallFloatWindow } from '@/composables/useCallFloatWindow'
-import { resolveAvatarUrl } from '@/api/file'
+import UserAvatar from '@/components/UserAvatar.vue'
 import {
   unlockCallRingtoneAudio,
   keepCallRingtoneAlive,
@@ -31,7 +31,6 @@ const {
 
 const flipping = ref(false)
 const localVideoIsMain = ref(false)
-const peerAvatarUrl = computed(() => resolveAvatarUrl(peer.value?.avatarUrl || ''))
 
 const audioRef = ref<HTMLAudioElement | null>(null)
 const remoteVideoRef = ref<HTMLVideoElement | null>(null)
@@ -233,8 +232,7 @@ onBeforeUnmount(() => {
         autoplay
         playsinline
       />
-      <img v-else-if="peerAvatarUrl" :src="peerAvatarUrl" class="float-avatar" alt="" />
-      <span v-else class="float-avatar initials">{{ (peer?.nickname || '?').slice(0, 1) }}</span>
+      <UserAvatar v-else :src="peer?.avatarUrl || ''" :user-id="peer?.userId || ''" :name="peer?.nickname || '用户'" :size="isVideo ? '100%' : 52" :round="!isVideo" class="float-avatar" />
       <span v-if="!isVideo" class="float-audio-meta">
         <strong>{{ peer?.nickname || '语音通话' }}</strong>
         <small>{{ headline }}</small>
@@ -303,15 +301,7 @@ onBeforeUnmount(() => {
       <div class="call-body">
         <div class="peer-block" :class="{ compact: showRemoteVideo }">
           <template v-if="!showRemoteVideo">
-            <img
-              v-if="peerAvatarUrl"
-              :src="peerAvatarUrl"
-              class="peer-avatar"
-              alt=""
-            />
-            <div v-else class="peer-avatar initials">
-              {{ (peer?.nickname || '?').slice(0, 1) }}
-            </div>
+            <UserAvatar :src="peer?.avatarUrl || ''" :user-id="peer?.userId || ''" :name="peer?.nickname || '用户'" :size="112" class="peer-avatar" />
           </template>
           <h2 class="peer-name">{{ peer?.nickname || '用户' }}</h2>
           <p class="call-status">{{ headline }}</p>

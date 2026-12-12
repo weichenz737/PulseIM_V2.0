@@ -6,6 +6,7 @@ import { formatBusinessPreview } from '@/utils/businessPreview'
 import { formatMessageTime } from '@/utils/messageTime'
 import { compareConversationOrder } from '@/utils/conversationOrder'
 import { isNativeApp } from '@/native/platform'
+import { isAppVisible } from '@/native/app'
 import { MessageDatabase, type ConversationSummary, documentRow, type MessageQuery, type Operation, type Row } from './database'
 export interface LocalContext { userId: string; server: string; db: MessageDatabase; tail: Promise<unknown> }
 export interface LocalChange { kind: string; conversationId: string; msgId?: string; message?: ChatMessage; historical?: boolean; burnReadAt?: string; burnExpiresAt?: string }
@@ -162,7 +163,7 @@ export async function applyLocalChanges(ctx: LocalContext, changes: LocalChange[
         if (change.historical && !old && !options.restored) continue
         const readThrough = Date.parse(options.readThrough?.[message.conversationId] || '') || 0
         const at = Date.parse(message.createdAt || '') || Date.now()
-        const read = options.restored || message.fromUserId === ctx.userId || (readingConversation === message.conversationId && !document.hidden) || at <= readThrough
+        const read = options.restored || message.fromUserId === ctx.userId || (readingConversation === message.conversationId && isAppVisible()) || at <= readThrough
         const row = messageRow(message, old ? old.unread : read ? 0 : 1)
         if (read) row.unread = 0
         const contentChanged = !old || old.body !== row.body || old.expires !== row.expires
@@ -223,6 +224,21 @@ export async function saveLocalMessage(message: ChatMessage, userId = currentLoc
   const ctx = boundContext || await localContext(userId)
   await applyLocalChanges(ctx, [{ kind: 'message', conversationId: message.conversationId, message }])
   attachmentInvalidation(ctx, { ids: [message.id, message.clientMsgId || ''], persisted: true })
+}
+/** Navigation only needs metadata; avoid unread/history aggregation and the sync write queue. */
+export async function localConversationMetadata(id: string, userId = currentLocalUser()): Promise<ConversationItem | null> {
+  const ctx = await localContext(userId)
+  const row = await ctx.db.get('conversation', id)
+  return row ? JSON.parse(row.body) as ConversationItem : null
+}
+export async function findLocalPrivateConversation(peerUserId: string, userId = currentLocalUser()): Promise<ConversationItem | null> {
+  const ctx = await localContext(userId)
+  const rows = await ctx.db.all('conversation')
+  for (const row of rows) {
+    const item = JSON.parse(row.body) as ConversationItem & { visible?: boolean }
+    if (item.visible !== false && item.type === 'personal' && item.peerUserId === peerUserId) return item
+  }
+  return null
 }
 export async function rememberLocalConversation(item: ConversationItem, userId = currentLocalUser()) {
   if (!userId || !item.id) return

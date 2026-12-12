@@ -8,7 +8,7 @@ import ts from 'typescript'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import * as messageTime from '../src/utils/messageTime.ts'
 function setup(ios = false, web = false) {
-  let active = 'a', fail = false
+  let active = 'a', fail = false, visible = true
   const disk = new Map(), events = [], summaryQueries = [], indexedDB = new IDBFactory()
   let now = Date.now()
   class Clock extends Date { static now() { return now } }
@@ -38,6 +38,7 @@ function setup(ios = false, web = false) {
     function load(name) {
       if (name === '@/utils/messageTime') return messageTime
       if (name === '@/native/sqlite') return { nativeSQLite }
+      if (name === '@/native/app') return { isAppVisible: () => visible }
       if (name === '@/native/platform') return { isNativeApp: !web }
       if (name === '@/config/endpoints') return { SERVER_ORIGIN: 'https://test.example', initializeServerOrigin: async () => {} }
       if (name === '@/utils/callPreview') return { formatCallPreview: () => '' }
@@ -51,10 +52,30 @@ function setup(ios = false, web = false) {
     }
     return load('repository')
   }
-  return { api: reload(), reload, events, summaryQueries, setNow: time => { now = time }, fail: () => { fail = true }, switch: user => { active = user } }
+  return { api: reload(), reload, events, summaryQueries, setVisible: value => { visible = value }, setNow: time => { now = time }, fail: () => { fail = true }, switch: user => { active = user } }
 }
 const conversation = id => ({ id, name: 'Friend', type: 'personal', avatar: '', preview: 'OLD SERVER PREVIEW', time: '15:48', unread: 500, online: false })
 const message = (id, overrides = {}) => ({ id, conversationId: 'c', fromUserId: 'friend', toUserId: 'a', content: id, msgType: 0, createdAt: '2026-11-21T13:00:00.000Z', ...overrides })
+test('chat navigation reads metadata without message summaries or waiting for sync writes', async () => {
+  const s = setup(), ctx = await s.api.localContext()
+  await s.api.rememberLocalConversation({ ...conversation('c'), peerUserId: 'friend', avatar: '/portrait.jpg' })
+  ctx.tail = new Promise(() => {}) // A slow incoming-message batch must not block navigation.
+  const found = await s.api.findLocalPrivateConversation('friend')
+  assert.equal(found.id, 'c')
+  assert.equal((await s.api.localConversationMetadata('c')).avatar, '/portrait.jpg')
+  assert.equal(s.summaryQueries.length, 0)
+  s.switch('b')
+  assert.equal(await s.api.findLocalPrivateConversation('friend'), null)
+  assert.equal(await s.api.localConversationMetadata('c'), null)
+})
+test('opening a missing, hidden or group peer still requires server conversation resolution', async () => {
+  const s = setup()
+  await s.api.rememberLocalConversation({ ...conversation('group'), type: 'group', peerUserId: 'friend' })
+  await s.api.rememberLocalConversation({ ...conversation('hidden'), peerUserId: 'friend' })
+  await s.api.hideLocalConversation('hidden')
+  assert.equal(await s.api.findLocalPrivateConversation('friend'), null)
+  assert.equal(await s.api.findLocalPrivateConversation('missing'), null)
+})
 test('unmounting an outgoing chat cannot clear the new reader, including the same conversation', async () => {
   const s = setup()
   const oldReader = s.api.beginReadingConversation('c')
@@ -440,4 +461,15 @@ test('onboarding respects read watermarks, locally hidden chats and cleared or d
     await apply()
     assert.equal((await s.api.localMessages('c')).length, 0)
   }
+})
+
+test('native background state preserves unread messages even with a visible WebView and mounted chat', async () => {
+  const s = setup()
+  s.api.beginReadingConversation('c')
+  s.setVisible(false)
+  await s.api.saveLocalMessage(message('arrived-on-lockscreen'))
+  assert.equal(await s.api.localUnreadTotal(), 1)
+  s.setVisible(true)
+  await s.api.saveLocalMessage(message('arrived-while-reading'))
+  assert.equal(await s.api.localUnreadTotal(), 1)
 })

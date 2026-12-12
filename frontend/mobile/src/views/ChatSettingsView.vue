@@ -3,8 +3,9 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { smartBack } from '@/utils/navBack'
 import { showConfirmDialog, showToast } from 'vant'
+import UserAvatar from '@/components/UserAvatar.vue'
+import { localConversationMetadata } from '@/localMessages/repository'
 import {
-  fetchConversations,
   fetchGroupDetail,
   updateConversationSettings,
   fetchBurnSetting,
@@ -91,8 +92,7 @@ const isFileTransferAssistant = computed(() =>
 
 onMounted(async () => {
   try {
-    const all = await fetchConversations('all')
-    const found = all.find((c) => c.id === conversationId.value)
+    const found = await localConversationMetadata(conversationId.value)
     if (found) {
       item.value = found
       pinned.value = !!found.pinned
@@ -102,18 +102,24 @@ onMounted(async () => {
       muted.value = route.query.mute === 'true'
     }
     if (!isGroup.value && !isFileTransferAssistant.value) {
-      try {
-        const setting = await fetchBurnSetting(conversationId.value)
-        burnEnabled.value = !!setting.enabled
-        burnSeconds.value = Math.min(300, Math.max(0, Number(setting.ttlSeconds) || 0))
-      } catch {
-        // Keep the safe default when an older server has no setting yet.
-      }
-      try {
-        const setting = await fetchAutoDeleteSetting(conversationId.value)
-        autoDeleteEnabled.value = !!setting.enabled
-        autoDeleteSeconds.value = Number(setting.ttlSeconds) || 86400
-      } catch { /* older server */ }
+      await Promise.all([
+        (async () => {
+          try {
+            const setting = await fetchBurnSetting(conversationId.value)
+            burnEnabled.value = !!setting.enabled
+            burnSeconds.value = Math.min(300, Math.max(0, Number(setting.ttlSeconds) || 0))
+          } catch {
+            // Keep the safe default when an older server has no setting yet.
+          }
+        })(),
+        (async () => {
+          try {
+            const setting = await fetchAutoDeleteSetting(conversationId.value)
+            autoDeleteEnabled.value = !!setting.enabled
+            autoDeleteSeconds.value = Number(setting.ttlSeconds) || 86400
+          } catch { /* older server */ }
+        })(),
+      ])
     } else if (isGroup.value) {
       try {
         const detail = await fetchGroupDetail(conversationId.value)
@@ -145,10 +151,6 @@ function openPeerProfile() {
     return
   }
   router.push(`/contacts/${peerUserId.value}`)
-}
-
-function initials(name: string) {
-  return (name || '?').slice(0, 1)
 }
 
 function openSearchHistory() {
@@ -342,13 +344,15 @@ async function onDeleteScopeSelect(action: { name?: string }) {
     <template v-else>
       <section v-if="!isFileTransferAssistant" class="card hero">
         <button type="button" class="hero-user" @click="openPeerProfile">
-          <img
-            v-if="displayAvatar"
+          <UserAvatar
             :src="displayAvatar"
-            :alt="displayName"
+            :name="displayName"
+            :initial-name="item?.avatarName || displayName"
+            :user-id="isGroup ? conversationId : peerUserId"
+            :kind="isGroup ? 'group' : 'user'"
+            :size="56"
             class="hero-avatar"
           />
-          <div v-else class="hero-avatar initials">{{ initials(displayName) }}</div>
           <div class="hero-text">
             <div class="hero-name">{{ displayName }}</div>
             <div class="hero-sub">{{ isGroup ? '群聊' : '查看好友资料' }}</div>
